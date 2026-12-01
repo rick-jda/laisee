@@ -3,6 +3,8 @@ import { backendLabel, KNOWN_BACKENDS } from "../../core/backends";
 import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
+import { LimitedField } from "./LimitedField";
+import type { Persona } from "../../core/cards/types";
 import { useStore } from "../store";
 
 const blank = (): ConnectionProfile => ({
@@ -86,8 +88,8 @@ export function SettingsView() {
   return (
     <section className="settings">
       <header className="chat-header">
-        <h1>Model connection</h1>
-        {profiles.length > 0 && <button onClick={() => setView("chat")}>Back to story</button>}
+        <h1>Settings</h1>
+        {profiles.length > 0 && <button onClick={() => setView({ name: "chat" })}>Back to story</button>}
       </header>
 
       <div className="settings-body">
@@ -240,7 +242,83 @@ export function SettingsView() {
             </ul>
           </div>
         )}
+        <PersonasCard />
       </div>
     </section>
+  );
+}
+
+/** The player's own characters. The default one is used for new stories. */
+function PersonasCard() {
+  const personas = useStore((s) => s.personas);
+  const defaultPersonaId = useStore((s) => s.defaultPersonaId);
+  const { savePersona, deletePersona, setDefaultPersona, setNotice } = useStore.getState();
+  const [editing, setEditing] = useState<Persona | null>(null);
+
+  return (
+    <div className="card">
+      <h2>Your personas</h2>
+      <p className="muted">Who you play as. The model sees the name and description.</p>
+      {personas.length > 0 && (
+        <ul className="profiles">
+          {personas.map((p) => (
+            <li key={p.id}>
+              <button className="link" onClick={() => setEditing(p)}>
+                {p.name}
+              </button>
+              {p.id === defaultPersonaId ? (
+                <span className="pill">Default</span>
+              ) : (
+                <button onClick={() => void setDefaultPersona(p.id)}>Make default</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing ? (
+        <div className="persona-edit">
+          <label className="stack">
+            Name
+            <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+          </label>
+          <LimitedField
+            label="Description"
+            limit="persona"
+            rows={4}
+            value={editing.description}
+            onChange={(v) => setEditing({ ...editing, description: v })}
+          />
+          <div className="actions">
+            <button
+              className="primary"
+              disabled={!editing.name.trim()}
+              onClick={async () => {
+                await savePersona({ ...editing, name: editing.name.trim() });
+                setNotice(`Saved ${editing.name.trim()}.`);
+                setEditing(null);
+              }}
+            >
+              Save persona
+            </button>
+            <button onClick={() => setEditing(null)}>Cancel</button>
+            {personas.some((p) => p.id === editing.id) && (
+              <button
+                className="danger"
+                onClick={async () => {
+                  await deletePersona(editing.id);
+                  setEditing(null);
+                }}
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="actions">
+          <button onClick={() => setEditing({ id: newId(), name: "", description: "" })}>New persona</button>
+        </div>
+      )}
+    </div>
   );
 }

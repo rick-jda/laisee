@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import type { ImportedCharacter } from "../core/cards/characterCard";
+import { MIGRATIONS, memoryDb } from "../test/sqlite";
+import { messageText, newId, Repo } from "./repo";
+
+const repo = () => {
+  let t = 0;
+  return new Repo(memoryDb(), () => ++t);
+};
+
+const imported: ImportedCharacter = {
+  spec: "v2",
+  character: {
+    name: "Mira",
+    description: "Runs a tavern.",
+    personality: "",
+    scenario: "",
+    firstMessage: "You're late.",
+    alternateGreetings: ["Back again?"],
+    exampleDialogue: "",
+    systemPrompt: "",
+    postHistoryInstructions: "",
+    creatorNotes: "",
+    creator: "",
+    characterVersion: "",
+    tags: ["fantasy"],
+    avatar: "",
+    sourceData: { extensions: { x: 1 } },
+  },
+  lore: [{ type: "lore", title: "Guild", content: "The guild rules.", activation: "keyword", keywords: ["guild"], priority: 2 }],
+};
+
+it("registers every migration file with the Rust side", () => {
+  const lib = readFileSync(new URL("../../src-tauri/src/lib.rs", import.meta.url), "utf8");
+  const included = [...lib.matchAll(/migrations\/([\w.]+\.sql)/g)].map((m) => m[1]);
+  expect(included).toEqual(MIGRATIONS);
+});
+
+describe("characters and cards", () => {
+  it("imports a character with its lorebook and starts a story from it", async () => {
+    const r = repo();
+    const mira = await r.importCharacter(imported);
+    expect(await r.getCharacter(mira.id)).toMatchObject({ name: "Mira", tags: ["fantasy"], sourceData: { extensions: { x: 1 } } });
+    const [guild] = await r.listCards();
+    expect(guild).toMatchObject({ title: "Guild", keywords: ["guild"], priority: 2 });
+
+    const story = await r.createStory("Tavern", { characterId: mira.id });
+    expect(await r.storyCardIds(story.id)).toEqual([guild!.id]);
+    const [greeting] = await r.listMessages(story.id);
+    expect(greeting).toMatchObject({ role: "assistant", swipes: ["You're late.", "Back again?"], activeSwipe: 0 });
+    expect(messageText(greeting!)).toBe("You're late.");
+  });
+
+  it("attaches and detaches cards, and tracks the current location", async () => {
+    const r = repo();
+    const story = await r.createStory("Heist");
+    const harbor = { id: newId(), type: "location" as const, title: "Harbor", content: "Docks", activation: "current" as const, keywords: [], priority: 0 };
+    await r.saveCard(harbor);
+    await r.setStoryCard(story.id, harbor.id, true);
+    await r.setStoryCard(story.id, harbor.id, true); // twice is fine
+    await r.updateStory(story.id, { currentLocationId: harbor.id, authorNote: "Rain all night." });
+    expect((await r.listStories())[0]).toMatchObject({ currentLocationId: harbor.id, authorNote: "Rain all night." });
+
+    await r.updateStory(story.id, { currentLocationId: null });
+    expect((await r.listStories())[0]!.currentLocationId).toBeNull();
+
+    await r.updateStory(story.id, { currentLocationId: harbor.id });
+    await r.deleteCard(harbor.id);
+    expect(await r.storyCardIds(story.id)).toEqual([]);
+    expect((await r.listStories())[0]!.currentLocationId).toBeNull();
+  });
+
+  it("keeps stories when their character is deleted", async () => {
+    const r = repo();
+    const mira = await r.importCharacter(imported);
+    const story = await r.createStory("Tavern", { characterId: mira.id });
+    await r.deleteCharacter(mira.id);
+    expect(await r.listCharacters()).toEqual([]);
+    expect((await r.listStories())[0]).toMatchObject({ id: story.id, characterId: null });
+    expect(await r.listCards()).toHaveLength(1);
+  });
+
+  it("saves personas", async () => {
+    const r = repo();
+    const ash = { id: newId(), name: "Ash", description: "A courier." };
+    await r.savePersona(ash);
+    await r.savePersona({ ...ash, description: "A courier with a debt." });
+    expect(await r.listPersonas()).toEqual([{ ...ash, description: "A courier with a debt." }]);
+  });
+});

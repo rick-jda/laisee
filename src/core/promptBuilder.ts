@@ -1,0 +1,195 @@
+import type { Character, NarrativeCard, Persona } from "./cards/types";
+import { matchesKeywords } from "./keywords";
+import { fillMacros } from "./macros";
+import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
+import { estimateTokens } from "./tokens";
+import type { ChatTurn, Role } from "./types";
+
+export interface PromptInput {
+  character: Character | null;
+  persona: Persona | null;
+  /** Every card attached to the story; the builder decides which are sent. */
+  cards: NarrativeCard[];
+  currentLocationId: string | null;
+  /** Chat history, oldest first, ending with the player's newest message. */
+  history: { role: Role; content: string }[];
+  authorNote: string;
+  contextSize: number;
+  maxTokens: number;
+  /** How many recent messages are scanned for keywords. */
+  scanDepth?: number;
+  /** Most of the context that keyword-triggered cards may take. */
+  triggeredShare?: number;
+  countTokens?: (text: string) => number;
+}
+
+export interface PromptSection {
+  name: string;
+  tokens: number;
+}
+
+export interface BuiltPrompt {
+  turns: ChatTurn[];
+  sections: PromptSection[];
+  /** Keyword cards that matched this turn, sent or not. */
+  firedCardIds: string[];
+  /** Keyword cards that matched but didn't fit. */
+  skippedCardIds: string[];
+  historyIncluded: number;
+  historyTotal: number;
+  exampleDialogueIncluded: boolean;
+  totalTokens: number;
+  budget: number;
+}
+
+const ALWAYS_SENT_TYPES = new Set(["lore", "npc", "item", "custom"]);
+
+/**
+ * Builds the prompt for one turn, in the order the design spec sets out, and
+ * fills whatever context is left with the newest chat history.
+ */
+export function buildPrompt(input: PromptInput): BuiltPrompt {
+  const count = input.countTokens ?? estimateTokens;
+  const names = { char: input.character?.name || "Character", user: input.persona?.name || "User" };
+  const fill = (s: string) => fillMacros(s, names).trim();
+  const budget = Math.max(0, input.contextSize - input.maxTokens);
+  const cards = input.cards.filter((c) => c.content.trim() && c.activation !== "off");
+  const sections: PromptSection[] = [];
+  const blocks: string[] = [];
+  const add = (name: string, text: string) => {
+    const t = fill(text);
+    if (!t) return;
+    blocks.push(t);
+    sections.push({ name, tokens: count(t) });
+  };
+
+  // 1. System prompt
+  add("System prompt", input.character?.systemPrompt.trim() ? input.character.systemPrompt : DEFAULT_SYSTEM_PROMPT);
+  // 2. Rules and 3. premise
+  const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
+  const rules = always("rule");
+  if (rules.length) add("Rules", `## Rules\n${rules.map((c) => `- ${c.content.trim()}`).join("\n")}`);
+  for (const c of always("premise")) add(`Premise: ${c.title}`, `## Premise\n${c.content}`);
+  // 4. Character
+  const ch = input.character;
+  if (ch) {
+    add(
+      "Character",
+      [
+        `## ${ch.name}`,
+        ch.description,
+        ch.personality && `Personality: ${ch.personality}`,
+        ch.scenario && `Scenario: ${ch.scenario}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+  // 5. Persona
+  if (input.persona?.description.trim()) add("Persona", `## ${input.persona.name}\n${input.persona.description}`);
+  // 6. Current location
+  const location = cards.find((c) => c.id === input.currentLocationId && c.activation === "current");
+  if (location) add(`Location: ${location.title}`, `## Current location: ${location.title}\n${location.content}`);
+  // 7. Always-on lore, NPCs, items, custom
+  for (const c of cards.filter((c) => c.activation === "always" && ALWAYS_SENT_TYPES.has(c.type))) {
+    add(`${c.title}`, `## ${c.title}\n${c.content}`);
+  }
+  const fixedTokens = sum(sections);
+
+  // 8. Keyword-triggered cards, highest priority first, within their share.
+  const scanText = input.history
+    .slice(-(input.scanDepth ?? 4))
+    .map((m) => m.content)
+    .join("\n");
+  const fired = cards
+    .filter((c) => c.activation === "keyword" && matchesKeywords(scanText, c.keywords))
+    .sort((a, b) => b.priority - a.priority);
+  const triggeredCap = Math.floor(input.contextSize * (input.triggeredShare ?? 0.25));
+  let triggeredTokens = 0;
+  const skipped: string[] = [];
+  for (const c of fired) {
+    const text = `## ${c.title}\n${c.content}`;
+    const t = count(fill(text));
+    if (triggeredTokens + t > triggeredCap || fixedTokens + triggeredTokens + t > budget) {
+      skipped.push(c.id);
+      continue;
+    }
+    triggeredTokens += t;
+    add(`${c.title} (keyword)`, text);
+  }
+
+  // 11. Post-history instructions and author's note travel with the last player message.
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote].map(fill).filter(Boolean);
+  const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
+  const noteTokens = noteText ? count(noteText) : 0;
+
+  // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
+  // <START> lines only separate example chats in the card format; the model doesn't need them.
+  const exampleText = (ch?.exampleDialogue ?? "").replace(/^\s*<START>\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
+  const examples = exampleText ? fill(`## Example dialogue\n${exampleText}`) : "";
+  const exampleTokens = examples ? count(examples) : 0;
+  const history = input.history.map((m) => ({ role: m.role, content: fill(m.content) })).filter((m) => m.content);
+  const left = budget - sum(sections) - noteTokens;
+  let kept = fitNewest(history, left - exampleTokens, count);
+  let withExamples = Boolean(examples) && kept.length === history.length;
+  if (!withExamples) kept = fitNewest(history, left, count);
+  if (withExamples) {
+    blocks.push(examples);
+    sections.push({ name: "Example dialogue", tokens: exampleTokens });
+  }
+  const historyTokens = kept.reduce((n, m) => n + count(m.content), 0);
+  sections.push({ name: `Chat history (${kept.length} of ${history.length} messages)`, tokens: historyTokens });
+  if (noteTokens) sections.push({ name: "Author's note and instructions", tokens: noteTokens });
+
+  const turns = shapeTurns(blocks.join("\n\n"), kept, noteText);
+  return {
+    turns,
+    sections,
+    firedCardIds: fired.map((c) => c.id),
+    skippedCardIds: skipped,
+    historyIncluded: kept.length,
+    historyTotal: history.length,
+    exampleDialogueIncluded: withExamples,
+    totalTokens: sum(sections),
+    budget,
+  };
+}
+
+/** Newest messages that fit in the token budget, oldest first. */
+function fitNewest<T extends { content: string }>(messages: T[], budget: number, count: (s: string) => number): T[] {
+  const out: T[] = [];
+  let used = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const t = count(messages[i]!.content);
+    if (used + t > budget) break;
+    used += t;
+    out.unshift(messages[i]!);
+  }
+  return out;
+}
+
+/**
+ * Turns the pieces into chat messages that strict chat templates accept:
+ * one system message first, then strictly alternating user and assistant turns
+ * starting with the user.
+ */
+function shapeTurns(system: string, history: { role: Role; content: string }[], note: string): ChatTurn[] {
+  const turns: ChatTurn[] = [];
+  for (const m of history) {
+    const role = m.role === "system" ? "user" : m.role;
+    const last = turns.at(-1);
+    if (last && last.role === role) last.content += `\n\n${m.content}`;
+    else turns.push({ role, content: m.content });
+  }
+  if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "[Begin the story.]" });
+  if (note) {
+    const lastUser = [...turns].reverse().find((t) => t.role === "user");
+    if (lastUser) lastUser.content += note;
+    else turns.push({ role: "user", content: note.trim() });
+  }
+  return [{ role: "system", content: system }, ...turns];
+}
+
+function sum(sections: PromptSection[]): number {
+  return sections.reduce((n, s) => n + s.tokens, 0);
+}

@@ -1,6 +1,8 @@
 // A stand-in model server for trying LMRP without a real model.
 // It speaks the same OpenAI-style API as Ollama and streams a canned reply.
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
+// Set FAKE_MODEL_LOG=path to save each request's body there, to check what LMRP sent.
+import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 const port = Number(process.argv[2] ?? 11434);
@@ -15,6 +17,9 @@ createServer((req, res) => {
     return;
   }
   if (req.url === "/v1/chat/completions" && req.method === "POST") {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => process.env.FAKE_MODEL_LOG && writeFileSync(process.env.FAKE_MODEL_LOG, body));
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const words = reply.split(/(?<= )/);
     let i = 0;
@@ -26,7 +31,8 @@ createServer((req, res) => {
         res.end("data: [DONE]\n\n");
       }
     }, 40);
-    req.on("close", () => clearInterval(timer));
+    // Stop if LMRP hangs up (the Stop button). Not req "close": that fires once the body is read.
+    res.on("close", () => clearInterval(timer));
     return;
   }
   res.writeHead(404).end();

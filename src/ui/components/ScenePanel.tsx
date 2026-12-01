@@ -1,0 +1,170 @@
+import { useMemo, useState } from "react";
+import { CARD_TYPE_INFO, CARD_TYPES } from "../../core/cards/types";
+import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
+import { useStore } from "../store";
+
+/** The story's scene: who's playing, where, which cards shape replies, and how much room they take. */
+export function ScenePanel() {
+  const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
+  const cards = useStore((s) => s.cards);
+  const personas = useStore((s) => s.personas);
+  const storyCardIds = useStore((s) => s.storyCardIds);
+  const lastPrompt = useStore((s) => s.lastPrompt);
+  const profile = useStore((s) => s.profiles.find((p) => p.id === s.activeProfileId));
+  const messages = useStore((s) => s.messages);
+  const characters = useStore((s) => s.characters);
+  const { updateStory, setStoryCard, setView, previewPrompt } = useStore.getState();
+  const [note, setNote] = useState(story.authorNote);
+  const [picking, setPicking] = useState(false);
+
+  const attached = new Set(storyCardIds);
+  const locations = cards.filter((c) => c.type === "location" && attached.has(c.id));
+  const attachedCards = cards.filter((c) => attached.has(c.id));
+
+  // Everything sent no matter what the chat says: the "always" part of the prompt.
+  const meter = useMemo(() => {
+    const preview = previewPrompt();
+    if (!preview || !profile) return null;
+    const always = preview.sections
+      .filter((s) => !s.name.startsWith("Chat history") && !s.name.endsWith("(keyword)") && s.name !== "Example dialogue")
+      .reduce((n, s) => n + s.tokens, 0);
+    return { tokens: always, share: always / profile.contextSize };
+    // Recompute when anything that feeds the prompt changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [story, cards, storyCardIds, personas, characters, profile, messages.length]);
+
+  const fired = lastPrompt ? cards.filter((c) => lastPrompt.firedCardIds.includes(c.id)) : [];
+
+  return (
+    <aside className="scene" aria-label="Scene">
+      <section>
+        <h2>Playing as</h2>
+        <select
+          aria-label="Persona"
+          value={story.personaId ?? ""}
+          onChange={(e) => void updateStory({ personaId: e.target.value || null })}
+        >
+          <option value="">No persona</option>
+          {personas.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        {personas.length === 0 && (
+          <button className="link small" onClick={() => setView({ name: "settings" })}>
+            Create a persona in Settings
+          </button>
+        )}
+      </section>
+
+      <section>
+        <h2>Current location</h2>
+        <select
+          aria-label="Current location"
+          value={story.currentLocationId ?? ""}
+          onChange={(e) => void updateStory({ currentLocationId: e.target.value || null })}
+        >
+          <option value="">Nowhere in particular</option>
+          {locations.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+        </select>
+        {locations.length === 0 && <p className="muted small">Attach location cards to switch between them here.</p>}
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>Cards in this story</h2>
+          <button className="small-btn" onClick={() => setPicking((v) => !v)}>
+            {picking ? "Done" : "Attach"}
+          </button>
+        </div>
+        {picking ? (
+          <div className="picker">
+            {cards.length === 0 && (
+              <button className="link small" onClick={() => setView({ name: "cards" })}>
+                No cards yet. Make some in Narrative cards.
+              </button>
+            )}
+            {CARD_TYPES.map((type) => {
+              const ofType = cards.filter((c) => c.type === type);
+              if (!ofType.length) return null;
+              return (
+                <fieldset key={type}>
+                  <legend>{CARD_TYPE_INFO[type].label}</legend>
+                  {ofType.map((c) => (
+                    <label key={c.id} className="check">
+                      <input type="checkbox" checked={attached.has(c.id)} onChange={(e) => void setStoryCard(c.id, e.target.checked)} />
+                      {c.title}
+                    </label>
+                  ))}
+                </fieldset>
+              );
+            })}
+          </div>
+        ) : attachedCards.length === 0 ? (
+          <p className="muted small">None yet. Attach a premise, rules, lore or locations.</p>
+        ) : (
+          <ul className="attached">
+            {attachedCards.map((c) => (
+              <li key={c.id}>
+                <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
+                <button className="link" onClick={() => setView({ name: "cards", id: c.id })}>
+                  {c.title}
+                </button>
+                {c.activation === "off" && <span className="muted small">off</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section>
+        <h2>Author's note</h2>
+        <textarea
+          rows={3}
+          value={note}
+          maxLength={LIMITS.authorNote}
+          placeholder="A nudge for the next replies, e.g. &quot;The storm is getting worse.&quot;"
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => note !== story.authorNote && void updateStory({ authorNote: note })}
+        />
+      </section>
+
+      {meter && profile && (
+        <section>
+          <h2>Always sent</h2>
+          <div className={`meter ${meter.share > ALWAYS_ON_WARNING_SHARE ? "warn" : ""}`}>
+            <div style={{ width: `${Math.min(100, meter.share * 100)}%` }} />
+          </div>
+          <p className={`small ${meter.share > ALWAYS_ON_WARNING_SHARE ? "warn-text" : "muted"}`}>
+            About {meter.tokens.toLocaleString()} of {profile.contextSize.toLocaleString()} tokens (
+            {Math.round(meter.share * 100)}%).
+            {meter.share > ALWAYS_ON_WARNING_SHARE && " That leaves little room for the chat. Trim or switch off some always-on cards."}
+          </p>
+        </section>
+      )}
+
+      {lastPrompt && (
+        <section>
+          <h2>Fired last turn</h2>
+          {fired.length === 0 ? (
+            <p className="muted small">No keyword cards matched.</p>
+          ) : (
+            <ul className="attached">
+              {fired.map((c) => (
+                <li key={c.id}>
+                  {c.title}
+                  {lastPrompt.skippedCardIds.includes(c.id) && <span className="muted small"> (no room)</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </aside>
+  );
+}

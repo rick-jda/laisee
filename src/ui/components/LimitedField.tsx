@@ -1,0 +1,34 @@
+import { useId } from "react";
+import { LIMITS, limitState, type LimitKey } from "../../core/limits";
+import { estimateTokens } from "../../core/tokens";
+
+interface Props {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  limit: LimitKey;
+  rows?: number;
+  hint?: string;
+  placeholder?: string;
+}
+
+/** A text area with a live character counter that turns amber near its limit and red over it. */
+export function LimitedField({ label, value, onChange, limit, rows = 4, hint, placeholder }: Props) {
+  const id = useId();
+  const state = limitState(value, limit);
+  return (
+    <div className="field">
+      <div className="field-head">
+        <label htmlFor={id}>{label}</label>
+        <span className={`counter ${state}`} aria-live="polite">
+          {value.length.toLocaleString()} / {LIMITS[limit].toLocaleString()} · about {estimateTokens(value)} tokens
+        </span>
+      </div>
+      <textarea id={id} rows={rows} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      {state === "over" && (
+        <p className="field-note over">Over the limit by {(value.length - LIMITS[limit]).toLocaleString()} characters. Trim it so it doesn't crowd out the chat.</p>
+      )}
+      {hint && state !== "over" && <p className="field-note">{hint}</p>}
+    </div>
+  );
+}

@@ -1,0 +1,176 @@
+import { describe, expect, it } from "vitest";
+import type { Character, NarrativeCard } from "./cards/types";
+import { buildPrompt, type PromptInput } from "./promptBuilder";
+
+const character: Character = {
+  id: "c",
+  name: "Mira",
+  description: "{{char}} runs the Gilded Gull tavern.",
+  personality: "Wry, protective.",
+  scenario: "A storm keeps everyone inside.",
+  firstMessage: "",
+  alternateGreetings: [],
+  exampleDialogue: "<START>\n{{user}}: Hi\n{{char}}: You're late.",
+  systemPrompt: "",
+  postHistoryInstructions: "Keep replies under 150 words.",
+  creatorNotes: "",
+  creator: "",
+  characterVersion: "",
+  tags: [],
+  avatar: "",
+  sourceData: {},
+};
+
+let n = 0;
+const card = (c: Partial<NarrativeCard>): NarrativeCard => ({
+  id: `card${++n}`,
+  type: "lore",
+  title: "Card",
+  content: "Content",
+  activation: "keyword",
+  keywords: [],
+  priority: 0,
+  ...c,
+});
+
+// One token per character keeps the arithmetic easy to follow.
+const base = (over: Partial<PromptInput> = {}): PromptInput => ({
+  character,
+  persona: { id: "p", name: "Ash", description: "A courier with a debt." },
+  cards: [],
+  currentLocationId: null,
+  history: [{ role: "user", content: "I step inside." }],
+  authorNote: "",
+  contextSize: 100_000,
+  maxTokens: 500,
+  countTokens: (s) => s.length,
+  ...over,
+});
+
+const systemOf = (r: ReturnType<typeof buildPrompt>) => r.turns[0]!.content;
+
+describe("buildPrompt", () => {
+  it("orders the system message as the spec sets out and fills names", () => {
+    const harbor = card({ type: "location", title: "Harbor", content: "Wet docks.", activation: "current" });
+    const r = buildPrompt(
+      base({
+        cards: [
+          card({ type: "lore", title: "Guild", content: "The guild rules the city.", activation: "always" }),
+          harbor,
+          card({ type: "premise", title: "Storm", content: "A noir mystery.", activation: "always" }),
+          card({ type: "rule", content: "Write in second person.", activation: "always" }),
+        ],
+        currentLocationId: harbor.id,
+      }),
+    );
+    const sys = systemOf(r);
+    const order = ["creative roleplay partner", "## Rules", "## Premise", "## Mira", "## Ash", "## Current location: Harbor", "## Guild", "## Example dialogue"];
+    const positions = order.map((s) => sys.indexOf(s));
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(sys).toContain("Mira runs the Gilded Gull tavern.");
+    expect(sys).toContain("## Example dialogue\nAsh: Hi\nMira: You're late.");
+    expect(sys).not.toContain("<START>");
+  });
+
+  it("sends only the current location", () => {
+    const a = card({ type: "location", title: "Harbor", activation: "current" });
+    const b = card({ type: "location", title: "Market", activation: "current" });
+    const sys = systemOf(buildPrompt(base({ cards: [a, b], currentLocationId: b.id })));
+    expect(sys).toContain("Current location: Market");
+    expect(sys).not.toContain("Harbor");
+  });
+
+  it("sends keyword cards only when their words appear in recent messages", () => {
+    const lantern = card({ title: "Silver Lantern", content: "A cursed lamp.", keywords: ["lantern"] });
+    const ship = card({ title: "Ship", content: "The Wren.", keywords: ["ship"] });
+    const old = { role: "user" as const, content: "Tell me about the ship." };
+    const r = buildPrompt(
+      base({
+        cards: [lantern, ship],
+        history: [old, ...Array.from({ length: 4 }, () => ({ role: "assistant" as const, content: "..." })), { role: "user", content: "I lift the lantern." }],
+      }),
+    );
+    expect(r.firedCardIds).toEqual([lantern.id]);
+    expect(systemOf(r)).toContain("A cursed lamp.");
+    expect(systemOf(r)).not.toContain("The Wren.");
+  });
+
+  it("caps keyword cards at their share, keeping higher priority first", () => {
+    const big = card({ title: "Low", content: "x".repeat(300), keywords: ["door"], priority: 1 });
+    const important = card({ title: "High", content: "y".repeat(300), keywords: ["door"], priority: 9 });
+    const r = buildPrompt(
+      base({ cards: [big, important], contextSize: 1600, triggeredShare: 0.25, history: [{ role: "user", content: "I knock on the door." }] }),
+    );
+    // Room for one 300-character card in a 400-token share.
+    expect(r.firedCardIds).toEqual([important.id, big.id]);
+    expect(r.skippedCardIds).toEqual([big.id]);
+  });
+
+  it("ignores cards that are off or empty", () => {
+    const r = buildPrompt(
+      base({
+        cards: [
+          card({ title: "Off", content: "hidden", activation: "off" }),
+          card({ title: "Empty", content: "  ", activation: "always" }),
+        ],
+      }),
+    );
+    expect(systemOf(r)).not.toContain("hidden");
+    expect(systemOf(r)).not.toContain("## Empty");
+  });
+
+  it("drops example dialogue before cutting history, then keeps the newest messages", () => {
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+      content: `message ${i} ${"z".repeat(50)}`,
+    }));
+    const full = buildPrompt(base({ history }));
+    expect(full.exampleDialogueIncluded).toBe(true);
+    expect(full.historyIncluded).toBe(10);
+
+    const historyTokens = full.sections.find((s) => s.name.startsWith("Chat history"))!.tokens;
+    const fixed = full.totalTokens - historyTokens; // includes the examples
+    const examples = full.sections.find((s) => s.name === "Example dialogue")!.tokens;
+    // One token short of everything: examples go, all history stays.
+    const tight = buildPrompt(base({ history, contextSize: fixed + historyTokens - 1 + 500 }));
+    expect(tight.exampleDialogueIncluded).toBe(false);
+    expect(tight.historyIncluded).toBe(10);
+    // Much smaller: history is cut from the oldest end.
+    const tiny = buildPrompt(base({ history, contextSize: fixed - examples + historyTokens - 200 + 500 }));
+    expect(tiny.historyIncluded).toBeLessThan(10);
+    expect(tiny.turns.at(-1)!.content).toContain("message 9");
+    expect(tiny.totalTokens).toBeLessThanOrEqual(tiny.budget);
+  });
+
+  it("puts post-history instructions and the author's note on the last player message", () => {
+    const r = buildPrompt(
+      base({
+        authorNote: "{{char}} is hiding something.",
+        history: [
+          { role: "user", content: "Hello" },
+          { role: "assistant", content: "Hi" },
+          { role: "user", content: "Any rooms?" },
+        ],
+      }),
+    );
+    expect(r.turns.at(-1)).toEqual({
+      role: "user",
+      content: "Any rooms?\n\n[Keep replies under 150 words. Mira is hiding something.]",
+    });
+  });
+
+  it("produces alternating turns that start with the player", () => {
+    const r = buildPrompt(
+      base({
+        history: [
+          { role: "assistant", content: "Welcome!" },
+          { role: "user", content: "One" },
+          { role: "user", content: "Two" },
+        ],
+      }),
+    );
+    expect(r.turns.map((t) => t.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(r.turns.at(-1)!.content.startsWith("One\n\nTwo")).toBe(true);
+  });
+});

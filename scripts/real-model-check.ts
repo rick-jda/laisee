@@ -12,7 +12,7 @@ import { streamChat } from "../src/core/adapters";
 import type { NarrativeCard } from "../src/core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../src/core/chronicle";
 import { buildPrompt } from "../src/core/promptBuilder";
-import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, termTitle } from "../src/core/shortcut";
+import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../src/core/shortcut";
 import { starterCharacter } from "../src/core/starter";
 import type { BackendKind, ChatTurn, ConnectionProfile } from "../src/core/types";
 
@@ -140,13 +140,13 @@ for (let i = 0; i < turnsToPlay; i++) {
   for (const rawTerm of terms) {
     const term = termTitle(rawTerm);
     const sources = [
-      ...cards.filter((c) => c.title.toLowerCase() !== term.toLowerCase()).map((c) => ({ label: c.title, text: c.content })),
+      ...cards.filter((c) => !sameTerm(c.title, term)).map((c) => ({ label: c.title, text: c.content })),
       ...chronicle.map((e) => ({ label: `Chronicle, turn ${e.turn}`, text: e.summary })),
       ...history.map((m) => ({ label: m.role === "user" ? "Player" : character.name, text: m.content })),
     ];
     const tctx = { term, premise: cards.find((c) => c.type === "premise")?.content ?? "", sources };
-    const existing = cards.find((c) => c.title.toLowerCase() === term.toLowerCase());
-    const content = cleanDefinition(await ask(definitionTurns(tctx, mentionsOf(tctx), existing?.content), { maxTokens: 400, temperature: 0.5 }));
+    const existing = cards.find((c) => sameTerm(c.title, term));
+    const content = cleanDefinition(await ask(definitionTurns(tctx, mentionsOf(tctx), existing?.content), { maxTokens: 400, temperature: 0.5 }), term);
     stats.termCards.push(`${term}${existing ? " (update)" : ""}: ${content.length} chars`);
     report.push(`**Card for "${term}"${existing ? " (update of existing)" : ""}:** ${fill(content) || "_(empty)_"}`, "");
     if (!existing && content) cards.push({ id: randomUUID(), type: "custom", title: term, content, activation: "keyword", keywords: [term], priority: 0 });

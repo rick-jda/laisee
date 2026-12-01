@@ -111,3 +111,19 @@ describe("findLocation", () => {
     expect(parseExtraction('{"entries":[],"scene":{"to":"lamp room","cause":"story"}}', ctx)?.scene).toBeNull();
   });
 });
+
+describe("parseExtraction with a small model's mistakes", () => {
+  const ctx = { cards: [], currentLocation: null };
+  it("keeps the entries when the scene part is garbled", () => {
+    const broken =
+      '{"entries":[{"summary":"Wren named two people who know the way up.","kind":"event|change|relationship","importance":1,"keywords":["Thorne"]}],\n "scene}:{to:","The keeper\'s cottage","cause:","player"';
+    const r = parseExtraction(broken, ctx);
+    expect(r?.entries).toHaveLength(1);
+    expect(r?.entries[0]).toMatchObject({ summary: "Wren named two people who know the way up.", kind: "event" });
+    expect(r?.scene).toBeNull();
+  });
+  it("takes the first valid kind from a copied list of options", () => {
+    const r = parseExtraction('{"entries":[{"summary":"x","kind":"revelation|move"}],"scene":null}', ctx);
+    expect(r?.entries[0]?.kind).toBe("revelation");
+  });
+});

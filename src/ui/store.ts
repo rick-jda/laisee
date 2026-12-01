@@ -6,7 +6,7 @@ import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
-import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, termTitle } from "../core/shortcut";
+import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
@@ -344,7 +344,7 @@ export const useStore = create<State>((set, get) => {
       .join(" ");
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     const sources = [
-      ...cards.filter((c) => c.title.toLowerCase() !== term.toLowerCase()).map((c) => ({ label: `${CARD_TYPE_INFO[c.type].label} card "${c.title}"`, text: c.content })),
+      ...cards.filter((c) => !sameTerm(c.title, term)).map((c) => ({ label: `${CARD_TYPE_INFO[c.type].label} card "${c.title}"`, text: c.content })),
       ...chronicle.map((e) => ({ label: `Chronicle, turn ${e.turn}`, text: e.summary })),
       ...messages.map((m) => ({ id: m.id, label: m.role === "user" ? "Player" : (character?.name ?? "Character"), text: messageText(m) })),
     ];
@@ -352,7 +352,7 @@ export const useStore = create<State>((set, get) => {
     const mentions = mentionsOf(ctx);
     // The player's own <<term>> message doesn't count as the story having mentioned it.
     const storyMentioned = mentionsOf({ ...ctx, sources: sources.filter((x) => !("id" in x) || x.id !== lastUser?.id) }).length > 0;
-    const existing = cards.find((c) => c.title.trim().toLowerCase() === term.toLowerCase());
+    const existing = cards.find((c) => sameTerm(c.title, term));
 
     if (existing) {
       set({
@@ -365,7 +365,7 @@ export const useStore = create<State>((set, get) => {
               run: async () => {
                 set({ busy: `Updating ${existing.title}…` });
                 try {
-                  const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions, existing.content), 400, 0.5));
+                  const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions, existing.content), 400, 0.5), term);
                   if (content) await get().saveCard({ ...existing, content });
                   if (!get().storyCardIds.includes(existing.id)) await get().setStoryCard(existing.id, true);
                   set({ notice: { text: `Updated ${existing.title}.`, actions: [{ label: "Edit", run: () => get().setView({ name: "cards", id: existing.id }) }] } });
@@ -381,7 +381,7 @@ export const useStore = create<State>((set, get) => {
       return;
     }
 
-    const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions), 400, 0.5));
+    const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions), 400, 0.5), term);
     if (!content) throw new Error(`the model returned nothing for ${term}`);
     const card = {
       id: newId(),

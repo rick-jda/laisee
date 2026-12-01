@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, termTitle } from "./shortcut";
+import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "./shortcut";
 
 describe("extractTerms", () => {
   it("strips the brackets and lists each term once", () => {
@@ -53,5 +53,21 @@ describe("termTitle", () => {
     expect(termTitle("An Old Map")).toBe("Old Map");
     expect(termTitle("Theodora")).toBe("Theodora");
     expect(termTitle("the")).toBe("The");
+  });
+});
+
+describe("sameTerm", () => {
+  it("ignores a leading article and case", () => {
+    expect(sameTerm("The keeper's logbook", "keeper's logbook")).toBe(true);
+    expect(sameTerm("Silver Lantern", "the silver lantern")).toBe(true);
+    expect(sameTerm("Silver Lantern", "Silver")).toBe(false);
+  });
+});
+
+describe("cleanDefinition with the term", () => {
+  it("drops a leading repeat of the term", () => {
+    expect(cleanDefinition("Keeper's logbook: a worn, leather-bound book.", "keeper's logbook")).toBe("A worn, leather-bound book.");
+    expect(cleanDefinition("**The Brass Compass** - points to fear.", "brass compass")).toBe("Points to fear.");
+    expect(cleanDefinition("The compass points north.", "brass compass")).toBe("The compass points north.");
   });
 });

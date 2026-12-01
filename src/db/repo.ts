@@ -1,5 +1,6 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
+import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import type { Db } from "./types";
 
@@ -152,6 +153,7 @@ export class Repo {
   }
 
   async deleteStory(id: string): Promise<void> {
+    await this.db.execute("DELETE FROM chronicle_entries WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM messages WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cards WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM stories WHERE id = $1", [id]);
@@ -192,6 +194,38 @@ export class Repo {
     swipes[message.activeSwipe] = text;
     await this.db.execute("UPDATE messages SET swipes = $2 WHERE id = $1", [message.id, JSON.stringify(swipes)]);
     return { ...message, swipes };
+  }
+
+  /** Adds a new alternative reply and shows it. */
+  async addSwipe(message: Message, text: string): Promise<Message> {
+    const swipes = [...message.swipes, text];
+    const updated = { ...message, swipes, activeSwipe: swipes.length - 1 };
+    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3 WHERE id = $1", [
+      message.id,
+      JSON.stringify(swipes),
+      updated.activeSwipe,
+    ]);
+    return updated;
+  }
+
+  async setActiveSwipe(message: Message, index: number): Promise<Message> {
+    const activeSwipe = Math.min(Math.max(0, index), message.swipes.length - 1);
+    await this.db.execute("UPDATE messages SET active_swipe = $2 WHERE id = $1", [message.id, activeSwipe]);
+    return { ...message, activeSwipe };
+  }
+
+  /** Removes one alternative reply, keeping at least one. */
+  async removeSwipe(message: Message, index: number): Promise<Message> {
+    if (message.swipes.length < 2) return message;
+    const swipes = message.swipes.filter((_, i) => i !== index);
+    const a = message.activeSwipe;
+    const activeSwipe = a > index ? a - 1 : Math.min(a, swipes.length - 1);
+    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3 WHERE id = $1", [
+      message.id,
+      JSON.stringify(swipes),
+      activeSwipe,
+    ]);
+    return { ...message, swipes, activeSwipe };
   }
 
   async deleteMessage(id: string): Promise<void> {
@@ -304,12 +338,12 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
-         updated_at = excluded.updated_at`,
-      [c.id, c.type, c.title, c.content, c.activation, JSON.stringify(c.keywords), c.priority, t],
+         is_draft = excluded.is_draft, updated_at = excluded.updated_at`,
+      [c.id, c.type, c.title, c.content, c.activation, JSON.stringify(c.keywords), c.priority, c.draft ? 1 : 0, t],
     );
   }
 
@@ -335,6 +369,46 @@ export class Repo {
     }
   }
 
+
+  // Chronicle
+
+  async listChronicle(storyId: string): Promise<ChronicleEntry[]> {
+    const rows = await this.db.select<ChronicleRow[]>(
+      "SELECT * FROM chronicle_entries WHERE story_id = $1 ORDER BY turn, created_at",
+      [storyId],
+    );
+    return rows.map(toEntry);
+  }
+
+  async saveChronicleEntry(e: ChronicleEntry): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO chronicle_entries (id, story_id, turn, summary, kind, card_ids, keywords, importance, pinned, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (id) DO UPDATE SET summary = excluded.summary, kind = excluded.kind, card_ids = excluded.card_ids,
+         keywords = excluded.keywords, importance = excluded.importance, pinned = excluded.pinned`,
+      [
+        e.id,
+        e.storyId,
+        e.turn,
+        e.summary,
+        e.kind,
+        JSON.stringify(e.cardIds),
+        JSON.stringify(e.keywords),
+        e.importance,
+        e.pinned ? 1 : 0,
+        this.now(),
+      ],
+    );
+  }
+
+  async deleteChronicleEntry(id: string): Promise<void> {
+    await this.db.execute("DELETE FROM chronicle_entries WHERE id = $1", [id]);
+  }
+
+  /** Drops entries from a turn on, when the messages they came from are deleted or regenerated. */
+  async deleteChronicleFrom(storyId: string, turn: number): Promise<void> {
+    await this.db.execute("DELETE FROM chronicle_entries WHERE story_id = $1 AND turn >= $2", [storyId, turn]);
+  }
 }
 
 interface ProfileRow {
@@ -387,6 +461,19 @@ interface CardRow {
   activation: string;
   keywords: string;
   priority: number;
+  is_draft: number;
+}
+
+interface ChronicleRow {
+  id: string;
+  story_id: string;
+  turn: number;
+  summary: string;
+  kind: string;
+  card_ids: string;
+  keywords: string;
+  importance: number;
+  pinned: number;
 }
 
 interface MessageRow {
@@ -470,6 +557,19 @@ const toCard = (r: CardRow): NarrativeCard => ({
   activation: r.activation as Activation,
   keywords: jsonList(r.keywords),
   priority: Number(r.priority),
+  ...(Number(r.is_draft) ? { draft: true } : {}),
+});
+
+const toEntry = (r: ChronicleRow): ChronicleEntry => ({
+  id: r.id,
+  storyId: r.story_id,
+  turn: Number(r.turn),
+  summary: r.summary,
+  kind: r.kind as ChronicleKind,
+  cardIds: jsonList(r.card_ids),
+  keywords: jsonList(r.keywords),
+  importance: Math.min(3, Math.max(1, Number(r.importance))) as 1 | 2 | 3,
+  pinned: Boolean(Number(r.pinned)),
 });
 
 function jsonList(text: string): string[] {

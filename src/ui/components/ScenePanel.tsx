@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import type { ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES } from "../../core/cards/types";
 import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
 import { useStore } from "../store";
@@ -13,7 +14,10 @@ export function ScenePanel() {
   const profile = useStore((s) => s.profiles.find((p) => p.id === s.activeProfileId));
   const messages = useStore((s) => s.messages);
   const characters = useStore((s) => s.characters);
-  const { updateStory, setStoryCard, setView, previewPrompt } = useStore.getState();
+  const chronicle = useStore((s) => s.chronicle);
+  const chronicleEvery = useStore((s) => s.chronicleEvery);
+  const busy = useStore((s) => s.busy);
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery } = useStore.getState();
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
 
@@ -148,6 +152,35 @@ export function ScenePanel() {
         </section>
       )}
 
+      <section>
+        <div className="section-head">
+          <h2>Chronicle</h2>
+          <select
+            className="small-select"
+            aria-label="How often to update the chronicle"
+            value={chronicleEvery}
+            onChange={(e) => void setChronicleEvery(Number(e.target.value))}
+          >
+            <option value={1}>Every reply</option>
+            <option value={2}>Every 2 replies</option>
+            <option value={5}>Every 5 replies</option>
+            <option value={0}>Off</option>
+          </select>
+        </div>
+        {busy && <p className="muted small busy">{busy}</p>}
+        {chronicle.length === 0 ? (
+          <p className="muted small">
+            {chronicleEvery ? "Key events will be noted here as the story goes, and recalled when they matter again." : "Off. Turn it on to keep a log of key events."}
+          </p>
+        ) : (
+          <ul className="chronicle">
+            {[...chronicle].reverse().map((e) => (
+              <ChronicleItem key={e.id} entry={e} recalled={!!lastPrompt?.recalledEntryIds?.includes(e.id)} />
+            ))}
+          </ul>
+        )}
+      </section>
+
       {lastPrompt && (
         <section>
           <h2>Fired last turn</h2>
@@ -166,5 +199,53 @@ export function ScenePanel() {
         </section>
       )}
     </aside>
+  );
+}
+
+function ChronicleItem({ entry, recalled }: { entry: ChronicleEntry; recalled: boolean }) {
+  const { saveChronicleEntry, deleteChronicleEntry } = useStore.getState();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(entry.summary);
+  return (
+    <li className={entry.pinned ? "pinned" : ""}>
+      <div className="entry-head">
+        <span className="muted small">
+          Turn {entry.turn} · {entry.kind}
+          {recalled && " · recalled"}
+        </span>
+        <span className="entry-tools">
+          <button
+            className="ghost"
+            title={entry.pinned ? "Unpin" : "Pin: always recall this"}
+            aria-label={entry.pinned ? "Unpin" : "Pin"}
+            aria-pressed={entry.pinned}
+            onClick={() => void saveChronicleEntry({ ...entry, pinned: !entry.pinned })}
+          >
+            {entry.pinned ? "★" : "☆"}
+          </button>
+          <button className="ghost" aria-label="Edit entry" onClick={() => setEditing((v) => !v)}>
+            ✎
+          </button>
+          <button className="ghost" aria-label="Delete entry" onClick={() => void deleteChronicleEntry(entry.id)}>
+            ✕
+          </button>
+        </span>
+      </div>
+      {editing ? (
+        <textarea
+          autoFocus
+          rows={3}
+          value={text}
+          maxLength={LIMITS.chronicle}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            setEditing(false);
+            if (text.trim() && text !== entry.summary) void saveChronicleEntry({ ...entry, summary: text.trim() });
+          }}
+        />
+      ) : (
+        <p className="small">{entry.summary}</p>
+      )}
+    </li>
   );
 }

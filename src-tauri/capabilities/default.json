@@ -1,12 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Everything the LMRP window may do. Nothing else is allowed: no file system, no shell, and HTTP only to this computer.",
+  "description": "Everything the LMRP window may do. HTTP only to this computer; files only where the player picks a place in a Save dialog; no shell.",
   "windows": ["main"],
   "permissions": [
     "core:default",
     "sql:default",
     "sql:allow-execute",
+    "dialog:allow-save",
+    "fs:allow-write-file",
     {
       "identifier": "http:default",
       "allow": [

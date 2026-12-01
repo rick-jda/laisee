@@ -1,6 +1,7 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
 import { matchesKeywords } from "./keywords";
+import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { estimateTokens } from "./tokens";
@@ -111,7 +112,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const fired = cards
     .filter((c) => c.activation === "keyword" && matchesKeywords(scanText, c.keywords))
     .sort((a, b) => b.priority - a.priority);
-  const triggeredCap = Math.floor(input.contextSize * (input.triggeredShare ?? 0.25));
+  const triggeredCap = Math.floor(input.contextSize * (input.triggeredShare ?? DESKTOP_PROFILE.triggeredShare));
   let triggeredTokens = 0;
   const skipped: string[] = [];
   for (const c of fired) {
@@ -148,7 +149,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
       currentLocationId: input.currentLocationId,
       firedCardIds: fired.map((c) => c.id),
       firstVisibleTurn: provisional[0]?.turn ?? Number.POSITIVE_INFINITY,
-      maxTokens: Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? 0.15)), Math.max(0, budget - sum(sections))),
+      maxTokens: Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? DESKTOP_PROFILE.chronicleShare)), Math.max(0, budget - sum(sections))),
       count,
     });
     if (recalled.length) add("Chronicle", `## Story so far\n${recalled.map(formatEntry).join("\n")}`);

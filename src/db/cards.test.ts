@@ -52,6 +52,18 @@ describe("characters and cards", () => {
     expect(messageText(greeting!)).toBe("You're late.");
   });
 
+  it("starts the bundled starter story in its first location, with every card attached", async () => {
+    const { starterCharacter } = await import("../core/starter");
+    const r = repo();
+    const wren = await r.importCharacter(starterCharacter());
+    const story = await r.createStory("Wreck", { characterId: wren.id });
+    const cards = await r.listCards();
+    expect(cards.find((c) => c.id === story.currentLocationId)?.title).toBe("The lamp room");
+    expect((await r.listStories())[0]!.currentLocationId).toBe(story.currentLocationId);
+    expect(await r.storyCardIds(story.id)).toHaveLength(cards.length);
+    expect((await r.listMessages(story.id))[0]!.swipes).toHaveLength(2);
+  });
+
   it("attaches and detaches cards, and tracks the current location", async () => {
     const r = repo();
     const story = await r.createStory("Heist");

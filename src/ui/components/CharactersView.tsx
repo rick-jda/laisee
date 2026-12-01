@@ -5,7 +5,7 @@ import { Avatar } from "./Avatar";
 
 export function CharactersView() {
   const characters = useStore((s) => s.characters);
-  const { importCharacter, newStory, setView } = useStore.getState();
+  const { importCharacter, newStory, setView, addStarter } = useStore.getState();
   const fileInput = useRef<HTMLInputElement>(null);
 
   const importFiles = async (files: FileList | null) => {
@@ -48,6 +48,8 @@ export function CharactersView() {
               <strong>Drop a character card here</strong>, or use Import card.
             </p>
             <p className="muted small">PNG and JSON cards in the Character Card V1, V2 and V3 formats work.</p>
+            <p className="muted small">New here? The starter story shows every kind of narrative card at work.</p>
+            <button onClick={() => void addStarter()}>Play the starter story</button>
           </div>
         ) : (
           <div className="grid">

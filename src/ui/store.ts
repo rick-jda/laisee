@@ -1,20 +1,27 @@
 import { create } from "zustand";
-import { isAbort, listModels, streamChat } from "../core/adapters/openai";
+import { isAbort, listModels, streamChat } from "../core/adapters";
 import { isLocalUrl } from "../core/backends";
 import { importCharacterFile } from "../core/cards/characterCard";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
-import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, termTitle } from "../core/shortcut";
+import { STARTER_NAME, starterCharacter } from "../core/starter";
+import { storyToJson, storyToMarkdown } from "../core/storyExport";
+import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
 import { messageText, newId, type Message, type Story } from "../db/repo";
-import { getRepo, httpFetch } from "../platform";
+import { getRepo, httpFetch, saveFile } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
 const CHRONICLE_EVERY = "chronicleEvery";
+const THEME = "theme";
+const TEXT_SIZE = "textSize";
+
+export type Theme = "system" | "light" | "dark";
+export type TextSize = "small" | "medium" | "large";
 
 const CONTINUE_CUE = "[Continue your last reply from exactly where it stopped. Don't repeat anything.]";
 
@@ -53,6 +60,8 @@ interface State {
   chronicleEvery: number;
   /** Background work in progress, shown quietly in the scene panel. */
   busy: string | null;
+  /** Why the last chronicle pass was skipped, if it was. */
+  chronicleNote: string | null;
   error: string | null;
   notice: Notice | null;
 
@@ -69,6 +78,13 @@ interface State {
   testProfile(p: ConnectionProfile): Promise<string[]>;
 
   importCharacter(file: File): Promise<Character | null>;
+  /** Adds the bundled starter character (once) and starts a story with it. */
+  addStarter(): Promise<void>;
+  theme: Theme;
+  textSize: TextSize;
+  setAppearance(patch: { theme?: Theme; textSize?: TextSize }): Promise<void>;
+  /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
+  exportStory(format: "md" | "json"): Promise<void>;
   saveCharacter(c: Character): Promise<void>;
   deleteCharacter(id: string): Promise<void>;
   saveCard(c: NarrativeCard): Promise<void>;
@@ -102,6 +118,14 @@ interface State {
 let abort: AbortController | null = null;
 
 type ChatTurnList = Parameters<typeof streamChat>[1];
+
+/** Sets the colour scheme and text size on the page root; CSS does the rest. */
+function applyAppearance(theme: Theme, textSize: TextSize) {
+  const root = document.documentElement;
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  root.dataset.textSize = textSize;
+}
 
 export const useStore = create<State>((set, get) => {
   const refresh = {
@@ -212,11 +236,17 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
-  async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number): Promise<string> {
+  async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) return "";
     let out = "";
-    for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch })) out += piece;
+    try {
+      for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch, json })) out += piece;
+    } catch (err) {
+      // A server can stop a run-on answer partway (Ollama: "token repeat limit
+      // reached"); what came before the stop is often still usable.
+      if (!out.trim()) throw err;
+    }
     return out;
   }
 
@@ -231,13 +261,22 @@ export const useStore = create<State>((set, get) => {
       playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
       characterName: characters.find((c) => c.id === story.characterId)?.name ?? "The character",
       currentLocation: cards.find((c) => c.id === story.currentLocationId)?.title ?? null,
-      cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type })),
+      cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
       playerMessage: playerText,
       reply,
     };
-    const answer = await backgroundCall(extractionTurns(ctx), 500, 0.2);
-    const parsed = parseExtraction(answer, ctx);
-    if (!parsed || get().activeStoryId !== story.id) return;
+    // A failed chronicle pass is skipped and noted, never retried in a loop.
+    let parsed: ReturnType<typeof parseExtraction> = null;
+    let problem = "";
+    try {
+      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500, 0.2, true), ctx);
+      if (!parsed) problem = "the model's answer wasn't in the expected format";
+    } catch (err) {
+      problem = describe(err);
+    }
+    if (get().activeStoryId !== story.id) return;
+    set({ chronicleNote: parsed ? null : `Skipped the last reply: ${problem}.` });
+    if (!parsed) return;
 
     const turn = get().messages.length;
     const repo = await getRepo();
@@ -322,7 +361,7 @@ export const useStore = create<State>((set, get) => {
       .join(" ");
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     const sources = [
-      ...cards.filter((c) => c.title.toLowerCase() !== term.toLowerCase()).map((c) => ({ label: `${CARD_TYPE_INFO[c.type].label} card "${c.title}"`, text: c.content })),
+      ...cards.filter((c) => !sameTerm(c.title, term)).map((c) => ({ label: `${CARD_TYPE_INFO[c.type].label} card "${c.title}"`, text: c.content })),
       ...chronicle.map((e) => ({ label: `Chronicle, turn ${e.turn}`, text: e.summary })),
       ...messages.map((m) => ({ id: m.id, label: m.role === "user" ? "Player" : (character?.name ?? "Character"), text: messageText(m) })),
     ];
@@ -330,7 +369,7 @@ export const useStore = create<State>((set, get) => {
     const mentions = mentionsOf(ctx);
     // The player's own <<term>> message doesn't count as the story having mentioned it.
     const storyMentioned = mentionsOf({ ...ctx, sources: sources.filter((x) => !("id" in x) || x.id !== lastUser?.id) }).length > 0;
-    const existing = cards.find((c) => c.title.trim().toLowerCase() === term.toLowerCase());
+    const existing = cards.find((c) => sameTerm(c.title, term));
 
     if (existing) {
       set({
@@ -343,7 +382,7 @@ export const useStore = create<State>((set, get) => {
               run: async () => {
                 set({ busy: `Updating ${existing.title}…` });
                 try {
-                  const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions, existing.content), 400, 0.5));
+                  const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions, existing.content), 400, 0.5), term);
                   if (content) await get().saveCard({ ...existing, content });
                   if (!get().storyCardIds.includes(existing.id)) await get().setStoryCard(existing.id, true);
                   set({ notice: { text: `Updated ${existing.title}.`, actions: [{ label: "Edit", run: () => get().setView({ name: "cards", id: existing.id }) }] } });
@@ -359,7 +398,7 @@ export const useStore = create<State>((set, get) => {
       return;
     }
 
-    const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions), 400, 0.5));
+    const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions), 400, 0.5), term);
     if (!content) throw new Error(`the model returned nothing for ${term}`);
     const card = {
       id: newId(),
@@ -402,21 +441,31 @@ export const useStore = create<State>((set, get) => {
     streamingId: null,
     chronicle: [],
     chronicleEvery: 1,
+    theme: "system",
+    textSize: "medium",
     busy: null,
+    chronicleNote: null,
     error: null,
     notice: null,
 
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
           repo.getSetting(DEFAULT_PERSONA),
           repo.getSetting(CHRONICLE_EVERY),
+          repo.getSetting(THEME),
+          repo.getSetting(TEXT_SIZE),
         ]);
-        set({ chronicleEvery: every === null ? 1 : Number(every) || 0 });
+        set({
+          chronicleEvery: every === null ? 1 : Number(every) || 0,
+          theme: theme === "light" || theme === "dark" ? theme : "system",
+          textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
+        });
+        applyAppearance(get().theme, get().textSize);
         await refresh.library();
         const activeProfileId = profiles.some((p) => p.id === savedActive) ? savedActive : (profiles[0]?.id ?? null);
         set({
@@ -490,6 +539,48 @@ export const useStore = create<State>((set, get) => {
       } catch (err) {
         set({ error: `Couldn't import ${file.name}: ${describe(err)}` });
         return null;
+      }
+    },
+
+    async addStarter() {
+      const repo = await getRepo();
+      let character = get().characters.find((c) => c.name === STARTER_NAME && c.creator === "LMRP");
+      if (!character) {
+        character = await repo.importCharacter(starterCharacter());
+        await refresh.library();
+      }
+      await get().newStory(character.id);
+    },
+
+    async setAppearance(patch) {
+      const repo = await getRepo();
+      if (patch.theme) await repo.setSetting(THEME, patch.theme);
+      if (patch.textSize) await repo.setSetting(TEXT_SIZE, patch.textSize);
+      set(patch);
+      applyAppearance(get().theme, get().textSize);
+    },
+
+    async exportStory(format) {
+      const story = activeStory();
+      if (!story) return;
+      try {
+        const { messages, chronicle, cards, storyCardIds, characters, personas } = get();
+        const input = {
+          story,
+          messages,
+          chronicle,
+          cards: cards.filter((c) => storyCardIds.includes(c.id)),
+          character: characters.find((c) => c.id === story.characterId) ?? null,
+          persona: personas.find((p) => p.id === story.personaId) ?? null,
+        };
+        const base = story.title.replace(/[\\/:*?"<>|]+/g, "").trim().slice(0, 80) || "story";
+        const done =
+          format === "md"
+            ? await saveFile(`${base}.md`, new TextEncoder().encode(storyToMarkdown(input)), { name: "Markdown", extensions: ["md"] })
+            : await saveFile(`${base}.json`, new TextEncoder().encode(storyToJson(input)), { name: "LMRP story", extensions: ["json"] });
+        if (done) set({ notice: { text: `Exported "${story.title}".` } });
+      } catch (err) {
+        set({ error: `Export failed: ${describe(err)}` });
       }
     },
 

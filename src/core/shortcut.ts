@@ -62,8 +62,19 @@ export function definitionTurns(ctx: TermContext, mentions: string[], existing?:
 }
 
 /** Cleans the model's answer into card content within the custom card limit. */
-export function cleanDefinition(text: string): string {
+export function cleanDefinition(text: string, term?: string): string {
   let t = text.trim().replace(/^```\w*\n?|```$/g, "").trim();
+  // Small models sometimes echo the request's "Term: ..." line before the answer.
+  t = t.replace(/^(term|premise)\s*:[^\n]*\n+/gim, "").trim();
+  if (term) {
+    // "Keeper's logbook: a worn, leather-bound book" → "A worn, leather-bound book"
+    const name = termTitle(term).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const prefix = new RegExp(`^\\**(the |a |an )?${name}\\**\\s*[:\u2014-]\\s*`, "i");
+    if (prefix.test(t)) {
+      t = t.replace(prefix, "");
+      t = t.charAt(0).toUpperCase() + t.slice(1);
+    }
+  }
   t = t.replace(/^(#+\s*)?[^\n]{0,60}:\s*\n/, ""); // a heading line like "Silver Lantern:" before the body
   if (t.length > LIMITS.custom) {
     const cut = t.slice(0, LIMITS.custom);
@@ -80,4 +91,9 @@ export function cleanDefinition(text: string): string {
 export function termTitle(term: string): string {
   const t = term.trim().replace(/^(the|a|an)\s+/i, "");
   return t ? t[0]!.toUpperCase() + t.slice(1) : term.trim();
+}
+
+/** Whether a card title and a term name the same thing: "The keeper's logbook" and "keeper's logbook" do. */
+export function sameTerm(title: string, term: string): boolean {
+  return termTitle(title).toLowerCase() === termTitle(term).toLowerCase();
 }

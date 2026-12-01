@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractionTurns, parseExtraction, recallEntries, type ChronicleEntry } from "./chronicle";
+import { extractionTurns, findLocation, parseExtraction, recallEntries, type ChronicleEntry } from "./chronicle";
 
 const cards = [
   { id: "harbor", title: "The Harbor", type: "location" },
@@ -86,5 +86,44 @@ describe("recallEntries", () => {
     const one = "- Turn 1: Something at turn 1.".length;
     const got = recallEntries(entries, { ...base, maxTokens: one * 2 + 1 });
     expect(got.map((x) => x.turn)).toEqual([1, 3]);
+  });
+});
+
+describe("findLocation", () => {
+  const cards = [
+    { id: "1", title: "The lamp room", type: "location", keywords: ["lamp room"] },
+    { id: "2", title: "Saltmarrow village", type: "location", keywords: ["village", "the Anchor"] },
+    { id: "3", title: "Tamsin Hale", type: "npc", keywords: ["Tamsin"] },
+  ];
+  it("matches titles loosely, keywords, and partial names", () => {
+    expect(findLocation("Lamp Room", cards)?.id).toBe("1");
+    expect(findLocation("the village", cards)?.id).toBe("2");
+    expect(findLocation("The Anchor", cards)?.id).toBe("2");
+    expect(findLocation("Saltmarrow", cards)?.id).toBe("2");
+    expect(findLocation("Tamsin", cards)).toBeUndefined();
+    expect(findLocation("the sea", cards)).toBeUndefined();
+  });
+
+  it("is used for scene moves, and a move to where they already are is ignored", () => {
+    const ctx = { cards, currentLocation: "The lamp room" };
+    const moved = parseExtraction('{"entries":[],"scene":{"to":"the village","cause":"player","reason":"to ask questions"}}', ctx);
+    expect(moved?.scene).toMatchObject({ to: "the village", cause: "player", locationId: "2" });
+    expect(parseExtraction('{"entries":[],"scene":{"to":"lamp room","cause":"story"}}', ctx)?.scene).toBeNull();
+  });
+});
+
+describe("parseExtraction with a small model's mistakes", () => {
+  const ctx = { cards: [], currentLocation: null };
+  it("keeps the entries when the scene part is garbled", () => {
+    const broken =
+      '{"entries":[{"summary":"Wren named two people who know the way up.","kind":"event|change|relationship","importance":1,"keywords":["Thorne"]}],\n "scene}:{to:","The keeper\'s cottage","cause:","player"';
+    const r = parseExtraction(broken, ctx);
+    expect(r?.entries).toHaveLength(1);
+    expect(r?.entries[0]).toMatchObject({ summary: "Wren named two people who know the way up.", kind: "event" });
+    expect(r?.scene).toBeNull();
+  });
+  it("takes the first valid kind from a copied list of options", () => {
+    const r = parseExtraction('{"entries":[{"summary":"x","kind":"revelation|move"}],"scene":null}', ctx);
+    expect(r?.entries[0]?.kind).toBe("revelation");
   });
 });

@@ -3,7 +3,7 @@
  * needs, so always-sent material can't crowd chat history out of the context.
  * Token figures assume about 4 characters per token.
  */
-export const LIMITS = {
+const DESKTOP_LIMITS = {
   "character.description": 4000,
   "character.personality": 1000,
   "character.scenario": 1500,
@@ -23,7 +23,35 @@ export const LIMITS = {
   authorNote: 800,
 } as const;
 
-export type LimitKey = keyof typeof LIMITS;
+export type LimitKey = keyof typeof DESKTOP_LIMITS;
+
+/**
+ * Everything that sizes a story for a platform: per-field limits and how the
+ * context window is shared out. Desktop is the only profile today; a compact
+ * profile for small context windows (the planned iOS port) would be another
+ * value of this type. See future_features.md.
+ */
+export interface LimitsProfile {
+  name: string;
+  limits: Record<LimitKey, number>;
+  /** Most of the context that keyword-triggered cards may take. */
+  triggeredShare: number;
+  /** Most of the context that recalled chronicle entries may take. */
+  chronicleShare: number;
+  /** Share of the context that always-sent material may use before the app warns. */
+  alwaysOnWarningShare: number;
+}
+
+export const DESKTOP_PROFILE: LimitsProfile = {
+  name: "desktop",
+  limits: DESKTOP_LIMITS,
+  triggeredShare: 0.25,
+  chronicleShare: 0.15,
+  alwaysOnWarningShare: 0.4,
+};
+
+/** The active profile's limits. */
+export const LIMITS = DESKTOP_PROFILE.limits;
 
 export type LimitState = "ok" | "near" | "over";
 
@@ -36,4 +64,4 @@ export function limitState(text: string, key: LimitKey): LimitState {
 }
 
 /** Share of the context window that always-sent material may use before the app warns. */
-export const ALWAYS_ON_WARNING_SHARE = 0.4;
+export const ALWAYS_ON_WARNING_SHARE = DESKTOP_PROFILE.alwaysOnWarningShare;

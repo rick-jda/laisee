@@ -42,7 +42,7 @@ export interface ExtractionContext {
   characterName: string;
   currentLocation: string | null;
   /** Every card the story knows, so entries can point at them by title. */
-  cards: { id: string; title: string; type: string }[];
+  cards: { id: string; title: string; type: string; keywords?: string[] }[];
   playerMessage: string;
   reply: string;
 }
@@ -56,11 +56,18 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
     "events that happened, changes of state (injuries, deaths, ownership, who knows what), relationship shifts, scene moves and revelations.",
     "Ignore small talk and anything that did not change the story. Most exchanges produce zero to two entries.",
     "",
-    "Reply with JSON only, in exactly this shape:",
-    '{"entries":[{"summary":"one sentence, past tense, under 300 characters","kind":"event|change|relationship|move|revelation","importance":1,"keywords":["names and objects involved"],"involves":["titles from the known list"]}],',
-    ' "scene":null}',
-    'If the scene moved to a different place, set "scene" to {"to":"place name","cause":"player|story","reason":"short reason","description":"one sentence describing the place"}.',
-    'Use cause "player" when the player\'s character chose to go there, and "story" when another character or an event moved them.',
+    "Don't record gestures, facial expressions, descriptions of places, or what someone merely said they might do.",
+    "",
+    "Reply with JSON only. Example:",
+    '{"entries":[{"summary":"Mira admitted she sold the map to the guild.","kind":"revelation","importance":2,"keywords":["map","guild"],"involves":["Mira","The Harbor Guild"]}],"scene":null}',
+    "",
+    "Fields:",
+    '- summary: one sentence, past tense, under 300 characters.',
+    '- kind: one of "event", "change", "relationship", "move", "revelation".',
+    '- keywords: names and objects involved. involves: titles from the known cards, if any.',
+    '- scene: null if everyone stayed where they were. If the scene moved to a different place, an object:',
+    '  {"to":"place name","cause":"player","reason":"short reason","description":"one sentence describing the place"}',
+    '  cause is "player" when the player\'s character chose to go, or "story" when another character or an event moved them.',
     "Importance: 1 minor, 2 notable, 3 changes the story's direction.",
   ].join("\n");
   const user = [
@@ -86,7 +93,8 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
  * failing the whole pass. Returns null when there's no JSON at all.
  */
 export function parseExtraction(text: string, ctx: Pick<ExtractionContext, "cards" | "currentLocation">): Extraction | null {
-  const json = firstJsonObject(text);
+  // If the whole answer won't parse, keep the entries list when that part is intact.
+  const json = firstJson(text, "{") ?? salvageEntries(text);
   if (!json || typeof json !== "object") return null;
   const raw = json as { entries?: unknown; scene?: unknown };
   const byTitle = new Map(ctx.cards.map((c) => [c.title.trim().toLowerCase(), c]));
@@ -97,7 +105,8 @@ export function parseExtraction(text: string, ctx: Pick<ExtractionContext, "card
     const o = e as Record<string, unknown>;
     const summary = typeof o.summary === "string" ? o.summary.trim() : "";
     if (!summary) continue;
-    const kind = CHRONICLE_KINDS.includes(o.kind as ChronicleKind) ? (o.kind as ChronicleKind) : "event";
+    // Small models sometimes copy a list of options ("event|change"); take the first valid one.
+    const kind = (String(o.kind ?? "").split(/[|,/ ]+/).find((k) => CHRONICLE_KINDS.includes(k as ChronicleKind)) ?? "event") as ChronicleKind;
     const imp = Number(o.importance);
     const importance = (imp >= 3 ? 3 : imp >= 2 ? 2 : 1) as 1 | 2 | 3;
     const keywords = strings(o.keywords).slice(0, 8);
@@ -111,9 +120,9 @@ export function parseExtraction(text: string, ctx: Pick<ExtractionContext, "card
   if (raw.scene && typeof raw.scene === "object") {
     const s = raw.scene as Record<string, unknown>;
     const to = typeof s.to === "string" ? s.to.trim() : "";
-    const sameAsNow = ctx.currentLocation && to.toLowerCase() === ctx.currentLocation.toLowerCase();
+    const match = to ? findLocation(to, ctx.cards) : undefined;
+    const sameAsNow = ctx.currentLocation && (samePlace(to, ctx.currentLocation) || match?.title === ctx.currentLocation);
     if (to && !sameAsNow) {
-      const match = byTitle.get(to.toLowerCase());
       scene = {
         to,
         cause: s.cause === "player" ? "player" : "story",
@@ -124,6 +133,34 @@ export function parseExtraction(text: string, ctx: Pick<ExtractionContext, "card
     }
   }
   return { entries, scene };
+}
+
+/** Lowercased, without a leading article: "The Lamp Room" and "lamp room" are the same place. */
+function placeKey(name: string): string {
+  return name.trim().toLowerCase().replace(/^(the|a|an)\s+/, "").replace(/[.!]+$/, "");
+}
+
+function samePlace(a: string, b: string): boolean {
+  return placeKey(a) === placeKey(b);
+}
+
+/**
+ * Finds the location card a model means. Small models rarely repeat a title
+ * exactly ("the village" for "Saltmarrow village"), so this also accepts the
+ * card's keywords and a name that contains, or is contained in, the title.
+ */
+export function findLocation<C extends { title: string; type: string; keywords?: string[] }>(name: string, cards: C[]): C | undefined {
+  const key = placeKey(name);
+  if (!key) return undefined;
+  const locations = cards.filter((c) => c.type === "location");
+  return (
+    locations.find((c) => placeKey(c.title) === key) ??
+    locations.find((c) => (c.keywords ?? []).some((k) => placeKey(k) === key)) ??
+    locations.find((c) => {
+      const t = placeKey(c.title);
+      return (key.length >= 4 && t.includes(key)) || (t.length >= 4 && key.includes(t));
+    })
+  );
 }
 
 export interface RecallOptions {
@@ -170,10 +207,11 @@ export function formatEntry(e: ChronicleEntry): string {
   return `- Turn ${e.turn}: ${e.summary}`;
 }
 
-function firstJsonObject(text: string): unknown {
-  const start = text.indexOf("{");
+/** Parses the first balanced JSON object or array starting with `open`, skipping brackets inside strings. */
+function firstJson(text: string, open: "{" | "[", from = 0): unknown {
+  const close = open === "{" ? "}" : "]";
+  const start = text.indexOf(open, from);
   if (start < 0) return null;
-  // Walk to the matching closing brace, skipping braces inside strings.
   let depth = 0;
   let inString = false;
   for (let i = start; i < text.length; i++) {
@@ -182,8 +220,8 @@ function firstJsonObject(text: string): unknown {
       if (ch === "\\") i++;
       else if (ch === '"') inString = false;
     } else if (ch === '"') inString = true;
-    else if (ch === "{") depth++;
-    else if (ch === "}" && --depth === 0) {
+    else if (ch === open) depth++;
+    else if (ch === close && --depth === 0) {
       try {
         return JSON.parse(text.slice(start, i + 1));
       } catch {
@@ -192,6 +230,14 @@ function firstJsonObject(text: string): unknown {
     }
   }
   return null;
+}
+
+/** Rescues `"entries": [...]` from an answer whose other parts are broken. */
+function salvageEntries(text: string): { entries: unknown; scene: null } | null {
+  const at = text.search(/"entries"\s*:\s*\[/);
+  if (at < 0) return null;
+  const entries = firstJson(text, "[", at);
+  return Array.isArray(entries) ? { entries, scene: null } : null;
 }
 
 function strings(v: unknown): string[] {

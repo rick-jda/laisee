@@ -173,4 +173,28 @@ describe("buildPrompt", () => {
     expect(r.turns.map((t) => t.role)).toEqual(["system", "user", "assistant", "user"]);
     expect(r.turns.at(-1)!.content.startsWith("One\n\nTwo")).toBe(true);
   });
+
+  it("recalls chronicle entries that scrolled out of view, after the cards", () => {
+    const history = Array.from({ length: 30 }, (_, i) => ({
+      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+      content: i === 29 ? "Where is the lantern now?" : `line ${i} ${"w".repeat(40)}`,
+    }));
+    const entry = (turn: number, summary: string, keywords: string[]) => ({
+      id: `t${turn}`, storyId: "s", turn, summary, kind: "event" as const, cardIds: [], keywords, importance: 1 as const, pinned: false,
+    });
+    const r = buildPrompt(
+      base({
+        history,
+        contextSize: 1700,
+        chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"]), entry(4, "It rained.", ["rain"])],
+        cards: [card({ title: "Lantern", content: "A cursed lamp.", keywords: ["lantern"] })],
+      }),
+    );
+    expect(r.historyIncluded).toBeLessThan(30);
+    expect(r.recalledEntryIds).toEqual(["t2"]);
+    const sys = systemOf(r);
+    expect(sys).toContain("## Story so far\n- Turn 2: Ash hid the lantern under the floorboards.");
+    expect(sys.indexOf("Story so far")).toBeGreaterThan(sys.indexOf("A cursed lamp."));
+    expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
+  });
 });

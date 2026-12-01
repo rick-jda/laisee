@@ -18,6 +18,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0002_characters_and_cards.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 3,
+            description: "chronicle and draft cards",
+            sql: include_str!("../migrations/0003_chronicle.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -30,6 +36,8 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .run(tauri::generate_context!())
         .expect("error while running LMRP");
 }

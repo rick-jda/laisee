@@ -56,6 +56,7 @@ export function CardsView({ initialId }: { initialId: string | null }) {
                   <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
                   <span className="card-title">{c.title || "Untitled"}</span>
                   {c.activation === "off" && <span className="muted small">off</span>}
+                  {c.draft && <span className="draft-badge">draft</span>}
                 </button>
               </li>
             ))}
@@ -90,7 +91,8 @@ function CardEditor({ card, onDone }: { card: NarrativeCard; onDone: (c: Narrati
       setError("Give the card a title first.");
       return;
     }
-    const saved = { ...c, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) };
+    // Saving by hand means the player has checked it, so it's no longer a draft.
+    const saved = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) };
     await saveCard(saved);
     setNotice(`Saved ${saved.title}.`);
     onDone(saved);
@@ -120,6 +122,11 @@ function CardEditor({ card, onDone }: { card: NarrativeCard; onDone: (c: Narrati
           <input value={c.title} onChange={(e) => update({ title: e.target.value })} placeholder="The Silver Lantern" />
         </label>
       </div>
+      {card.draft && (
+        <p className="draft-note small">
+          The app drafted this card before the story said much about it. Check it over, then save to keep it.
+        </p>
+      )}
       <p className="muted small">{CARD_TYPE_INFO[c.type].hint}</p>
       <LimitedField label="Content" limit={c.type} rows={8} value={c.content} onChange={(v) => update({ content: v })} />
       <div className="form two">

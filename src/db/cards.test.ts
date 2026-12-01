@@ -89,3 +89,47 @@ describe("characters and cards", () => {
     expect(await r.listPersonas()).toEqual([{ ...ash, description: "A courier with a debt." }]);
   });
 });
+
+describe("swipes and chronicle", () => {
+  it("adds, picks and removes swipes", async () => {
+    const r = repo();
+    const story = await r.createStory("S");
+    let m = await r.addMessage(story.id, "assistant", "first", null);
+    m = await r.addSwipe(m, "second");
+    m = await r.addSwipe(m, "third");
+    expect(m.activeSwipe).toBe(2);
+    m = await r.setActiveSwipe(m, 1);
+    m = await r.removeSwipe(m, 0);
+    expect(m).toMatchObject({ swipes: ["second", "third"], activeSwipe: 0 });
+    m = await r.removeSwipe(m, 1);
+    m = await r.removeSwipe(m, 0); // the last one stays
+    const [stored] = await r.listMessages(story.id);
+    expect(stored).toMatchObject({ swipes: ["second"], activeSwipe: 0 });
+  });
+
+  it("stores chronicle entries and trims them from a turn on", async () => {
+    const r = repo();
+    const story = await r.createStory("S");
+    const entry = (turn: number) => ({
+      id: newId(), storyId: story.id, turn, summary: `turn ${turn}`, kind: "event" as const,
+      cardIds: ["x"], keywords: ["k"], importance: 2 as const, pinned: false,
+    });
+    const a = entry(2);
+    await r.saveChronicleEntry(a);
+    await r.saveChronicleEntry(entry(4));
+    await r.saveChronicleEntry({ ...a, pinned: true, summary: "edited" });
+    await r.deleteChronicleFrom(story.id, 3);
+    expect(await r.listChronicle(story.id)).toEqual([{ ...a, pinned: true, summary: "edited" }]);
+    await r.deleteStory(story.id);
+    expect(await r.listChronicle(story.id)).toEqual([]);
+  });
+
+  it("remembers draft cards", async () => {
+    const r = repo();
+    const c = { id: newId(), type: "custom" as const, title: "Lantern", content: "?", activation: "keyword" as const, keywords: ["lantern"], priority: 0, draft: true };
+    await r.saveCard(c);
+    expect(await r.listCards()).toEqual([c]);
+    await r.saveCard({ ...c, draft: false });
+    expect((await r.listCards())[0]!.draft).toBeUndefined();
+  });
+});

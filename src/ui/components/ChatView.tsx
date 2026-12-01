@@ -12,7 +12,8 @@ export function ChatView() {
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
   const character = useStore((s) => s.characters.find((c) => c.id === story?.characterId));
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
-  const { send, stop, updateStory, setView } = useStore.getState();
+  const { send, stop, updateStory, setView, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [showScene, setShowScene] = useState(true);
   const [inspecting, setInspecting] = useState(false);
@@ -85,23 +86,86 @@ export function ChatView() {
               <p>Write the opening line below to begin.</p>
             </div>
           ) : (
-            messages.map((m) => {
+            messages.map((m, i) => {
               const text = fillMacros(messageText(m), { char: charName, user: persona?.name ?? "you" });
               const live = m.id === streamingId;
               const isUser = m.role === "user";
+              const isLast = i === messages.length - 1;
+              const busy = !!streamingId;
+              const isEditing = editing?.id === m.id;
+              // The opening message's alternatives are greetings; later ones are rerolls.
+              const altLabel = i === 0 && !isUser ? "greetings" : "versions";
               return (
                 <article key={m.id} className={`msg ${m.role}`}>
                   <div className="who">
                     {!isUser && character && <Avatar src={character.avatar} name={charName} size={20} />}
                     {isUser ? userName : charName}
-                    {m.swipes.length > 1 && (
-                      <span className="muted small"> · {m.activeSwipe + 1} of {m.swipes.length} greetings</span>
-                    )}
                   </div>
-                  <div className="bubble">
-                    {text || (live ? <span className="typing">…</span> : null)}
-                    {live && text && <span className="caret" />}
-                  </div>
+                  {isEditing ? (
+                    <div className="edit-box">
+                      <textarea
+                        autoFocus
+                        value={editing.text}
+                        onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+                        rows={Math.min(12, Math.max(3, editing.text.split("\n").length + 1))}
+                        aria-label="Edit message"
+                      />
+                      <div className="row">
+                        <button
+                          className="primary"
+                          onClick={() => {
+                            void editMessage(m.id, editing.text);
+                            setEditing(null);
+                          }}
+                        >
+                          Save
+                        </button>
+                        <button onClick={() => setEditing(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bubble">
+                      {text || (live ? <span className="typing">…</span> : null)}
+                      {live && text && <span className="caret" />}
+                    </div>
+                  )}
+                  {!live && !isEditing && (
+                    <div className="msg-tools">
+                      {!isUser && (m.swipes.length > 1 || isLast) && (
+                        <span className="swipes">
+                          <button className="ghost" disabled={busy || m.activeSwipe === 0} onClick={() => void swipe(m.id, -1)} aria-label="Previous version">
+                            ‹
+                          </button>
+                          <span className="muted small">
+                            {m.activeSwipe + 1} / {m.swipes.length} {altLabel}
+                          </span>
+                          <button
+                            className="ghost"
+                            disabled={busy || (m.activeSwipe === m.swipes.length - 1 && !(isLast && i > 0))}
+                            onClick={() => void swipe(m.id, 1)}
+                            aria-label={m.activeSwipe === m.swipes.length - 1 ? "Write another version" : "Next version"}
+                            title={m.activeSwipe === m.swipes.length - 1 ? "Write another version" : undefined}
+                          >
+                            ›
+                          </button>
+                        </span>
+                      )}
+                      {!isUser && isLast && i > 0 && (
+                        <>
+                          <button className="ghost" disabled={busy} onClick={() => void regenerate()}>
+                            Reroll
+                          </button>
+                          <button className="ghost" disabled={busy} onClick={() => void continueReply()}>
+                            Continue
+                          </button>
+                        </>
+                      )}
+                      <button className="ghost" disabled={busy} onClick={() => setEditing({ id: m.id, text: messageText(m) })}>
+                        Edit
+                      </button>
+                      <DeleteButton disabled={busy} onDelete={() => void deleteMessage(m.id)} />
+                    </div>
+                  )}
                 </article>
               );
             })
@@ -130,5 +194,20 @@ export function ChatView() {
       {showScene && <ScenePanel />}
       {inspecting && <PromptInspector onClose={() => setInspecting(false)} />}
     </div>
+  );
+}
+
+/** Deletes on the second click, so a stray click can't lose a message. */
+function DeleteButton({ onDelete, disabled }: { onDelete: () => void; disabled: boolean }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <button className={`ghost ${armed ? "danger" : ""}`} disabled={disabled} onClick={() => (armed ? onDelete() : setArmed(true))}>
+      {armed ? "Really delete?" : "Delete"}
+    </button>
   );
 }

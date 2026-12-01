@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
+import { exportCharacterPng, toCardV2 } from "../../core/cards/characterCard";
 import { bytesToDataUrl } from "../../core/cards/png";
 import type { Character } from "../../core/cards/types";
 import { newId } from "../../db/repo";
+import { getRepo, saveFile } from "../../platform";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { LimitedField } from "./LimitedField";
@@ -46,6 +48,28 @@ export function CharacterEditor({ id }: { id: string | null }) {
     return true;
   };
 
+  /** Saves the card in the standard format other roleplay apps read, with its lore. */
+  const exportAs = async (format: "png" | "json") => {
+    try {
+      if (!(await save())) return;
+      const repo = await getRepo();
+      const loreIds = new Set(await repo.characterCardIds(c.id));
+      const lore = useStore.getState().cards.filter((x) => loreIds.has(x.id));
+      const current = useStore.getState().characters.find((x) => x.id === c.id) ?? c;
+      const base = current.name.replace(/[\\/:*?"<>|]+/g, "").trim() || "character";
+      const done =
+        format === "png"
+          ? await saveFile(`${base}.png`, exportCharacterPng(current, lore), { name: "Character card image", extensions: ["png"] })
+          : await saveFile(`${base}.json`, new TextEncoder().encode(JSON.stringify(toCardV2(current, lore), null, 2)), {
+              name: "Character card JSON",
+              extensions: ["json"],
+            });
+      if (done) setNotice(`Exported ${current.name} as ${format.toUpperCase()}.`);
+    } catch (err) {
+      setError(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const pickAvatar = async (file: File | undefined) => {
     if (!file) return;
     if (file.size > 8 * 1024 * 1024) {
@@ -62,6 +86,14 @@ export function CharacterEditor({ id }: { id: string | null }) {
           ← Characters
         </button>
         <div className="actions">
+          {existing && (
+            <>
+              <button onClick={() => void exportAs("png")} title="A PNG card other roleplay apps can import">
+                Export PNG
+              </button>
+              <button onClick={() => void exportAs("json")}>Export JSON</button>
+            </>
+          )}
           {existing && (
             <button
               onClick={async () => {

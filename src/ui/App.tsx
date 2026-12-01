@@ -20,7 +20,11 @@ export function App() {
 
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(null), 5000);
+    // Notices with buttons stay longer so there's time to press Undo.
+    const t = setTimeout(
+      () => setNotice(null),
+      notice.actions?.length ? 15000 : 5000,
+    );
     return () => clearTimeout(t);
   }, [notice, setNotice]);
 
@@ -30,26 +34,57 @@ export function App() {
     <div className="app">
       <Sidebar />
       <main className="main">
-        {error && (
-          <div className="banner error" role="alert">
-            <span>{error}</span>
-            <button className="ghost" onClick={() => setError(null)} aria-label="Dismiss">
-              ✕
-            </button>
-          </div>
-        )}
-        {notice && (
-          <div className="banner notice" role="status">
-            <span>{notice}</span>
-            <button className="ghost" onClick={() => setNotice(null)} aria-label="Dismiss">
-              ✕
-            </button>
-          </div>
-        )}
+        {/* Floats over the page so a notice never shifts the chat under the reader. */}
+        <div className="banners">
+          {error && (
+            <div className="banner error" role="alert">
+              <span>{error}</span>
+              <button
+                className="ghost"
+                onClick={() => setError(null)}
+                aria-label="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div className="banner notice" role="status">
+              <span>{notice.text}</span>
+              {notice.actions?.map((a) => (
+                <button
+                  key={a.label}
+                  className="secondary"
+                  onClick={() => {
+                    setNotice(null);
+                    Promise.resolve(a.run()).catch((err: unknown) =>
+                      setError(
+                        err instanceof Error ? err.message : String(err),
+                      ),
+                    );
+                  }}
+                >
+                  {a.label}
+                </button>
+              ))}
+              <button
+                className="ghost"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
         {view.name === "settings" && <SettingsView />}
         {view.name === "characters" && <CharactersView />}
-        {view.name === "character" && <CharacterEditor key={view.id ?? "new"} id={view.id} />}
-        {view.name === "cards" && <CardsView initialId={view.id ?? null} />}
+        {view.name === "character" && (
+          <CharacterEditor key={view.id ?? "new"} id={view.id} />
+        )}
+        {view.name === "cards" && (
+          <CardsView key={view.id ?? "all"} initialId={view.id ?? null} />
+        )}
         {view.name === "chat" && <ChatView />}
       </main>
     </div>

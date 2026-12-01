@@ -1,4 +1,5 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
+import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
 import { matchesKeywords } from "./keywords";
 import { fillMacros } from "./macros";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
@@ -20,6 +21,10 @@ export interface PromptInput {
   scanDepth?: number;
   /** Most of the context that keyword-triggered cards may take. */
   triggeredShare?: number;
+  /** The story's chronicle; entries are recalled when relevant and no longer visible. */
+  chronicle?: ChronicleEntry[];
+  /** Most of the context that recalled chronicle entries may take. */
+  chronicleShare?: number;
   countTokens?: (text: string) => number;
 }
 
@@ -35,6 +40,8 @@ export interface BuiltPrompt {
   firedCardIds: string[];
   /** Keyword cards that matched but didn't fit. */
   skippedCardIds: string[];
+  /** Chronicle entries sent this turn. */
+  recalledEntryIds: string[];
   historyIncluded: number;
   historyTotal: number;
   exampleDialogueIncluded: boolean;
@@ -128,10 +135,28 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const exampleText = (ch?.exampleDialogue ?? "").replace(/^\s*<START>\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
   const examples = exampleText ? fill(`## Example dialogue\n${exampleText}`) : "";
   const exampleTokens = examples ? count(examples) : 0;
-  const history = input.history.map((m) => ({ role: m.role, content: fill(m.content) })).filter((m) => m.content);
+  const history = input.history
+    .map((m, i) => ({ role: m.role, content: fill(m.content), turn: i + 1 }))
+    .filter((m) => m.content);
+
+  // 8b. Chronicle: what happened earlier that has scrolled out of view.
+  let recalled: ChronicleEntry[] = [];
+  if (input.chronicle?.length) {
+    const provisional = fitNewest(history, budget - sum(sections) - noteTokens, count);
+    recalled = recallEntries(input.chronicle, {
+      scanText,
+      currentLocationId: input.currentLocationId,
+      firedCardIds: fired.map((c) => c.id),
+      firstVisibleTurn: provisional[0]?.turn ?? Number.POSITIVE_INFINITY,
+      maxTokens: Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? 0.15)), Math.max(0, budget - sum(sections))),
+      count,
+    });
+    if (recalled.length) add("Chronicle", `## Story so far\n${recalled.map(formatEntry).join("\n")}`);
+  }
+
   const left = budget - sum(sections) - noteTokens;
   let kept = fitNewest(history, left - exampleTokens, count);
-  let withExamples = Boolean(examples) && kept.length === history.length;
+  const withExamples = Boolean(examples) && kept.length === history.length;
   if (!withExamples) kept = fitNewest(history, left, count);
   if (withExamples) {
     blocks.push(examples);
@@ -147,6 +172,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     sections,
     firedCardIds: fired.map((c) => c.id),
     skippedCardIds: skipped,
+    recalledEntryIds: recalled.map((e) => e.id),
     historyIncluded: kept.length,
     historyTotal: history.length,
     exampleDialogueIncluded: withExamples,

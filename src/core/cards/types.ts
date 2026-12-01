@@ -13,6 +13,8 @@ export interface NarrativeCard {
   keywords: string[];
   /** Higher goes first when keyword-triggered cards compete for space. */
   priority: number;
+  /** Written by the model for a term the story hadn't mentioned yet; worth a check. */
+  draft?: boolean;
 }
 
 export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; defaultActivation: Activation }> = {

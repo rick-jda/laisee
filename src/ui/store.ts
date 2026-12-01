@@ -2,15 +2,27 @@ import { create } from "zustand";
 import { isAbort, listModels, streamChat } from "../core/adapters/openai";
 import { isLocalUrl } from "../core/backends";
 import { importCharacterFile } from "../core/cards/characterCard";
+import { CARD_TYPE_INFO } from "../core/cards/types";
+import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
+import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
-import { messageText, type Message, type Story } from "../db/repo";
+import { messageText, newId, type Message, type Story } from "../db/repo";
 import { getRepo, httpFetch } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
+const CHRONICLE_EVERY = "chronicleEvery";
+
+const CONTINUE_CUE = "[Continue your last reply from exactly where it stopped. Don't repeat anything.]";
+
+/** A message across the top of the window, optionally with buttons. */
+export interface Notice {
+  text: string;
+  actions?: { label: string; run: () => void | Promise<void> }[];
+}
 
 export type View =
   | { name: "chat" }
@@ -36,13 +48,19 @@ interface State {
   lastPrompt: BuiltPrompt | null;
   /** Id of the assistant message being streamed, if any. */
   streamingId: string | null;
+  chronicle: ChronicleEntry[];
+  /** Write chronicle entries after every Nth reply; 0 turns it off. */
+  chronicleEvery: number;
+  /** Background work in progress, shown quietly in the scene panel. */
+  busy: string | null;
   error: string | null;
-  notice: string | null;
+  notice: Notice | null;
 
   init(): Promise<void>;
   setView(view: View): void;
   setError(error: string | null): void;
-  setNotice(notice: string | null): void;
+  setNotice(notice: string | Notice | null): void;
+  setChronicleEvery(n: number): Promise<void>;
 
   saveProfile(p: ConnectionProfile, makeActive?: boolean): Promise<void>;
   deleteProfile(id: string): Promise<void>;
@@ -68,10 +86,22 @@ interface State {
   /** Builds the prompt the open story would send now, without sending it. */
   previewPrompt(extraUserText?: string): BuiltPrompt | null;
   send(text: string): Promise<void>;
+  /** Writes a new alternative for the last reply. */
+  regenerate(): Promise<void>;
+  /** Extends the last reply. */
+  continueReply(): Promise<void>;
+  /** Moves between alternatives; past the last one on the latest reply, writes a new one. */
+  swipe(messageId: string, direction: -1 | 1): Promise<void>;
+  editMessage(messageId: string, text: string): Promise<void>;
+  deleteMessage(messageId: string): Promise<void>;
+  saveChronicleEntry(e: ChronicleEntry): Promise<void>;
+  deleteChronicleEntry(id: string): Promise<void>;
   stop(): void;
 }
 
 let abort: AbortController | null = null;
+
+type ChatTurnList = Parameters<typeof streamChat>[1];
 
 export const useStore = create<State>((set, get) => {
   const refresh = {
@@ -86,6 +116,274 @@ export const useStore = create<State>((set, get) => {
   };
 
   const activeStory = () => get().stories.find((s) => s.id === get().activeStoryId) ?? null;
+
+  /**
+   * Streams a reply into a message: a brand-new reply, a new alternative
+   * (swipe), or more text on the end (continue). Returns the finished text,
+   * or null if nothing came back.
+   */
+  async function generate(target: Message, mode: "new" | "swipe" | "continue"): Promise<string | null> {
+    const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+    if (!profile?.model) {
+      set({ error: "Connect a model first." });
+      return null;
+    }
+    const repo = await getRepo();
+    const base = mode === "continue" ? messageText(target) : "";
+    // Swipe and continue rebuild the prompt as it was before this reply.
+    const prompt =
+      mode === "continue"
+        ? get().previewPrompt(CONTINUE_CUE)!
+        : withoutMessage(target.id, () => get().previewPrompt()!);
+    const shown = (text: string): Message =>
+      mode === "swipe"
+        ? { ...target, swipes: [...target.swipes, text], activeSwipe: target.swipes.length }
+        : { ...target, swipes: target.swipes.map((s, i) => (i === target.activeSwipe ? text : s)) };
+
+    set({ streamingId: target.id, lastPrompt: prompt, messages: get().messages.map((m) => (m.id === target.id ? shown(base) : m)) });
+    abort = new AbortController();
+    let added = "";
+    let pending = false;
+    const join = (extra: string) => (base && extra && !/^\s/.test(extra) && !/\s$/.test(base) ? `${base} ${extra}` : base + extra);
+    const flush = () => {
+      pending = false;
+      if (get().streamingId !== target.id) return;
+      set({ messages: get().messages.map((m) => (m.id === target.id ? shown(join(added)) : m)) });
+    };
+    try {
+      for await (const piece of streamChat(profile, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
+        added += piece;
+        // Repaint at most once per frame while tokens pour in.
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(flush);
+        }
+      }
+    } catch (err) {
+      if (!isAbort(err)) set({ error: describe(err) });
+    } finally {
+      abort = null;
+    }
+
+    let finalMsg: Message;
+    if (!added.trim()) {
+      if (mode === "new") {
+        // Nothing came back: drop the empty bubble rather than saving it.
+        await repo.deleteMessage(target.id);
+        set({ messages: get().messages.filter((m) => m.id !== target.id), streamingId: null });
+      } else {
+        set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null });
+      }
+      return null;
+    }
+    if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim());
+    else finalMsg = await repo.setMessageText(target, mode === "continue" ? join(added) : added);
+    set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null });
+    return messageText(finalMsg);
+  }
+
+  /** Runs fn as if the given message (and anything after it) weren't in the chat yet. */
+  function withoutMessage<T>(id: string, fn: () => T): T {
+    const all = get().messages;
+    const idx = all.findIndex((m) => m.id === id);
+    set({ messages: idx < 0 ? all : all.slice(0, idx) });
+    try {
+      return fn();
+    } finally {
+      set({ messages: all });
+    }
+  }
+
+  /** Background work after each reply: chronicle entries, scene moves, and <<term>> cards. */
+  async function afterReply(playerText: string, reply: string | null, terms: string[]) {
+    const storyId = get().activeStoryId;
+    try {
+      if (reply) {
+        const replies = get().messages.filter((m) => m.role === "assistant").length;
+        const every = get().chronicleEvery;
+        if (every > 0 && replies % every === 0) await updateChronicle(playerText, reply);
+      }
+      for (const term of terms) await writeTermCard(term);
+    } catch (err) {
+      // Background helpers never interrupt the story; say what failed and move on.
+      if (get().activeStoryId === storyId) set({ error: `Background update failed: ${describe(err)}` });
+    } finally {
+      set({ busy: null });
+    }
+  }
+
+  async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number): Promise<string> {
+    const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+    if (!profile?.model) return "";
+    let out = "";
+    for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch })) out += piece;
+    return out;
+  }
+
+  async function updateChronicle(playerText: string, reply: string) {
+    const story = activeStory();
+    if (!story) return;
+    set({ busy: "Updating the chronicle…" });
+    const { cards, storyCardIds, characters, personas } = get();
+    const attached = cards.filter((c) => storyCardIds.includes(c.id));
+    const known = [...attached, ...cards.filter((c) => c.type === "location" && !storyCardIds.includes(c.id))];
+    const ctx = {
+      playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
+      characterName: characters.find((c) => c.id === story.characterId)?.name ?? "The character",
+      currentLocation: cards.find((c) => c.id === story.currentLocationId)?.title ?? null,
+      cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type })),
+      playerMessage: playerText,
+      reply,
+    };
+    const answer = await backgroundCall(extractionTurns(ctx), 500, 0.2);
+    const parsed = parseExtraction(answer, ctx);
+    if (!parsed || get().activeStoryId !== story.id) return;
+
+    const turn = get().messages.length;
+    const repo = await getRepo();
+    for (const e of parsed.entries) {
+      const entry: ChronicleEntry = { ...e, id: newId(), storyId: story.id, turn, pinned: false };
+      await repo.saveChronicleEntry(entry);
+      set({ chronicle: [...get().chronicle, entry] });
+    }
+    if (parsed.scene) await moveScene(parsed.scene);
+  }
+
+  async function moveScene(scene: NonNullable<ReturnType<typeof parseExtraction>>["scene"] & object) {
+    const story = activeStory();
+    if (!story) return;
+    const previous = story.currentLocationId;
+    const why = scene.reason ? `: ${scene.reason.replace(/\.$/, "")}` : "";
+    const undo = { label: "Undo", run: () => get().updateStory({ currentLocationId: previous }) };
+    // The player moves by their own choice; the app only moves the scene for them
+    // when someone or something else in the story does it first.
+    if (scene.cause === "player") {
+      const locationId = scene.locationId;
+      if (locationId === previous) return;
+      set({
+        notice: {
+          text: `Your character seems to be heading to ${scene.to}.`,
+          actions: [
+            {
+              label: "Move the scene there",
+              run: () => moveScene({ ...scene, cause: "story", reason: "" }),
+            },
+          ],
+        },
+      });
+      return;
+    }
+    if (scene.locationId) {
+      if (scene.locationId === previous) return;
+      if (!get().storyCardIds.includes(scene.locationId)) await get().setStoryCard(scene.locationId, true);
+      await get().updateStory({ currentLocationId: scene.locationId });
+      set({ notice: { text: `Scene moved to ${scene.to}${why}.`, actions: [undo] } });
+      return;
+    }
+    // A place with no card yet: offer to make one from the story's description.
+    set({
+      notice: {
+        text: `The scene seems to have moved to ${scene.to}${why}. It has no location card yet.`,
+        actions: [
+          {
+            label: "Create it and move there",
+            run: async () => {
+              const card = {
+                id: newId(),
+                type: "location" as const,
+                title: scene.to,
+                content: scene.description || `${scene.to}.`,
+                activation: "current" as const,
+                keywords: [scene.to],
+                priority: 0,
+                draft: true,
+              };
+              await get().saveCard(card);
+              await get().setStoryCard(card.id, true);
+              await get().updateStory({ currentLocationId: card.id });
+              set({ notice: { text: `Created ${scene.to} and moved the scene there.`, actions: [{ label: "Edit card", run: () => get().setView({ name: "cards", id: card.id }) }, undo] } });
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  async function writeTermCard(rawTerm: string) {
+    const term = termTitle(rawTerm);
+    const story = activeStory();
+    if (!story) return;
+    set({ busy: `Writing a card for ${term}…` });
+    const { messages, chronicle, cards, storyCardIds, characters } = get();
+    const character = characters.find((c) => c.id === story.characterId);
+    const premise = cards
+      .filter((c) => c.type === "premise" && storyCardIds.includes(c.id))
+      .map((c) => c.content)
+      .join(" ");
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    const sources = [
+      ...cards.filter((c) => c.title.toLowerCase() !== term.toLowerCase()).map((c) => ({ label: `${CARD_TYPE_INFO[c.type].label} card "${c.title}"`, text: c.content })),
+      ...chronicle.map((e) => ({ label: `Chronicle, turn ${e.turn}`, text: e.summary })),
+      ...messages.map((m) => ({ id: m.id, label: m.role === "user" ? "Player" : (character?.name ?? "Character"), text: messageText(m) })),
+    ];
+    const ctx = { term, premise, sources };
+    const mentions = mentionsOf(ctx);
+    // The player's own <<term>> message doesn't count as the story having mentioned it.
+    const storyMentioned = mentionsOf({ ...ctx, sources: sources.filter((x) => !("id" in x) || x.id !== lastUser?.id) }).length > 0;
+    const existing = cards.find((c) => c.title.trim().toLowerCase() === term.toLowerCase());
+
+    if (existing) {
+      set({
+        busy: null,
+        notice: {
+          text: `There's already a card called ${existing.title}.`,
+          actions: [
+            {
+              label: "Update it with the new context",
+              run: async () => {
+                set({ busy: `Updating ${existing.title}…` });
+                try {
+                  const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions, existing.content), 400, 0.5));
+                  if (content) await get().saveCard({ ...existing, content });
+                  if (!get().storyCardIds.includes(existing.id)) await get().setStoryCard(existing.id, true);
+                  set({ notice: { text: `Updated ${existing.title}.`, actions: [{ label: "Edit", run: () => get().setView({ name: "cards", id: existing.id }) }] } });
+                } finally {
+                  set({ busy: null });
+                }
+              },
+            },
+            { label: "Open it", run: () => get().setView({ name: "cards", id: existing.id }) },
+          ],
+        },
+      });
+      return;
+    }
+
+    const content = cleanDefinition(await backgroundCall(definitionTurns(ctx, mentions), 400, 0.5));
+    if (!content) throw new Error(`the model returned nothing for ${term}`);
+    const card = {
+      id: newId(),
+      type: "custom" as const,
+      title: term,
+      content,
+      activation: "keyword" as const,
+      keywords: [term],
+      priority: 0,
+      ...(storyMentioned ? {} : { draft: true }),
+    };
+    await get().saveCard(card);
+    if (get().activeStoryId === story.id) await get().setStoryCard(card.id, true);
+    set({
+      notice: {
+        text: storyMentioned ? `Created a card for ${term}.` : `Drafted a card for ${term}. It hadn't come up yet, so check it.`,
+        actions: [
+          { label: "Edit or change type", run: () => get().setView({ name: "cards", id: card.id }) },
+          { label: "Undo", run: () => get().deleteCard(card.id) },
+        ],
+      },
+    });
+  }
+
 
   return {
     ready: false,
@@ -102,18 +400,23 @@ export const useStore = create<State>((set, get) => {
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
+    chronicle: [],
+    chronicleEvery: 1,
+    busy: null,
     error: null,
     notice: null,
 
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
           repo.getSetting(DEFAULT_PERSONA),
+          repo.getSetting(CHRONICLE_EVERY),
         ]);
+        set({ chronicleEvery: every === null ? 1 : Number(every) || 0 });
         await refresh.library();
         const activeProfileId = profiles.some((p) => p.id === savedActive) ? savedActive : (profiles[0]?.id ?? null);
         set({
@@ -135,7 +438,12 @@ export const useStore = create<State>((set, get) => {
 
     setView: (view) => set({ view }),
     setError: (error) => set({ error }),
-    setNotice: (notice) => set({ notice }),
+    setNotice: (notice) => set({ notice: typeof notice === "string" ? { text: notice } : notice }),
+
+    async setChronicleEvery(n) {
+      await (await getRepo()).setSetting(CHRONICLE_EVERY, String(n));
+      set({ chronicleEvery: n });
+    },
 
     async saveProfile(p, makeActive = false) {
       if (!isLocalUrl(p.baseUrl)) {
@@ -177,7 +485,7 @@ export const useStore = create<State>((set, get) => {
         const character = await (await getRepo()).importCharacter(imported);
         await refresh.library();
         const lore = imported.lore.length ? ` with ${imported.lore.length} lore card${imported.lore.length === 1 ? "" : "s"}` : "";
-        set({ notice: `Imported ${character.name}${lore}.`, error: null });
+        set({ notice: { text: `Imported ${character.name}${lore}.` }, error: null });
         return character;
       } catch (err) {
         set({ error: `Couldn't import ${file.name}: ${describe(err)}` });
@@ -248,7 +556,8 @@ export const useStore = create<State>((set, get) => {
       const empty = messages.filter((m) => m.role === "assistant" && !messageText(m).trim());
       for (const m of empty) await repo.deleteMessage(m.id);
       if (empty.length) messages = messages.filter((m) => !empty.includes(m));
-      set({ activeStoryId: id, messages, storyCardIds, lastPrompt: null, view: { name: "chat" } });
+      const chronicle = await repo.listChronicle(id);
+      set({ activeStoryId: id, messages, storyCardIds, chronicle, lastPrompt: null, view: { name: "chat" } });
     },
 
     async updateStory(fields) {
@@ -282,7 +591,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     previewPrompt(extraUserText) {
-      const { profiles, activeProfileId, characters, personas, cards, storyCardIds, messages } = get();
+      const { profiles, activeProfileId, characters, personas, cards, storyCardIds, messages, chronicle } = get();
       const story = activeStory();
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (!story || !profile) return null;
@@ -300,10 +609,11 @@ export const useStore = create<State>((set, get) => {
         authorNote: story.authorNote,
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens,
+        chronicle,
       });
     },
 
-    async send(text) {
+    async send(rawText) {
       const { activeProfileId, profiles, streamingId } = get();
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (streamingId) return;
@@ -311,6 +621,8 @@ export const useStore = create<State>((set, get) => {
         set({ error: profile ? "Pick a model in Settings first." : "Connect a model first.", view: { name: "settings" } });
         return;
       }
+      // <<term>> asks for a card; the brackets come out so the roleplay reads normally.
+      const { text, terms } = extractTerms(rawText);
 
       const repo = await getRepo();
       if (!get().activeStoryId) await get().newStory();
@@ -319,48 +631,86 @@ export const useStore = create<State>((set, get) => {
       const last = get().messages.at(-1) ?? null;
       const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null);
       set({ messages: [...get().messages, userMsg], error: null });
-      const prompt = get().previewPrompt()!;
-
-      let reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
-      set({ messages: [...get().messages, reply], streamingId: reply.id, lastPrompt: prompt });
 
       // Name an untitled story after the player's first line.
       if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
         await repo.updateStory(story.id, { title: titleFrom(text) });
       }
 
-      abort = new AbortController();
-      let textSoFar = "";
-      let pending = false;
-      const flush = () => {
-        pending = false;
-        if (get().streamingId !== reply.id) return;
-        set({ messages: get().messages.map((m) => (m.id === reply.id ? { ...m, swipes: [textSoFar] } : m)) });
-      };
-      try {
-        for await (const piece of streamChat(profile, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
-          textSoFar += piece;
-          // Repaint at most once per frame while tokens pour in.
-          if (!pending) {
-            pending = true;
-            requestAnimationFrame(flush);
-          }
-        }
-      } catch (err) {
-        if (!isAbort(err)) set({ error: describe(err) });
-      } finally {
-        abort = null;
-        if (textSoFar.trim()) {
-          reply = await repo.setMessageText(reply, textSoFar);
-          set({ messages: get().messages.map((m) => (m.id === reply.id ? reply : m)) });
-        } else {
-          // Nothing came back: drop the empty bubble rather than saving it.
-          await repo.deleteMessage(reply.id);
-          set({ messages: get().messages.filter((m) => m.id !== reply.id) });
-        }
-        set({ streamingId: null });
-        await refresh.stories();
+      const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
+      set({ messages: [...get().messages, reply] });
+      const written = await generate(reply, "new");
+      await refresh.stories();
+      if (written) await afterReply(text, written, terms);
+      else if (terms.length) await afterReply(text, null, terms);
+    },
+
+    async regenerate() {
+      const lastMsg = get().messages.at(-1);
+      if (!lastMsg || lastMsg.role !== "assistant" || get().streamingId) return;
+      const before = messageText(lastMsg);
+      const written = await generate(lastMsg, "swipe");
+      if (written && written !== before) {
+        const turn = get().messages.length;
+        await (await getRepo()).deleteChronicleFrom(lastMsg.storyId, turn);
+        set({ chronicle: get().chronicle.filter((e) => e.turn < turn) });
+        const userText = [...get().messages].reverse().find((m) => m.role === "user");
+        await afterReply(userText ? messageText(userText) : "", written, []);
       }
+    },
+
+    async continueReply() {
+      const lastMsg = get().messages.at(-1);
+      if (!lastMsg || lastMsg.role !== "assistant" || get().streamingId) return;
+      await generate(lastMsg, "continue");
+    },
+
+    async swipe(messageId, direction) {
+      const msgs = get().messages;
+      const m = msgs.find((x) => x.id === messageId);
+      if (!m || get().streamingId) return;
+      const isLast = msgs.at(-1)?.id === m.id;
+      const next = m.activeSwipe + direction;
+      if (next >= m.swipes.length) {
+        if (isLast && m.role === "assistant") await get().regenerate();
+        return;
+      }
+      if (next < 0) return;
+      const updated = await (await getRepo()).setActiveSwipe(m, next);
+      set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
+    },
+
+    async editMessage(messageId, text) {
+      const m = get().messages.find((x) => x.id === messageId);
+      if (!m || !text.trim()) return;
+      const updated = await (await getRepo()).setMessageText(m, text);
+      set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
+    },
+
+    async deleteMessage(messageId) {
+      const idx = get().messages.findIndex((x) => x.id === messageId);
+      if (idx < 0 || get().streamingId) return;
+      const repo = await getRepo();
+      const m = get().messages[idx]!;
+      await repo.deleteMessage(m.id);
+      // Entries written from this reply describe something that no longer happened.
+      const stale = get().chronicle.filter((e) => e.turn === idx + 1);
+      for (const e of stale) await repo.deleteChronicleEntry(e.id);
+      set({
+        messages: get().messages.filter((x) => x.id !== m.id),
+        chronicle: get().chronicle.filter((e) => !stale.includes(e)),
+      });
+    },
+
+    async saveChronicleEntry(e) {
+      await (await getRepo()).saveChronicleEntry(e);
+      const others = get().chronicle.filter((x) => x.id !== e.id);
+      set({ chronicle: [...others, e].sort((a, b) => a.turn - b.turn) });
+    },
+
+    async deleteChronicleEntry(id) {
+      await (await getRepo()).deleteChronicleEntry(id);
+      set({ chronicle: get().chronicle.filter((e) => e.id !== id) });
     },
 
     stop() {

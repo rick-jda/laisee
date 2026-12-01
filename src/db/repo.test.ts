@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { memoryDb } from "../test/sqlite";
+import { messageText, Repo } from "./repo";
+
+function repoWithClock() {
+  let t = 1000;
+  return new Repo(memoryDb(), () => ++t);
+}
+
+describe("Repo", () => {
+  it("saves, updates and deletes connection profiles", async () => {
+    const repo = repoWithClock();
+    const p = {
+      id: "p1",
+      name: "Ollama",
+      kind: "ollama" as const,
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "llama3",
+      contextSize: 8192,
+      maxTokens: 300,
+      temperature: 0.8,
+    };
+    await repo.saveProfile(p);
+    await repo.saveProfile({ ...p, model: "mistral" });
+    expect(await repo.listProfiles()).toEqual([{ ...p, model: "mistral" }]);
+    await repo.deleteProfile("p1");
+    expect(await repo.listProfiles()).toEqual([]);
+  });
+
+  it("stores settings", async () => {
+    const repo = repoWithClock();
+    expect(await repo.getSetting("activeProfile")).toBeNull();
+    await repo.setSetting("activeProfile", "a");
+    await repo.setSetting("activeProfile", "b");
+    expect(await repo.getSetting("activeProfile")).toBe("b");
+  });
+
+  it("keeps messages in order and lists the latest story first", async () => {
+    const repo = repoWithClock();
+    const older = await repo.createStory("Older");
+    const story = await repo.createStory("Tavern");
+    const hi = await repo.addMessage(story.id, "user", "Hi", null);
+    const reply = await repo.addMessage(story.id, "assistant", "", hi.id);
+    await repo.setMessageText(reply, "Welcome, traveller.");
+    await repo.addMessage(older.id, "user", "Back again", null);
+
+    const msgs = await repo.listMessages(story.id);
+    expect(msgs.map((m) => [m.role, messageText(m), m.parentId])).toEqual([
+      ["user", "Hi", null],
+      ["assistant", "Welcome, traveller.", hi.id],
+    ]);
+    expect((await repo.listStories()).map((s) => s.title)).toEqual(["Older", "Tavern"]);
+  });
+
+  it("renames a story and deletes it with its messages", async () => {
+    const repo = repoWithClock();
+    const story = await repo.createStory("Untitled");
+    await repo.addMessage(story.id, "user", "Hi", null);
+    await repo.updateStory(story.id, { title: "The heist" });
+    expect((await repo.listStories())[0]).toMatchObject({ title: "The heist", systemPrompt: "" });
+    await repo.deleteStory(story.id);
+    expect(await repo.listStories()).toEqual([]);
+    expect(await repo.listMessages(story.id)).toEqual([]);
+  });
+});

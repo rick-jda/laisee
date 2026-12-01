@@ -64,6 +64,8 @@ export function definitionTurns(ctx: TermContext, mentions: string[], existing?:
 /** Cleans the model's answer into card content within the custom card limit. */
 export function cleanDefinition(text: string, term?: string): string {
   let t = text.trim().replace(/^```\w*\n?|```$/g, "").trim();
+  // Small models sometimes echo the request's "Term: ..." line before the answer.
+  t = t.replace(/^(term|premise)\s*:[^\n]*\n+/gim, "").trim();
   if (term) {
     // "Keeper's logbook: a worn, leather-bound book" → "A worn, leather-bound book"
     const name = termTitle(term).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

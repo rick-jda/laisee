@@ -69,5 +69,6 @@ describe("cleanDefinition with the term", () => {
     expect(cleanDefinition("Keeper's logbook: a worn, leather-bound book.", "keeper's logbook")).toBe("A worn, leather-bound book.");
     expect(cleanDefinition("**The Brass Compass** - points to fear.", "brass compass")).toBe("Points to fear.");
     expect(cleanDefinition("The compass points north.", "brass compass")).toBe("The compass points north.");
+    expect(cleanDefinition("Term: Keeper's logbook\n\nA worn book with a torn page.", "keeper's logbook")).toBe("A worn book with a torn page.");
   });
 });

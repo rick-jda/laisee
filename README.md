@@ -1,2 +1,54 @@
-# lmrp
-Language Model Role Play app
+# LMRP
+
+Local-first roleplay with language models that run on your own computer. LMRP is a desktop app for chatbot roleplayers: one character, narrative cards for premise, lore and locations, and a chronicle that remembers what happened. Your stories never leave your machine.
+
+> **Status:** early development. This build is the app skeleton: it connects to a local model, streams replies and saves your chats. Characters and narrative cards come next. See the design spec and `future_features.md` for what's planned.
+
+## Supported model servers
+
+Any of these, running on the same computer:
+
+| Server | Default address |
+| --- | --- |
+| [Ollama](https://ollama.com) | `http://127.0.0.1:11434/v1` |
+| [LM Studio](https://lmstudio.ai) | `http://127.0.0.1:1234/v1` |
+| [KoboldCpp](https://github.com/LostRuins/koboldcpp) | `http://127.0.0.1:5001/v1` |
+| [llama.cpp server](https://github.com/ggml-org/llama.cpp) | `http://127.0.0.1:8080/v1` |
+
+LMRP finds them automatically on first launch. It refuses any address that isn't on this computer.
+
+## Privacy and safety
+
+- No accounts, no telemetry, no network calls except to the model server on this computer.
+- The app can only read and write its own data folder. It has no file system or shell access.
+- Your stories live in one SQLite file, `lmrp.db`, in the app's data folder.
+
+## Development
+
+You need Node 22+ and Rust (stable). On Linux, also install Tauri's [system libraries](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+npm install
+npm run tauri dev      # run the app with hot reload
+npm test               # unit tests
+npm run typecheck
+```
+
+No model handy? `node scripts/fake-model.mjs` starts a stand-in server on Ollama's port that streams a canned reply.
+
+### Layout
+
+| Path | What's there |
+| --- | --- |
+| `src/core/` | Roleplay logic with no UI code: model adapters, auto-detect, prompt building |
+| `src/db/` | Database access |
+| `src/ui/` | React interface |
+| `src-tauri/` | The Rust desktop shell, database migrations and permissions |
+
+### Installers
+
+Unsigned Mac and Windows installers are built by GitHub Actions: Actions → **Build installers** → Run workflow. On a Mac, right-click the app and choose Open the first time, because it isn't signed yet.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE).

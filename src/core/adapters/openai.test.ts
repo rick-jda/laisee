@@ -1,0 +1,104 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { startServer, streamReply } from "../../test/mockServer";
+import { BackendError, type ConnectionProfile } from "../types";
+import { listModels, streamChat } from "./openai";
+
+let close: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await close?.();
+  close = undefined;
+});
+
+const profile = (baseUrl: string): ConnectionProfile => ({
+  id: "p",
+  name: "Test",
+  kind: "ollama",
+  baseUrl,
+  model: "test-model",
+  contextSize: 4096,
+  maxTokens: 200,
+  temperature: 0.7,
+});
+
+async function collect(gen: AsyncGenerator<string>): Promise<string> {
+  let s = "";
+  for await (const t of gen) s += t;
+  return s;
+}
+
+describe("listModels", () => {
+  it("returns model ids", async () => {
+    const srv = await startServer((req, _b, res) => {
+      expect(req.url).toBe("/v1/models");
+      res.end(JSON.stringify({ data: [{ id: "llama3" }, { id: "mistral" }] }));
+    });
+    close = srv.close;
+    expect(await listModels(srv.url + "/", fetch)).toEqual(["llama3", "mistral"]);
+  });
+
+  it("explains an unreachable server", async () => {
+    await expect(listModels("http://127.0.0.1:9/v1", fetch)).rejects.toThrow(/Is the model server running/);
+  });
+});
+
+describe("streamChat", () => {
+  it("sends the request and streams the reply", async () => {
+    let sent: Record<string, unknown> = {};
+    const srv = await startServer((req, body, res) => {
+      expect(req.url).toBe("/v1/chat/completions");
+      sent = JSON.parse(body);
+      streamReply(res, ["The ", "tavern ", "is quiet."]);
+    });
+    close = srv.close;
+    const text = await collect(streamChat(profile(srv.url), [{ role: "user", content: "Hi" }], { fetch }));
+    expect(text).toBe("The tavern is quiet.");
+    expect(sent).toMatchObject({
+      model: "test-model",
+      stream: true,
+      max_tokens: 200,
+      temperature: 0.7,
+      messages: [{ role: "user", content: "Hi" }],
+    });
+  });
+
+  it("reports HTTP errors with the server's message", async () => {
+    const srv = await startServer((_r, _b, res) => {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "model 'nope' not found" } }));
+    });
+    close = srv.close;
+    const err = await collect(streamChat(profile(srv.url), [], { fetch })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BackendError);
+    expect((err as BackendError).message).toContain("model 'nope' not found");
+    expect((err as BackendError).status).toBe(404);
+  });
+
+  it("reports errors sent mid-stream", async () => {
+    const srv = await startServer((_r, _b, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "Hel" } }] })}\n\n`);
+      res.end(`data: ${JSON.stringify({ error: "out of memory" })}\n\n`);
+    });
+    close = srv.close;
+    await expect(collect(streamChat(profile(srv.url), [], { fetch }))).rejects.toThrow("out of memory");
+  });
+
+  it("stops when aborted", async () => {
+    const srv = await startServer((_r, _b, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "first" } }] })}\n\n`);
+      // Never finishes on its own.
+    });
+    close = srv.close;
+    const controller = new AbortController();
+    const seen: string[] = [];
+    const run = (async () => {
+      for await (const t of streamChat(profile(srv.url), [], { fetch, signal: controller.signal })) {
+        seen.push(t);
+        controller.abort();
+      }
+    })();
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(seen).toEqual(["first"]);
+  });
+});

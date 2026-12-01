@@ -17,6 +17,7 @@ export function ScenePanel() {
   const chronicle = useStore((s) => s.chronicle);
   const chronicleEvery = useStore((s) => s.chronicleEvery);
   const busy = useStore((s) => s.busy);
+  const chronicleNote = useStore((s) => s.chronicleNote);
   const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery } = useStore.getState();
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
@@ -168,6 +169,7 @@ export function ScenePanel() {
           </select>
         </div>
         {busy && <p className="muted small busy">{busy}</p>}
+        {!busy && chronicleNote && <p className="muted small">{chronicleNote}</p>}
         {chronicle.length === 0 ? (
           <p className="muted small">
             {chronicleEvery ? "Key events will be noted here as the story goes, and recalled when they matter again." : "Off. Turn it on to keep a log of key events."}

@@ -60,6 +60,8 @@ interface State {
   chronicleEvery: number;
   /** Background work in progress, shown quietly in the scene panel. */
   busy: string | null;
+  /** Why the last chronicle pass was skipped, if it was. */
+  chronicleNote: string | null;
   error: string | null;
   notice: Notice | null;
 
@@ -238,7 +240,13 @@ export const useStore = create<State>((set, get) => {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) return "";
     let out = "";
-    for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch, json })) out += piece;
+    try {
+      for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch, json })) out += piece;
+    } catch (err) {
+      // A server can stop a run-on answer partway (Ollama: "token repeat limit
+      // reached"); what came before the stop is often still usable.
+      if (!out.trim()) throw err;
+    }
     return out;
   }
 
@@ -257,9 +265,18 @@ export const useStore = create<State>((set, get) => {
       playerMessage: playerText,
       reply,
     };
-    const answer = await backgroundCall(extractionTurns(ctx), 500, 0.2, true);
-    const parsed = parseExtraction(answer, ctx);
-    if (!parsed || get().activeStoryId !== story.id) return;
+    // A failed chronicle pass is skipped and noted, never retried in a loop.
+    let parsed: ReturnType<typeof parseExtraction> = null;
+    let problem = "";
+    try {
+      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500, 0.2, true), ctx);
+      if (!parsed) problem = "the model's answer wasn't in the expected format";
+    } catch (err) {
+      problem = describe(err);
+    }
+    if (get().activeStoryId !== story.id) return;
+    set({ chronicleNote: parsed ? null : `Skipped the last reply: ${problem}.` });
+    if (!parsed) return;
 
     const turn = get().messages.length;
     const repo = await getRepo();
@@ -427,6 +444,7 @@ export const useStore = create<State>((set, get) => {
     theme: "system",
     textSize: "medium",
     busy: null,
+    chronicleNote: null,
     error: null,
     notice: null,
 

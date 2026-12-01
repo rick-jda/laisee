@@ -59,11 +59,17 @@ const report: string[] = [
   `Model **${profile.model}** via ${profile.kind} at ${profile.baseUrl}, context ${profile.contextSize}. ${new Date().toISOString()}`,
   "",
 ];
-const stats = { replies: 0, emptyReplies: 0, extractions: 0, parsed: 0, entries: 0, moves: [] as string[], termCards: [] as string[], seconds: 0 };
+const stats = { stopped: [] as string[], replies: 0, emptyReplies: 0, extractions: 0, parsed: 0, entries: 0, moves: [] as string[], termCards: [] as string[], seconds: 0 };
 
 async function ask(turns: ChatTurn[], overrides: Partial<ConnectionProfile> = {}, json = false): Promise<string> {
   let text = "";
-  for await (const piece of streamChat({ ...profile, ...overrides }, turns, { fetch, json })) text += piece;
+  try {
+    for await (const piece of streamChat({ ...profile, ...overrides }, turns, { fetch, json })) text += piece;
+  } catch (err) {
+    // Same as the app: keep what arrived before the server stopped the answer.
+    if (!text.trim()) throw err;
+    stats.stopped.push(err instanceof Error ? err.message : String(err));
+  }
   return text.trim();
 }
 
@@ -115,7 +121,12 @@ for (let i = 0; i < turnsToPlay; i++) {
     reply,
   };
   stats.extractions++;
-  const raw = await ask(extractionTurns(ctx), { maxTokens: 500, temperature: 0.2 }, true);
+  let raw = "";
+  try {
+    raw = await ask(extractionTurns(ctx), { maxTokens: 500, temperature: 0.2 }, true);
+  } catch (err) {
+    raw = `(failed: ${err instanceof Error ? err.message : String(err)})`;
+  }
   const parsed = parseExtraction(raw, ctx);
   if (!parsed) {
     report.push("Chronicle: _could not read the model's answer_", "", "```", raw.slice(0, 600), "```", "");
@@ -162,6 +173,7 @@ const summary = [
   `- Scene moves: ${stats.moves.length ? "" : "none"}`,
   ...stats.moves.map((m) => `  - ${m}`),
   `- Term cards: ${stats.termCards.join("; ") || "none"}`,
+  `- Answers the server stopped partway: ${stats.stopped.length ? stats.stopped.join("; ") : "none"}`,
   `- Final location: ${locationTitle()}`,
   "",
 ];

@@ -21,6 +21,8 @@ export async function listModels(
 export interface StreamOptions {
   fetch: FetchLike;
   signal?: AbortSignal;
+  /** Ask for a JSON answer where the server can enforce it (Ollama); others rely on the prompt. */
+  json?: boolean;
 }
 
 /** Streams the model's reply, yielding text as it arrives. */

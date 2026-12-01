@@ -11,7 +11,7 @@ import { errorText, request, type StreamOptions } from "./openai";
 export async function* streamOllamaChat(
   profile: ConnectionProfile,
   turns: ChatTurn[],
-  { fetch: fetchFn, signal }: StreamOptions,
+  { fetch: fetchFn, signal, json }: StreamOptions,
 ): AsyncGenerator<string> {
   const res = await request(fetchFn, `${ollamaRoot(profile.baseUrl)}/api/chat`, {
     method: "POST",
@@ -20,6 +20,7 @@ export async function* streamOllamaChat(
       model: profile.model,
       messages: turns,
       stream: true,
+      ...(json ? { format: "json" } : {}),
       options: { num_ctx: profile.contextSize, num_predict: profile.maxTokens, temperature: profile.temperature },
     }),
     signal,

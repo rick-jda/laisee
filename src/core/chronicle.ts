@@ -42,7 +42,7 @@ export interface ExtractionContext {
   characterName: string;
   currentLocation: string | null;
   /** Every card the story knows, so entries can point at them by title. */
-  cards: { id: string; title: string; type: string }[];
+  cards: { id: string; title: string; type: string; keywords?: string[] }[];
   playerMessage: string;
   reply: string;
 }
@@ -111,9 +111,9 @@ export function parseExtraction(text: string, ctx: Pick<ExtractionContext, "card
   if (raw.scene && typeof raw.scene === "object") {
     const s = raw.scene as Record<string, unknown>;
     const to = typeof s.to === "string" ? s.to.trim() : "";
-    const sameAsNow = ctx.currentLocation && to.toLowerCase() === ctx.currentLocation.toLowerCase();
+    const match = to ? findLocation(to, ctx.cards) : undefined;
+    const sameAsNow = ctx.currentLocation && (samePlace(to, ctx.currentLocation) || match?.title === ctx.currentLocation);
     if (to && !sameAsNow) {
-      const match = byTitle.get(to.toLowerCase());
       scene = {
         to,
         cause: s.cause === "player" ? "player" : "story",
@@ -124,6 +124,34 @@ export function parseExtraction(text: string, ctx: Pick<ExtractionContext, "card
     }
   }
   return { entries, scene };
+}
+
+/** Lowercased, without a leading article: "The Lamp Room" and "lamp room" are the same place. */
+function placeKey(name: string): string {
+  return name.trim().toLowerCase().replace(/^(the|a|an)\s+/, "").replace(/[.!]+$/, "");
+}
+
+function samePlace(a: string, b: string): boolean {
+  return placeKey(a) === placeKey(b);
+}
+
+/**
+ * Finds the location card a model means. Small models rarely repeat a title
+ * exactly ("the village" for "Saltmarrow village"), so this also accepts the
+ * card's keywords and a name that contains, or is contained in, the title.
+ */
+export function findLocation<C extends { title: string; type: string; keywords?: string[] }>(name: string, cards: C[]): C | undefined {
+  const key = placeKey(name);
+  if (!key) return undefined;
+  const locations = cards.filter((c) => c.type === "location");
+  return (
+    locations.find((c) => placeKey(c.title) === key) ??
+    locations.find((c) => (c.keywords ?? []).some((k) => placeKey(k) === key)) ??
+    locations.find((c) => {
+      const t = placeKey(c.title);
+      return (key.length >= 4 && t.includes(key)) || (t.length >= 4 && key.includes(t));
+    })
+  );
 }
 
 export interface RecallOptions {

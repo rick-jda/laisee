@@ -61,9 +61,9 @@ const report: string[] = [
 ];
 const stats = { replies: 0, emptyReplies: 0, extractions: 0, parsed: 0, entries: 0, moves: [] as string[], termCards: [] as string[], seconds: 0 };
 
-async function ask(turns: ChatTurn[], overrides: Partial<ConnectionProfile> = {}): Promise<string> {
+async function ask(turns: ChatTurn[], overrides: Partial<ConnectionProfile> = {}, json = false): Promise<string> {
   let text = "";
-  for await (const piece of streamChat({ ...profile, ...overrides }, turns, { fetch })) text += piece;
+  for await (const piece of streamChat({ ...profile, ...overrides }, turns, { fetch, json })) text += piece;
   return text.trim();
 }
 
@@ -110,12 +110,12 @@ for (let i = 0; i < turnsToPlay; i++) {
     playerName: persona.name,
     characterName: character.name,
     currentLocation: locationTitle(),
-    cards: cards.map((c) => ({ id: c.id, title: c.title, type: c.type })),
+    cards: cards.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
     playerMessage: text,
     reply,
   };
   stats.extractions++;
-  const raw = await ask(extractionTurns(ctx), { maxTokens: 500, temperature: 0.2 });
+  const raw = await ask(extractionTurns(ctx), { maxTokens: 500, temperature: 0.2 }, true);
   const parsed = parseExtraction(raw, ctx);
   if (!parsed) {
     report.push("Chronicle: _could not read the model's answer_", "", "```", raw.slice(0, 600), "```", "");

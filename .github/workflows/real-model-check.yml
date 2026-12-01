@@ -47,9 +47,9 @@ jobs:
           ollama pull "$MODEL"
       - name: Play the starter story
         run: npx tsx scripts/real-model-check.ts real-model-report.md
-      - name: Add the report to the run summary
+      - name: Add the report to the run summary and log
         if: always()
-        run: test -f real-model-report.md && cat real-model-report.md >> "$GITHUB_STEP_SUMMARY" || true
+        run: test -f real-model-report.md && cat real-model-report.md | tee -a "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

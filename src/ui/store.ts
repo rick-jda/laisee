@@ -234,11 +234,11 @@ export const useStore = create<State>((set, get) => {
     }
   }
 
-  async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number): Promise<string> {
+  async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) return "";
     let out = "";
-    for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch })) out += piece;
+    for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch, json })) out += piece;
     return out;
   }
 
@@ -253,11 +253,11 @@ export const useStore = create<State>((set, get) => {
       playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
       characterName: characters.find((c) => c.id === story.characterId)?.name ?? "The character",
       currentLocation: cards.find((c) => c.id === story.currentLocationId)?.title ?? null,
-      cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type })),
+      cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
       playerMessage: playerText,
       reply,
     };
-    const answer = await backgroundCall(extractionTurns(ctx), 500, 0.2);
+    const answer = await backgroundCall(extractionTurns(ctx), 500, 0.2, true);
     const parsed = parseExtraction(answer, ctx);
     if (!parsed || get().activeStoryId !== story.id) return;
 

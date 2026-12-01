@@ -2,11 +2,16 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import type { Db } from "../db/types";
 
+/** Keep in step with the list in src-tauri/src/lib.rs. */
+export const MIGRATIONS = ["0001_init.sql", "0002_characters_and_cards.sql"];
+
 /** An in-memory SQLite database with LMRP's migrations applied, for tests. */
 export function memoryDb(): Db {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
-  db.exec(readFileSync(new URL("../../src-tauri/migrations/0001_init.sql", import.meta.url), "utf8"));
+  for (const file of MIGRATIONS) {
+    db.exec(readFileSync(new URL(`../../src-tauri/migrations/${file}`, import.meta.url), "utf8"));
+  }
   // The app writes $1, $2…; node:sqlite binds numbered ?1, ?2… positionally.
   const prep = (sql: string) => db.prepare(sql.replace(/\$(\d+)/g, "?$1"));
   return {

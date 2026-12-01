@@ -2,7 +2,7 @@
 
 Local-first roleplay with language models that run on your own computer. LMRP is a desktop app for chatbot roleplayers: one character, narrative cards for premise, lore and locations, and a chronicle that remembers what happened. Your stories never leave your machine.
 
-> **Status:** early development. This build is the app skeleton: it connects to a local model, streams replies and saves your chats. Characters and narrative cards come next. See the design spec and `future_features.md` for what's planned.
+> **Status:** early development. You can import character cards, write narrative cards (premise, location, lore, NPC, item, rule, custom), attach them to a story and chat with a local model. The chronicle, scene tracking, swipes and message editing come next. See `future_features.md` for what's planned later.
 
 ## Supported model servers
 
@@ -40,7 +40,7 @@ No model handy? `node scripts/fake-model.mjs` starts a stand-in server on Ollama
 
 | Path | What's there |
 | --- | --- |
-| `src/core/` | Roleplay logic with no UI code: model adapters, auto-detect, prompt building |
+| `src/core/` | Roleplay logic with no UI code: model adapters, auto-detect, character card import and export, the prompt builder, length limits |
 | `src/db/` | Database access |
 | `src/ui/` | React interface |
 | `src-tauri/` | The Rust desktop shell, database migrations and permissions |

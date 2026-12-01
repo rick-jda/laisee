@@ -1,0 +1,83 @@
+import { useRef } from "react";
+import { fillMacros } from "../../core/macros";
+import { useStore } from "../store";
+import { Avatar } from "./Avatar";
+
+export function CharactersView() {
+  const characters = useStore((s) => s.characters);
+  const { importCharacter, newStory, setView } = useStore.getState();
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const importFiles = async (files: FileList | null) => {
+    for (const file of Array.from(files ?? [])) await importCharacter(file);
+  };
+
+  return (
+    <section
+      className="page"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        void importFiles(e.dataTransfer.files);
+      }}
+    >
+      <header className="page-header">
+        <h1>Characters</h1>
+        <div className="actions">
+          <button onClick={() => setView({ name: "character", id: null })}>New character</button>
+          <button className="primary" onClick={() => fileInput.current?.click()}>
+            Import card
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".png,.json,image/png,application/json"
+            multiple
+            hidden
+            onChange={(e) => {
+              void importFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      </header>
+      <div className="page-body">
+        {characters.length === 0 ? (
+          <div className="empty drop">
+            <p>
+              <strong>Drop a character card here</strong>, or use Import card.
+            </p>
+            <p className="muted small">PNG and JSON cards in the Character Card V1, V2 and V3 formats work.</p>
+          </div>
+        ) : (
+          <div className="grid">
+            {characters.map((c) => (
+              <article key={c.id} className="char-card">
+                <Avatar src={c.avatar} name={c.name} size={72} />
+                <div className="char-info">
+                  <h2>{c.name}</h2>
+                  <p className="muted small clamp">{fillMacros(c.description, { char: c.name, user: "you" }) || "No description yet."}</p>
+                  {c.tags.length > 0 && (
+                    <div className="tags">
+                      {c.tags.slice(0, 4).map((t) => (
+                        <span key={t} className="pill">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="char-actions">
+                  <button className="primary" onClick={() => void newStory(c.id)}>
+                    Start story
+                  </button>
+                  <button onClick={() => setView({ name: "character", id: c.id })}>Edit</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

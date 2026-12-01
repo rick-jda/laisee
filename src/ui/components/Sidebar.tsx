@@ -7,7 +7,7 @@ export function Sidebar() {
   const view = useStore((s) => s.view);
   const profiles = useStore((s) => s.profiles);
   const activeProfileId = useStore((s) => s.activeProfileId);
-  const { newStory, openStory, deleteStory, setView } = useStore.getState();
+  const { openStory, deleteStory, setView } = useStore.getState();
   const profile = profiles.find((p) => p.id === activeProfileId);
   // Deleting takes two clicks: the first arms the button, the second deletes.
   const [armed, setArmed] = useState<string | null>(null);
@@ -15,13 +15,22 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand">LMRP</div>
-      <button className="primary" onClick={() => void newStory()}>
-        New story
-      </button>
+      <nav className="nav" aria-label="Library">
+        <button
+          className={view.name === "characters" || view.name === "character" ? "active" : ""}
+          onClick={() => setView({ name: "characters" })}
+        >
+          Characters
+        </button>
+        <button className={view.name === "cards" ? "active" : ""} onClick={() => setView({ name: "cards" })}>
+          Narrative cards
+        </button>
+      </nav>
+      <div className="section-label">Stories</div>
       <nav className="story-list" aria-label="Stories">
-        {stories.length === 0 && <p className="muted small">No stories yet.</p>}
+        {stories.length === 0 && <p className="muted small">Pick a character to start a story.</p>}
         {stories.map((s) => (
-          <div key={s.id} className={`story-row ${s.id === activeStoryId && view === "chat" ? "active" : ""}`}>
+          <div key={s.id} className={`story-row ${s.id === activeStoryId && view.name === "chat" ? "active" : ""}`}>
             <button className="story-title" onClick={() => void openStory(s.id)} title={s.title}>
               {s.title}
             </button>
@@ -37,7 +46,10 @@ export function Sidebar() {
           </div>
         ))}
       </nav>
-      <button className={`connection ${view === "settings" ? "active" : ""}`} onClick={() => setView("settings")}>
+      <button
+        className={`connection ${view.name === "settings" ? "active" : ""}`}
+        onClick={() => setView({ name: "settings" })}
+      >
         <span className={`dot ${profile?.model ? "on" : ""}`} />
         <span className="connection-text">
           {profile ? (

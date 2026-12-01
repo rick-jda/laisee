@@ -1,3 +1,5 @@
+import type { ImportedCharacter } from "../core/cards/characterCard";
+import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import type { Db } from "./types";
 
@@ -5,8 +7,17 @@ export interface Story {
   id: string;
   title: string;
   systemPrompt: string;
+  characterId: string | null;
+  personaId: string | null;
+  currentLocationId: string | null;
+  authorNote: string;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface NewStoryOptions {
+  characterId?: string | null;
+  personaId?: string | null;
 }
 
 export interface Message {
@@ -78,26 +89,71 @@ export class Repo {
     return rows.map(toStory);
   }
 
-  async createStory(title: string, systemPrompt = ""): Promise<Story> {
+  /**
+   * Creates a story. With a character, the character's own cards are attached
+   * and its greeting becomes the first message, with alternate greetings as swipes.
+   */
+  async createStory(title: string, options: NewStoryOptions = {}): Promise<Story> {
     const t = this.now();
-    const story: Story = { id: newId(), title, systemPrompt, createdAt: t, updatedAt: t };
+    const story: Story = {
+      id: newId(),
+      title,
+      systemPrompt: "",
+      characterId: options.characterId ?? null,
+      personaId: options.personaId ?? null,
+      currentLocationId: null,
+      authorNote: "",
+      createdAt: t,
+      updatedAt: t,
+    };
     await this.db.execute(
-      "INSERT INTO stories (id, title, system_prompt, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)",
-      [story.id, story.title, story.systemPrompt, t, t],
+      `INSERT INTO stories (id, title, system_prompt, character_id, persona_id, created_at, updated_at)
+       VALUES ($1, $2, '', $3, $4, $5, $5)`,
+      [story.id, story.title, story.characterId, story.personaId, t],
     );
+    if (story.characterId) {
+      await this.db.execute(
+        "INSERT INTO story_cards (story_id, card_id) SELECT $1, card_id FROM character_cards WHERE character_id = $2",
+        [story.id, story.characterId],
+      );
+      const character = await this.getCharacter(story.characterId);
+      const greetings = character ? [character.firstMessage, ...character.alternateGreetings].filter((g) => g.trim()) : [];
+      if (greetings.length) {
+        const first = await this.addMessage(story.id, "assistant", greetings[0]!, null);
+        if (greetings.length > 1) {
+          await this.db.execute("UPDATE messages SET swipes = $2 WHERE id = $1", [first.id, JSON.stringify(greetings)]);
+        }
+      }
+    }
     return story;
   }
 
-  async updateStory(id: string, fields: { title?: string; systemPrompt?: string }): Promise<void> {
-    await this.db.execute(
-      `UPDATE stories SET title = COALESCE($2, title), system_prompt = COALESCE($3, system_prompt), updated_at = $4
-       WHERE id = $1`,
-      [id, fields.title ?? null, fields.systemPrompt ?? null, this.now()],
-    );
+  async updateStory(
+    id: string,
+    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId">>,
+  ): Promise<void> {
+    const columns: Record<string, string> = {
+      title: "title",
+      systemPrompt: "system_prompt",
+      authorNote: "author_note",
+      personaId: "persona_id",
+      currentLocationId: "current_location_id",
+    };
+    const sets: string[] = [];
+    const params: unknown[] = [id];
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined || !(key in columns)) continue;
+      params.push(value);
+      sets.push(`${columns[key]} = $${params.length}`);
+    }
+    params.push(this.now());
+    sets.push(`updated_at = $${params.length}`);
+    await this.db.execute(`UPDATE stories SET ${sets.join(", ")} WHERE id = $1`, params);
   }
 
   async deleteStory(id: string): Promise<void> {
     await this.db.execute("DELETE FROM messages WHERE story_id = $1", [id]);
+    await this.db.execute("DELETE FROM story_cards WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM stories WHERE id = $1", [id]);
   }
 
@@ -141,6 +197,144 @@ export class Repo {
   async deleteMessage(id: string): Promise<void> {
     await this.db.execute("DELETE FROM messages WHERE id = $1", [id]);
   }
+  // Characters
+
+  async listCharacters(): Promise<Character[]> {
+    const rows = await this.db.select<CharacterRow[]>("SELECT * FROM characters ORDER BY name COLLATE NOCASE");
+    return rows.map(toCharacter);
+  }
+
+  async getCharacter(id: string): Promise<Character | null> {
+    const rows = await this.db.select<CharacterRow[]>("SELECT * FROM characters WHERE id = $1", [id]);
+    return rows[0] ? toCharacter(rows[0]) : null;
+  }
+
+  async saveCharacter(c: Character): Promise<void> {
+    const t = this.now();
+    await this.db.execute(
+      `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
+         example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
+         tags, avatar, source_data, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
+         personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
+         alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
+         system_prompt = excluded.system_prompt, post_history_instructions = excluded.post_history_instructions,
+         creator_notes = excluded.creator_notes, creator = excluded.creator,
+         character_version = excluded.character_version, tags = excluded.tags, avatar = excluded.avatar,
+         source_data = excluded.source_data, updated_at = excluded.updated_at`,
+      [
+        c.id,
+        c.name,
+        c.description,
+        c.personality,
+        c.scenario,
+        c.firstMessage,
+        JSON.stringify(c.alternateGreetings),
+        c.exampleDialogue,
+        c.systemPrompt,
+        c.postHistoryInstructions,
+        c.creatorNotes,
+        c.creator,
+        c.characterVersion,
+        JSON.stringify(c.tags),
+        c.avatar,
+        JSON.stringify(c.sourceData),
+        t,
+      ],
+    );
+  }
+
+  /** Saves an imported card: the character, its lorebook as lore cards, and the links between them. */
+  async importCharacter(imported: ImportedCharacter): Promise<Character> {
+    const character: Character = { id: newId(), ...imported.character };
+    await this.saveCharacter(character);
+    for (const lore of imported.lore) {
+      const card: NarrativeCard = { id: newId(), ...lore };
+      await this.saveCard(card);
+      await this.db.execute("INSERT INTO character_cards (character_id, card_id) VALUES ($1, $2)", [
+        character.id,
+        card.id,
+      ]);
+    }
+    return character;
+  }
+
+  /** Deletes a character. Its stories stay, without a character; its own cards stay in the library. */
+  async deleteCharacter(id: string): Promise<void> {
+    await this.db.execute("UPDATE stories SET character_id = NULL WHERE character_id = $1", [id]);
+    await this.db.execute("DELETE FROM character_cards WHERE character_id = $1", [id]);
+    await this.db.execute("DELETE FROM characters WHERE id = $1", [id]);
+  }
+
+  async characterCardIds(characterId: string): Promise<string[]> {
+    const rows = await this.db.select<{ card_id: string }[]>(
+      "SELECT card_id FROM character_cards WHERE character_id = $1",
+      [characterId],
+    );
+    return rows.map((r) => r.card_id);
+  }
+
+  // Personas
+
+  async listPersonas(): Promise<Persona[]> {
+    return this.db.select<Persona[]>("SELECT id, name, description FROM personas ORDER BY created_at");
+  }
+
+  async savePersona(p: Persona): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO personas (id, name, description, created_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description`,
+      [p.id, p.name, p.description, this.now()],
+    );
+  }
+
+  async deletePersona(id: string): Promise<void> {
+    await this.db.execute("UPDATE stories SET persona_id = NULL WHERE persona_id = $1", [id]);
+    await this.db.execute("DELETE FROM personas WHERE id = $1", [id]);
+  }
+
+  // Narrative cards
+
+  async listCards(): Promise<NarrativeCard[]> {
+    const rows = await this.db.select<CardRow[]>("SELECT * FROM narrative_cards ORDER BY type, title COLLATE NOCASE");
+    return rows.map(toCard);
+  }
+
+  async saveCard(c: NarrativeCard): Promise<void> {
+    const t = this.now();
+    await this.db.execute(
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+       ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
+         activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
+         updated_at = excluded.updated_at`,
+      [c.id, c.type, c.title, c.content, c.activation, JSON.stringify(c.keywords), c.priority, t],
+    );
+  }
+
+  async deleteCard(id: string): Promise<void> {
+    await this.db.execute("UPDATE stories SET current_location_id = NULL WHERE current_location_id = $1", [id]);
+    await this.db.execute("DELETE FROM story_cards WHERE card_id = $1", [id]);
+    await this.db.execute("DELETE FROM character_cards WHERE card_id = $1", [id]);
+    await this.db.execute("DELETE FROM narrative_cards WHERE id = $1", [id]);
+  }
+
+  async storyCardIds(storyId: string): Promise<string[]> {
+    const rows = await this.db.select<{ card_id: string }[]>("SELECT card_id FROM story_cards WHERE story_id = $1", [
+      storyId,
+    ]);
+    return rows.map((r) => r.card_id);
+  }
+
+  async setStoryCard(storyId: string, cardId: string, attached: boolean): Promise<void> {
+    if (attached) {
+      await this.db.execute("INSERT OR IGNORE INTO story_cards (story_id, card_id) VALUES ($1, $2)", [storyId, cardId]);
+    } else {
+      await this.db.execute("DELETE FROM story_cards WHERE story_id = $1 AND card_id = $2", [storyId, cardId]);
+    }
+  }
+
 }
 
 interface ProfileRow {
@@ -158,8 +352,41 @@ interface StoryRow {
   id: string;
   title: string;
   system_prompt: string;
+  character_id: string | null;
+  persona_id: string | null;
+  current_location_id: string | null;
+  author_note: string;
   created_at: number;
   updated_at: number;
+}
+
+interface CharacterRow {
+  id: string;
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  first_message: string;
+  alternate_greetings: string;
+  example_dialogue: string;
+  system_prompt: string;
+  post_history_instructions: string;
+  creator_notes: string;
+  creator: string;
+  character_version: string;
+  tags: string;
+  avatar: string;
+  source_data: string;
+}
+
+interface CardRow {
+  id: string;
+  type: string;
+  title: string;
+  content: string;
+  activation: string;
+  keywords: string;
+  priority: number;
 }
 
 interface MessageRow {
@@ -187,6 +414,10 @@ const toStory = (r: StoryRow): Story => ({
   id: r.id,
   title: r.title,
   systemPrompt: r.system_prompt,
+  characterId: r.character_id,
+  personaId: r.persona_id,
+  currentLocationId: r.current_location_id,
+  authorNote: r.author_note,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });
@@ -210,4 +441,51 @@ function toMessage(r: MessageRow): Message {
     activeSwipe: active,
     createdAt: Number(r.created_at),
   };
+}
+
+const toCharacter = (r: CharacterRow): Character => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  personality: r.personality,
+  scenario: r.scenario,
+  firstMessage: r.first_message,
+  alternateGreetings: jsonList(r.alternate_greetings),
+  exampleDialogue: r.example_dialogue,
+  systemPrompt: r.system_prompt,
+  postHistoryInstructions: r.post_history_instructions,
+  creatorNotes: r.creator_notes,
+  creator: r.creator,
+  characterVersion: r.character_version,
+  tags: jsonList(r.tags),
+  avatar: r.avatar,
+  sourceData: jsonObject(r.source_data),
+});
+
+const toCard = (r: CardRow): NarrativeCard => ({
+  id: r.id,
+  type: r.type as CardType,
+  title: r.title,
+  content: r.content,
+  activation: r.activation as Activation,
+  keywords: jsonList(r.keywords),
+  priority: Number(r.priority),
+});
+
+function jsonList(text: string): string[] {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function jsonObject(text: string): Record<string, unknown> {
+  try {
+    const v: unknown = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }

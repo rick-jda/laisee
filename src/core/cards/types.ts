@@ -1,0 +1,63 @@
+export const CARD_TYPES = ["premise", "location", "lore", "npc", "item", "rule", "custom"] as const;
+export type CardType = (typeof CARD_TYPES)[number];
+
+export const ACTIVATIONS = ["always", "keyword", "current", "off"] as const;
+export type Activation = (typeof ACTIVATIONS)[number];
+
+export interface NarrativeCard {
+  id: string;
+  type: CardType;
+  title: string;
+  content: string;
+  activation: Activation;
+  keywords: string[];
+  /** Higher goes first when keyword-triggered cards compete for space. */
+  priority: number;
+}
+
+export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; defaultActivation: Activation }> = {
+  premise: { label: "Premise", hint: "The story's setup, tone and genre.", defaultActivation: "always" },
+  location: { label: "Location", hint: "A place: what it looks like, who is there, the mood.", defaultActivation: "current" },
+  lore: { label: "Lore", hint: "World facts, history, magic, factions.", defaultActivation: "keyword" },
+  npc: { label: "NPC", hint: "A side character the main character may meet.", defaultActivation: "keyword" },
+  item: { label: "Item", hint: "An object that matters to the plot.", defaultActivation: "keyword" },
+  rule: { label: "Rule", hint: "How the story should be written, e.g. \"second person, no romance\".", defaultActivation: "always" },
+  custom: { label: "Custom", hint: "Anything else.", defaultActivation: "keyword" },
+};
+
+export const ACTIVATION_INFO: Record<Activation, string> = {
+  always: "Always sent",
+  keyword: "Sent when a keyword appears",
+  current: "Sent while it's the current location",
+  off: "Off",
+};
+
+export interface Character {
+  id: string;
+  name: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  firstMessage: string;
+  alternateGreetings: string[];
+  exampleDialogue: string;
+  systemPrompt: string;
+  postHistoryInstructions: string;
+  creatorNotes: string;
+  creator: string;
+  characterVersion: string;
+  tags: string[];
+  /** PNG or other image as a data: URL, or empty. */
+  avatar: string;
+  /**
+   * The card's original data object, kept so export can return every field
+   * LMRP doesn't edit (extensions, V3 assets, and so on) unchanged.
+   */
+  sourceData: Record<string, unknown>;
+}
+
+export interface Persona {
+  id: string;
+  name: string;
+  description: string;
+}

@@ -63,7 +63,7 @@ interface StreamChunk {
   error?: unknown;
 }
 
-async function request(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
+export async function request(fetchFn: FetchLike, url: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetchFn(url, init);
@@ -83,7 +83,7 @@ export function isAbort(err: unknown): boolean {
   return err instanceof Error && err.name === "AbortError";
 }
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   if (typeof error === "string") return error;
   if (error && typeof error === "object" && "message" in error) return String(error.message);
   return "The server reported an error.";

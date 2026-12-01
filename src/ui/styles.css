@@ -35,6 +35,25 @@
   }
 }
 
+/* Chosen in Settings > Appearance, overriding the system setting. */
+:root[data-theme="dark"] {
+    --bg: #16151a;
+    --panel: #1f1e24;
+    --sidebar: #121116;
+    --text: #ece9f2;
+    --muted: #9c97a8;
+    --border: #2f2d36;
+    --accent: #9d7bff;
+    --accent-text: #120d1f;
+    --user-bubble: #2d2544;
+    --char-bubble: #23222a;
+    --danger: #ff8a80;
+    --ok: #7fd59a;
+    --warn: #f0b75a;
+    color-scheme: dark;
+  }
+
+
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {
@@ -327,3 +346,23 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .main { position: relative; }
 .banners { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; flex-direction: column; }
 .banners .banner { box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); }
+
+/* Chat text size, chosen in Settings > Appearance. */
+:root { --chat-font: 15px; }
+:root[data-text-size="small"] { --chat-font: 13.5px; }
+:root[data-text-size="large"] { --chat-font: 17.5px; }
+.bubble, .composer textarea, .edit-box textarea { font-size: var(--chat-font); }
+
+.welcome { border-color: var(--accent); }
+.welcome ol { padding-left: 20px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.welcome code, .cmd code { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; font-size: 13px; }
+.cmd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.cmd button { padding: 2px 8px; font-size: 12px; }
+.menu { position: relative; }
+.menu > summary { list-style: none; cursor: pointer; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); display: flex; flex-direction: column; min-width: 220px; padding: 4px; }
+.menu-items button { text-align: left; border: none; background: transparent; padding: 8px 10px; }
+.menu-items button:hover { background: var(--bg); }
+.menu-items .muted { display: block; font-size: 12px; }
+.bubble em { color: var(--muted); }

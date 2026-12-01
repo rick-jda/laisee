@@ -5,7 +5,7 @@ import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
 import { LimitedField } from "./LimitedField";
 import type { Persona } from "../../core/cards/types";
-import { useStore } from "../store";
+import { useStore, type TextSize, type Theme } from "../store";
 
 const blank = (): ConnectionProfile => ({
   id: newId(),
@@ -33,6 +33,8 @@ export function SettingsView() {
   const [status, setStatus] = useState<Status | null>(null);
   const [detectStatus, setDetectStatus] = useState<Status | null>(null);
   const isSaved = profiles.some((p) => p.id === editing.id);
+  // Remembered from when the page opened, so the welcome stays up through setup.
+  const [firstRun] = useState(profiles.length === 0);
 
   const update = (patch: Partial<ConnectionProfile>) => setEditing((e) => ({ ...e, ...patch }));
 
@@ -49,11 +51,22 @@ export function SettingsView() {
   };
 
   // First run: look for a server straight away and fill in the first one found.
+  // While none is running, look again every few seconds, so starting Ollama is enough.
   useEffect(() => {
     if (profiles.length > 0) return;
-    void runDetect().then((found) => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const attempt = async () => {
+      const found = await runDetect();
+      if (stopped) return;
       if (found[0]) applyDetected(found[0]);
-    });
+      else timer = setTimeout(() => void attempt(), 5000);
+    };
+    void attempt();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const applyDetected = (d: DetectedBackend) => {
@@ -93,6 +106,7 @@ export function SettingsView() {
       </header>
 
       <div className="settings-body">
+        {firstRun && <Welcome found={!!detected?.length} connected={profiles.length > 0} />}
         <div className="card">
           <h2>Find a model server</h2>
           <p className="muted">LMRP looks for model servers running on this computer. Nothing is sent anywhere else.</p>
@@ -243,6 +257,7 @@ export function SettingsView() {
           </div>
         )}
         <PersonasCard />
+        <AppearanceCard />
       </div>
     </section>
   );
@@ -319,6 +334,106 @@ function PersonasCard() {
           <button onClick={() => setEditing({ id: newId(), name: "", description: "" })}>New persona</button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** First-run guide: get a model running, connect, then start playing. */
+function Welcome({ found, connected }: { found: boolean; connected: boolean }) {
+  const { addStarter, setView } = useStore.getState();
+  return (
+    <div className="card welcome">
+      <h2>Welcome to LMRP</h2>
+      <p className="muted">
+        LMRP plays stories with an AI model that runs on your own computer. Nothing you write leaves this machine.
+      </p>
+      <ol>
+        <li>
+          {found || connected ? (
+            <span>
+              <strong>✓ Model server found.</strong>
+            </span>
+          ) : (
+            <span>
+              <strong>Start a model server.</strong> If you don't have one, install Ollama from <code>ollama.com</code>, then open a
+              terminal and download a model:
+              <Command text="ollama pull mistral-nemo" note="12B, good for roleplay with 16 GB of memory or more" />
+              <Command text="ollama pull llama3.2" note="3B, for smaller machines" />
+              <span className="muted small">LMRP checks again every few seconds.</span>
+            </span>
+          )}
+        </li>
+        <li>
+          {connected ? (
+            <strong>✓ Connected.</strong>
+          ) : (
+            <span>
+              <strong>Connect.</strong> <span className="muted">Pick a model in the connection below, then press Add and use.</span>
+            </span>
+          )}
+        </li>
+        <li>
+          <strong>Start a story.</strong>{" "}
+          <span className="cmd">
+            <button className="primary" disabled={!connected} onClick={() => void addStarter()}>
+              Play the starter story
+            </button>
+            <button disabled={!connected} onClick={() => setView({ name: "characters" })}>
+              Import a character card
+            </button>
+          </span>
+        </li>
+      </ol>
+    </div>
+  );
+}
+
+function Command({ text, note }: { text: string; note: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="cmd">
+      <code>{text}</code>
+      <button
+        className="ghost"
+        onClick={() =>
+          void navigator.clipboard
+            .writeText(text)
+            .then(() => setCopied(true))
+            .catch(() => undefined)
+        }
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+      <span className="muted small">{note}</span>
+    </span>
+  );
+}
+
+function AppearanceCard() {
+  const theme = useStore((s) => s.theme);
+  const textSize = useStore((s) => s.textSize);
+  const { setAppearance } = useStore.getState();
+  return (
+    <div className="card">
+      <h2>Appearance</h2>
+      <div className="form two">
+        <label>
+          Theme
+          <select value={theme} onChange={(e) => void setAppearance({ theme: e.target.value as Theme })}>
+            <option value="system">Match the system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label>
+          Chat text size
+          <select value={textSize} onChange={(e) => void setAppearance({ textSize: e.target.value as TextSize })}>
+            <option value="small">Small</option>
+            <option value="medium">Medium</option>
+            <option value="large">Large</option>
+          </select>
+        </label>
+      </div>
     </div>
   );
 }

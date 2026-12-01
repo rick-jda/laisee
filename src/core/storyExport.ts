@@ -1,0 +1,76 @@
+import type { Character, NarrativeCard, Persona } from "./cards/types";
+import type { ChronicleEntry } from "./chronicle";
+import { fillMacros } from "./macros";
+
+/** What a story export needs; shaped like the app's own records. */
+export interface StoryExportInput {
+  story: { id: string; title: string; authorNote: string; currentLocationId: string | null; createdAt: number };
+  messages: { role: string; swipes: string[]; activeSwipe: number; createdAt: number }[];
+  chronicle: ChronicleEntry[];
+  cards: NarrativeCard[];
+  character: Character | null;
+  persona: Persona | null;
+}
+
+export const STORY_EXPORT_FORMAT = "lmrp-story";
+export const STORY_EXPORT_VERSION = 1;
+
+/** A readable transcript: who said what, plus the chronicle at the end. */
+export function storyToMarkdown(input: StoryExportInput): string {
+  const char = input.character?.name ?? "Character";
+  const user = input.persona?.name ?? "You";
+  const fill = (t: string) => fillMacros(t, { char, user });
+  const lines = [`# ${input.story.title}`, ""];
+  const meta = [input.character && `With ${char}`, input.persona && `playing as ${user}`].filter(Boolean).join(", ");
+  if (meta) lines.push(`_${meta}. Started ${new Date(input.story.createdAt).toLocaleDateString()}._`, "");
+  for (const m of input.messages) {
+    const text = (m.swipes[m.activeSwipe] ?? "").trim();
+    if (!text) continue;
+    lines.push(`**${m.role === "user" ? user : char}:**`, "", fill(text), "");
+  }
+  if (input.chronicle.length) {
+    lines.push("---", "", "## Chronicle", "");
+    for (const e of [...input.chronicle].sort((a, b) => a.turn - b.turn)) lines.push(`- Turn ${e.turn}: ${fill(e.summary)}`);
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+/**
+ * A full backup of one story: every message with all its versions, the
+ * chronicle, and the cards attached to it. The character is referenced by
+ * name; export it separately as a card to share it.
+ */
+export function storyToJson(input: StoryExportInput): string {
+  const location = input.cards.find((c) => c.id === input.story.currentLocationId);
+  return JSON.stringify(
+    {
+      format: STORY_EXPORT_FORMAT,
+      version: STORY_EXPORT_VERSION,
+      title: input.story.title,
+      createdAt: new Date(input.story.createdAt).toISOString(),
+      character: input.character?.name ?? null,
+      persona: input.persona ? { name: input.persona.name, description: input.persona.description } : null,
+      authorNote: input.story.authorNote,
+      currentLocation: location?.title ?? null,
+      messages: input.messages.map((m) => ({
+        role: m.role,
+        text: m.swipes[m.activeSwipe] ?? "",
+        ...(m.swipes.length > 1 ? { versions: m.swipes, shown: m.activeSwipe } : {}),
+        at: new Date(m.createdAt).toISOString(),
+      })),
+      chronicle: input.chronicle.map(({ turn, summary, kind, keywords, importance, pinned, cardIds }) => ({
+        turn,
+        summary,
+        kind,
+        keywords,
+        importance,
+        pinned,
+        involves: cardIds.map((id) => input.cards.find((c) => c.id === id)?.title).filter(Boolean),
+      })),
+      cards: input.cards.map(({ type, title, content, activation, keywords, priority }) => ({ type, title, content, activation, keywords, priority })),
+    },
+    null,
+    2,
+  );
+}

@@ -1,20 +1,27 @@
 import { create } from "zustand";
-import { isAbort, listModels, streamChat } from "../core/adapters/openai";
+import { isAbort, listModels, streamChat } from "../core/adapters";
 import { isLocalUrl } from "../core/backends";
 import { importCharacterFile } from "../core/cards/characterCard";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
+import { STARTER_NAME, starterCharacter } from "../core/starter";
+import { storyToJson, storyToMarkdown } from "../core/storyExport";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
 import { messageText, newId, type Message, type Story } from "../db/repo";
-import { getRepo, httpFetch } from "../platform";
+import { getRepo, httpFetch, saveFile } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
 const CHRONICLE_EVERY = "chronicleEvery";
+const THEME = "theme";
+const TEXT_SIZE = "textSize";
+
+export type Theme = "system" | "light" | "dark";
+export type TextSize = "small" | "medium" | "large";
 
 const CONTINUE_CUE = "[Continue your last reply from exactly where it stopped. Don't repeat anything.]";
 
@@ -69,6 +76,13 @@ interface State {
   testProfile(p: ConnectionProfile): Promise<string[]>;
 
   importCharacter(file: File): Promise<Character | null>;
+  /** Adds the bundled starter character (once) and starts a story with it. */
+  addStarter(): Promise<void>;
+  theme: Theme;
+  textSize: TextSize;
+  setAppearance(patch: { theme?: Theme; textSize?: TextSize }): Promise<void>;
+  /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
+  exportStory(format: "md" | "json"): Promise<void>;
   saveCharacter(c: Character): Promise<void>;
   deleteCharacter(id: string): Promise<void>;
   saveCard(c: NarrativeCard): Promise<void>;
@@ -102,6 +116,14 @@ interface State {
 let abort: AbortController | null = null;
 
 type ChatTurnList = Parameters<typeof streamChat>[1];
+
+/** Sets the colour scheme and text size on the page root; CSS does the rest. */
+function applyAppearance(theme: Theme, textSize: TextSize) {
+  const root = document.documentElement;
+  if (theme === "system") delete root.dataset.theme;
+  else root.dataset.theme = theme;
+  root.dataset.textSize = textSize;
+}
 
 export const useStore = create<State>((set, get) => {
   const refresh = {
@@ -402,6 +424,8 @@ export const useStore = create<State>((set, get) => {
     streamingId: null,
     chronicle: [],
     chronicleEvery: 1,
+    theme: "system",
+    textSize: "medium",
     busy: null,
     error: null,
     notice: null,
@@ -409,14 +433,21 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
           repo.getSetting(DEFAULT_PERSONA),
           repo.getSetting(CHRONICLE_EVERY),
+          repo.getSetting(THEME),
+          repo.getSetting(TEXT_SIZE),
         ]);
-        set({ chronicleEvery: every === null ? 1 : Number(every) || 0 });
+        set({
+          chronicleEvery: every === null ? 1 : Number(every) || 0,
+          theme: theme === "light" || theme === "dark" ? theme : "system",
+          textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
+        });
+        applyAppearance(get().theme, get().textSize);
         await refresh.library();
         const activeProfileId = profiles.some((p) => p.id === savedActive) ? savedActive : (profiles[0]?.id ?? null);
         set({
@@ -490,6 +521,48 @@ export const useStore = create<State>((set, get) => {
       } catch (err) {
         set({ error: `Couldn't import ${file.name}: ${describe(err)}` });
         return null;
+      }
+    },
+
+    async addStarter() {
+      const repo = await getRepo();
+      let character = get().characters.find((c) => c.name === STARTER_NAME && c.creator === "LMRP");
+      if (!character) {
+        character = await repo.importCharacter(starterCharacter());
+        await refresh.library();
+      }
+      await get().newStory(character.id);
+    },
+
+    async setAppearance(patch) {
+      const repo = await getRepo();
+      if (patch.theme) await repo.setSetting(THEME, patch.theme);
+      if (patch.textSize) await repo.setSetting(TEXT_SIZE, patch.textSize);
+      set(patch);
+      applyAppearance(get().theme, get().textSize);
+    },
+
+    async exportStory(format) {
+      const story = activeStory();
+      if (!story) return;
+      try {
+        const { messages, chronicle, cards, storyCardIds, characters, personas } = get();
+        const input = {
+          story,
+          messages,
+          chronicle,
+          cards: cards.filter((c) => storyCardIds.includes(c.id)),
+          character: characters.find((c) => c.id === story.characterId) ?? null,
+          persona: personas.find((p) => p.id === story.personaId) ?? null,
+        };
+        const base = story.title.replace(/[\\/:*?"<>|]+/g, "").trim().slice(0, 80) || "story";
+        const done =
+          format === "md"
+            ? await saveFile(`${base}.md`, new TextEncoder().encode(storyToMarkdown(input)), { name: "Markdown", extensions: ["md"] })
+            : await saveFile(`${base}.json`, new TextEncoder().encode(storyToJson(input)), { name: "LMRP story", extensions: ["json"] });
+        if (done) set({ notice: { text: `Exported "${story.title}".` } });
+      } catch (err) {
+        set({ error: `Export failed: ${describe(err)}` });
       }
     },
 

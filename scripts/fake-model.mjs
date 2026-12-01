@@ -1,5 +1,5 @@
 // A stand-in model server for trying LMRP without a real model.
-// It speaks the same OpenAI-style API as Ollama and streams a canned reply.
+// It speaks the OpenAI-style API and Ollama's own /api/chat, and streams a canned reply.
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LMRP sent.
 // It also answers LMRP's background requests (chronicle notes and <<term>> cards)
@@ -38,22 +38,28 @@ createServer((req, res) => {
     res.end(JSON.stringify({ data: [{ id: "fake-roleplay-7b" }, { id: "fake-storyteller-13b" }] }));
     return;
   }
-  if (req.url === "/v1/chat/completions" && req.method === "POST") {
+  const native = req.url === "/api/chat";
+  if ((req.url === "/v1/chat/completions" || native) && req.method === "POST") {
     let body = "";
     let timer;
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       if (process.env.FAKE_MODEL_LOG) writeFileSync(process.env.FAKE_MODEL_LOG, body);
       const reply = answerFor(body);
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.writeHead(200, { "Content-Type": native ? "application/x-ndjson" : "text/event-stream" });
       const words = reply.split(/(?<= )/);
       let i = 0;
       timer = setInterval(() => {
         if (i < words.length) {
-          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: words[i++] } }] })}\n\n`);
+          const piece = words[i++];
+          res.write(
+            native
+              ? JSON.stringify({ message: { role: "assistant", content: piece }, done: false }) + "\n"
+              : `data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`,
+          );
         } else {
           clearInterval(timer);
-          res.end("data: [DONE]\n\n");
+          res.end(native ? JSON.stringify({ message: { role: "assistant", content: "" }, done: true }) + "\n" : "data: [DONE]\n\n");
         }
       }, 40);
     });

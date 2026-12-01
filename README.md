@@ -36,6 +36,8 @@ npm run typecheck
 
 No model handy? `node scripts/fake-model.mjs` starts a stand-in server on Ollama's port that streams a canned reply.
 
+To check a change against a real model, run the **Real model check** workflow in the Actions tab (it also runs on pull requests that touch prompts, the chronicle or the model adapters). It installs Ollama on a GitHub machine, plays the starter story for 12 turns and attaches a report. Locally, with Ollama running: `MODEL=llama3.2 npx tsx scripts/real-model-check.ts report.md`.
+
 ### Layout
 
 | Path | What's there |

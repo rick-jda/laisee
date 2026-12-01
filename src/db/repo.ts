@@ -117,6 +117,16 @@ export class Repo {
         "INSERT INTO story_cards (story_id, card_id) SELECT $1, card_id FROM character_cards WHERE character_id = $2",
         [story.id, story.characterId],
       );
+      // A character that comes with locations starts the story in its first (highest priority) one.
+      const [start] = await this.db.select<{ id: string }[]>(
+        `SELECT nc.id FROM narrative_cards nc JOIN character_cards cc ON cc.card_id = nc.id
+         WHERE cc.character_id = $1 AND nc.type = 'location' ORDER BY nc.priority DESC, nc.created_at LIMIT 1`,
+        [story.characterId],
+      );
+      if (start) {
+        story.currentLocationId = start.id;
+        await this.db.execute("UPDATE stories SET current_location_id = $2 WHERE id = $1", [story.id, start.id]);
+      }
       const character = await this.getCharacter(story.characterId);
       const greetings = character ? [character.firstMessage, ...character.alternateGreetings].filter((g) => g.trim()) : [];
       if (greetings.length) {

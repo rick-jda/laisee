@@ -4,6 +4,7 @@ import { messageText } from "../../db/repo";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { PromptInspector } from "./PromptInspector";
+import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
 
 export function ChatView() {
@@ -23,7 +24,7 @@ export function ChatView() {
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, lastText]);
+  }, [messages.length, lastText, streamingId]);
 
   if (!story) {
     return (
@@ -73,6 +74,7 @@ export function ChatView() {
             />
           </div>
           <div className="actions">
+            <ExportMenu />
             <button onClick={() => setInspecting(true)}>Inspect prompt</button>
             <button className={showScene ? "on" : ""} onClick={() => setShowScene((v) => !v)} aria-pressed={showScene}>
               Scene
@@ -125,7 +127,7 @@ export function ChatView() {
                     </div>
                   ) : (
                     <div className="bubble">
-                      {text || (live ? <span className="typing">…</span> : null)}
+                      {text ? <RichText text={text} /> : live ? <span className="typing">…</span> : null}
                       {live && text && <span className="caret" />}
                     </div>
                   )}
@@ -209,5 +211,42 @@ function DeleteButton({ onDelete, disabled }: { onDelete: () => void; disabled: 
     <button className={`ghost ${armed ? "danger" : ""}`} disabled={disabled} onClick={() => (armed ? onDelete() : setArmed(true))}>
       {armed ? "Really delete?" : "Delete"}
     </button>
+  );
+}
+
+function ExportMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { exportStory } = useStore.getState();
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const pick = (format: "md" | "json") => {
+    setOpen(false);
+    void exportStory(format);
+  };
+  return (
+    <div className="menu" ref={ref}>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu">
+        Export
+      </button>
+      {open && (
+        <div className="menu-items" role="menu">
+          <button role="menuitem" onClick={() => pick("md")}>
+            Transcript (Markdown)
+            <span className="muted">Easy to read or share</span>
+          </button>
+          <button role="menuitem" onClick={() => pick("json")}>
+            Full backup (JSON)
+            <span className="muted">Every version, the chronicle and cards</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

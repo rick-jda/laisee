@@ -40,7 +40,10 @@ jobs:
       - run: npm ci
       - name: Install Ollama and the model
         run: |
-          curl -fsSL https://ollama.com/install.sh | sh
+          set -o pipefail
+          # ollama.com sometimes refuses a request; retry before giving up.
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 https://ollama.com/install.sh -o ollama-install.sh
+          sh ollama-install.sh
           # The installer's background service doesn't always start on GitHub machines; start one if needed.
           curl -sf http://127.0.0.1:11434/api/version || (nohup ollama serve > ollama.log 2>&1 &)
           for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 2; done

@@ -13,10 +13,10 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 - **Confirm location changes from the dropdown.** When the player picks a new location in the location dropdown, ask first: "Do you want to move to Saltmarrow Village?" with Yes and No.
   - **Yes:** the model immediately sends a message of its own that carries the story from the current location to the new one (for example, describing how the player's character runs off to the target location), and the scene then switches.
   - **No:** the dropdown switches back to the previous location, so the current location in the story and the location shown in the UI never disagree.
-- **Tone switcher.** A dropdown that overrides the tone of the current scene by adding a line to the system prompt. For example, "Serious" adds "The current scene is tense and serious."
+- **Tone switcher.** *(Built: chat header.)* A dropdown that overrides the tone of the current scene by adding a line to the system prompt. For example, "Serious" adds "The current scene is tense and serious."
   - The default is **Auto**, which adds nothing, so the model writes in whatever tone the story calls for.
   - A **write-in field** adds whatever the player types, for example "The current scene is [slightly intimate but tense, with pregnant silence]."
-- **Character mood switcher.** A mood control for a specific character, made of two menus:
+- **Character mood switcher.** *(Built: chat header. Expression icons still to come.)* A mood control for a specific character, made of two menus:
   - **Character:** lists all character cards, defaulting to the last character the player talked to.
   - **Mood:** Happy, Sad, Angry, Excited and so on, plus a **write-in field** like the tone switcher's.
   - The choice is added to the system prompt right after that character's description, for example "[Rick] is currently [Happy]."

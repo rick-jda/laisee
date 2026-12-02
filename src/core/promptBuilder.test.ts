@@ -198,3 +198,31 @@ describe("buildPrompt", () => {
     expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
   });
 });
+
+describe("tone and mood", () => {
+  it("adds nothing on Auto", () => {
+    const r = buildPrompt(base());
+    expect(r.overrides).toEqual([]);
+    expect(systemOf(r)).not.toContain("currently");
+    expect(r.sections.some((s) => s.name === "Tone")).toBe(false);
+  });
+
+  it("adds the tone line and the mood right after the character's description", () => {
+    const r = buildPrompt(base({ tone: "Serious", moods: { c: "Happy" } }));
+    const sys = systemOf(r);
+    expect(sys).toContain("Scenario: A storm keeps everyone inside.\nMira is currently happy.");
+    expect(sys).toContain("The current scene is tense and serious.");
+    expect(sys.indexOf("Mira is currently")).toBeLessThan(sys.indexOf("The current scene"));
+    expect(r.sections.find((s) => s.name === "Tone")).toBeTruthy();
+    expect(r.overrides).toEqual(["The current scene is tense and serious.", "Mira is currently happy."]);
+  });
+
+  it("puts an NPC's mood after its card and sends that card even without its keyword", () => {
+    const tamsin = card({ type: "npc", title: "Tamsin", content: "The village baker.", keywords: ["Tamsin"] });
+    const quiet = buildPrompt(base({ cards: [tamsin] }));
+    expect(systemOf(quiet)).not.toContain("The village baker.");
+    const r = buildPrompt(base({ cards: [tamsin], moods: { [tamsin.id]: "suspicious of everyone" } }));
+    expect(systemOf(r)).toContain("## Tamsin\nThe village baker.\nTamsin is currently suspicious of everyone.");
+    expect(r.overrides).toEqual(["Tamsin is currently suspicious of everyone."]);
+  });
+});

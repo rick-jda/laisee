@@ -1,6 +1,7 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
+import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, narratorCharacter } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import type { Db } from "./types";
@@ -13,6 +14,10 @@ export interface Story {
   personaId: string | null;
   currentLocationId: string | null;
   authorNote: string;
+  /** The player's tone for the scene; empty is Auto. */
+  tone: string;
+  /** Moods the player set, by character or NPC card id; missing is Auto. */
+  moods: MoodMap;
   createdAt: number;
   updatedAt: number;
 }
@@ -105,6 +110,8 @@ export class Repo {
       personaId: options.personaId ?? null,
       currentLocationId: null,
       authorNote: "",
+      tone: "",
+      moods: {},
       createdAt: t,
       updatedAt: t,
     };
@@ -142,7 +149,7 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId">>,
+    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "tone" | "moods">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
@@ -150,12 +157,14 @@ export class Repo {
       authorNote: "author_note",
       personaId: "persona_id",
       currentLocationId: "current_location_id",
+      tone: "tone",
+      moods: "moods",
     };
     const sets: string[] = [];
     const params: unknown[] = [id];
     for (const [key, value] of Object.entries(fields)) {
       if (value === undefined || !(key in columns)) continue;
-      params.push(value);
+      params.push(key === "moods" ? JSON.stringify(value) : value);
       sets.push(`${columns[key]} = $${params.length}`);
     }
     params.push(this.now());
@@ -451,6 +460,8 @@ interface StoryRow {
   persona_id: string | null;
   current_location_id: string | null;
   author_note: string;
+  tone: string;
+  moods: string;
   created_at: number;
   updated_at: number;
 }
@@ -526,6 +537,8 @@ const toStory = (r: StoryRow): Story => ({
   personaId: r.persona_id,
   currentLocationId: r.current_location_id,
   authorNote: r.author_note,
+  tone: r.tone ?? "",
+  moods: parseMoods(r.moods),
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });

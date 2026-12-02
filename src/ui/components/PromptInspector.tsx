@@ -25,6 +25,18 @@ export function PromptInspector({ onClose }: { onClose: () => void }) {
           <p className="pad">Connect a model to see the prompt.</p>
         ) : (
           <div className="dialog-body">
+            <p className="muted small">
+              Tone and mood:{" "}
+              {prompt.overrides.length ? (
+                prompt.overrides.map((o, i) => (
+                  <span key={i} className="override">
+                    {o}
+                  </span>
+                ))
+              ) : (
+                "Auto, nothing added."
+              )}
+            </p>
             <table className="sections">
               <thead>
                 <tr>

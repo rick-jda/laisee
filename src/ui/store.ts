@@ -99,6 +99,10 @@ interface State {
   openStory(id: string): Promise<void>;
   updateStory(fields: Parameters<Awaited<ReturnType<typeof getRepo>>["updateStory"]>[1]): Promise<void>;
   setStoryCard(cardId: string, attached: boolean): Promise<void>;
+  /** Sets the open story's tone; "" is Auto. */
+  setTone(tone: string): Promise<void>;
+  /** Sets a character's or NPC's mood in the open story; "" is Auto. */
+  setMood(targetId: string, mood: string): Promise<void>;
   deleteStory(id: string): Promise<void>;
 
   /** Builds the prompt the open story would send now, without sending it. */
@@ -668,6 +672,21 @@ export const useStore = create<State>((set, get) => {
       await refresh.stories();
     },
 
+    async setTone(tone) {
+      const story = activeStory();
+      if (!story || story.tone === tone.trim()) return;
+      await get().updateStory({ tone: tone.trim() });
+    },
+
+    async setMood(targetId, mood) {
+      const story = activeStory();
+      if (!story) return;
+      const moods = { ...story.moods };
+      if (mood.trim()) moods[targetId] = mood.trim();
+      else delete moods[targetId];
+      await get().updateStory({ moods });
+    },
+
     async setStoryCard(cardId, attached) {
       const story = activeStory();
       if (!story) return;
@@ -708,6 +727,8 @@ export const useStore = create<State>((set, get) => {
         currentLocationId: story.currentLocationId,
         history,
         authorNote: story.authorNote,
+        tone: story.tone,
+        moods: story.moods,
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens,
         chronicle,

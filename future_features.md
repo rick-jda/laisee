@@ -6,6 +6,7 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 
 - **Branching chats.** Fork a story from any message and switch between branches. Messages already store a parent, so no migration is needed.
 - **Group chats.** Several characters in one story, with turn order and per-character cards.
+  - **Narrator alongside characters.** Once a story can hold several characters, the built-in Narrator could join a character story to describe the world and voice passing NPCs, while the character cards speak for themselves. Today a story has one voice: its own character, or the Narrator when it has none.
 - **Recursive lore triggers.** Let a fired card's text trigger further cards.
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.

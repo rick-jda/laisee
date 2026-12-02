@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { fillMacros } from "../../core/macros";
+import { isNarrator, storyCharacter } from "../../core/narrator";
 import { messageText } from "../../db/repo";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
@@ -11,9 +12,10 @@ export function ChatView() {
   const messages = useStore((s) => s.messages);
   const streamingId = useStore((s) => s.streamingId);
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
-  const character = useStore((s) => s.characters.find((c) => c.id === story?.characterId));
+  const characters = useStore((s) => s.characters);
+  const character = story ? storyCharacter(story.characterId, characters) : null;
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
-  const { send, stop, updateStory, setView, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const { send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [showScene, setShowScene] = useState(true);
@@ -30,10 +32,13 @@ export function ChatView() {
     return (
       <section className="page">
         <div className="empty">
-          <p>Pick a character to start a story.</p>
-          <button className="primary" onClick={() => setView({ name: "characters" })}>
-            Go to characters
-          </button>
+          <p>Start a story told by the Narrator, or pick a character to play opposite.</p>
+          <div className="row">
+            <button className="primary" onClick={() => void newStory()}>
+              New story
+            </button>
+            <button onClick={() => setView({ name: "characters" })}>Go to characters</button>
+          </div>
         </div>
       </section>
     );
@@ -85,7 +90,14 @@ export function ChatView() {
         <div className="messages">
           {messages.length === 0 ? (
             <div className="empty">
-              <p>Write the opening line below to begin.</p>
+              {isNarrator(character?.id) ? (
+                <>
+                  <p>Set the scene to begin: who you are, where you are, and what you're doing.</p>
+                  <p className="muted small">The Narrator describes the world and plays everyone you meet.</p>
+                </>
+              ) : (
+                <p>Write the opening line below to begin.</p>
+              )}
             </div>
           ) : (
             messages.map((m, i) => {

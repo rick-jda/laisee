@@ -7,7 +7,7 @@ export function Sidebar() {
   const view = useStore((s) => s.view);
   const profiles = useStore((s) => s.profiles);
   const activeProfileId = useStore((s) => s.activeProfileId);
-  const { openStory, deleteStory, setView } = useStore.getState();
+  const { openStory, deleteStory, setView, newStory } = useStore.getState();
   const profile = profiles.find((p) => p.id === activeProfileId);
   // Deleting takes two clicks: the first arms the button, the second deletes.
   const [armed, setArmed] = useState<string | null>(null);
@@ -26,9 +26,14 @@ export function Sidebar() {
           Narrative cards
         </button>
       </nav>
-      <div className="section-label">Stories</div>
+      <div className="section-label section-head">
+        Stories
+        <button className="small-btn" onClick={() => void newStory()} title="A story told by the Narrator, with no main character">
+          + New story
+        </button>
+      </div>
       <nav className="story-list" aria-label="Stories">
-        {stories.length === 0 && <p className="muted small">Pick a character to start a story.</p>}
+        {stories.length === 0 && <p className="muted small">Start a new story, or pick a character.</p>}
         {stories.map((s) => (
           <div key={s.id} className={`story-row ${s.id === activeStoryId && view.name === "chat" ? "active" : ""}`}>
             <button className="story-title" onClick={() => void openStory(s.id)} title={s.title}>

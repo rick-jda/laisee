@@ -1,6 +1,7 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
+import { NARRATOR_ID, narratorCharacter } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import type { Db } from "./types";
 
@@ -304,8 +305,18 @@ export class Repo {
     return character;
   }
 
-  /** Deletes a character. Its stories stay, without a character; its own cards stay in the library. */
+  /** Adds the built-in Narrator if the library doesn't have it yet. Edits to it are kept. */
+  async ensureNarrator(): Promise<void> {
+    if (await this.getCharacter(NARRATOR_ID)) return;
+    await this.saveCharacter(narratorCharacter());
+  }
+
+  /**
+   * Deletes a character. Its stories stay and fall back to the Narrator; its own
+   * cards stay in the library. The Narrator itself can't be deleted.
+   */
   async deleteCharacter(id: string): Promise<void> {
+    if (id === NARRATOR_ID) throw new Error("The Narrator is built in and can't be deleted.");
     await this.db.execute("UPDATE stories SET character_id = NULL WHERE character_id = $1", [id]);
     await this.db.execute("DELETE FROM character_cards WHERE character_id = $1", [id]);
     await this.db.execute("DELETE FROM characters WHERE id = $1", [id]);

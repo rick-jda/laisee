@@ -1,0 +1,216 @@
+import type { ChatTurn } from "./types";
+
+/**
+ * Character's Thoughts: when the player turns it on, the model ends each reply
+ * with a private block in LMRP's own tag,
+ *
+ *   <lmrp-inner>
+ *   who: Mira
+ *   mood: Nervous
+ *   thoughts: He hasn't noticed the letter. Good.
+ *   </lmrp-inner>
+ *
+ * which the app strips from the chat and shows in the thoughts strip. The tag
+ * is deliberately not <think>, <thinking>, <reasoning> or <thoughts>, which
+ * reasoning models use for their own working; those blocks are stripped too,
+ * so they never show up in the chat or as thoughts.
+ *
+ * The block stays in the stored reply, so every version (swipe) of a reply
+ * keeps its own thoughts and a JSON backup keeps them all.
+ */
+
+export const INNER_TAG = "lmrp-inner";
+
+export interface Thought {
+  /** Who is thinking. Empty means the story's own character. "Narrator" marks a narrator's aside. */
+  who: string;
+  /** One word from the model, such as "Nervous"; empty when it gave none. */
+  mood: string;
+  text: string;
+}
+
+const INNER_RE = new RegExp(`<${INNER_TAG}>([\\s\\S]*?)(?:</${INNER_TAG}>|$)`, "gi");
+const REASONING_TAGS = ["think", "thinking", "reasoning"];
+
+/** Removes reasoning models' working (<think>…</think> and friends) from a reply. */
+export function stripReasoning(text: string): string {
+  let t = text;
+  for (const tag of REASONING_TAGS) {
+    t = t.replace(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`, "gi"), "");
+    // Still open: only when the reply starts with it, so a stray "<think>" mid-story isn't eaten.
+    t = t.replace(new RegExp(`^\\s*<${tag}>[\\s\\S]*$`, "i"), "");
+    // Some chat templates put the opening tag in the prompt, so only the close arrives.
+    const close = new RegExp(`^[\\s\\S]*?</${tag}>`, "i");
+    if (!new RegExp(`<${tag}>`, "i").test(t)) t = t.replace(close, "");
+  }
+  return t.replace(/^\s+/, "");
+}
+
+/**
+ * Splits a stored or streaming reply into what the chat shows and the
+ * character's thoughts. Reasoning blocks are dropped from both.
+ */
+export function splitReply(raw: string): { text: string; thought: Thought | null } {
+  const clean = stripReasoning(raw);
+  let body: string | null = null;
+  const text = clean
+    .replace(INNER_RE, (_, inner: string) => {
+      body = inner;
+      return "";
+    })
+    // Half a tag at the end while it streams in: "<lmrp-in".
+    .replace(new RegExp(`<\\/?${prefixPattern(INNER_TAG)}$`, "i"), "")
+    .trimEnd();
+  return { text, thought: body === null ? null : parseThought(body) };
+}
+
+/** The reply as the chat shows it: no thoughts, no reasoning. */
+export function visibleText(raw: string): string {
+  return splitReply(raw).text;
+}
+
+/** Reads the inside of a thoughts block. Free text without labels is taken as the thought itself. */
+export function parseThought(body: string): Thought | null {
+  const out: Thought = { who: "", mood: "", text: "" };
+  const loose: string[] = [];
+  let current: "text" | null = null;
+  for (const line of body.split("\n")) {
+    const m = /^\s*[*_]*(who|name|character|mood|feeling|thoughts?|inner|aside)[*_]*\s*:\s*(.*)$/i.exec(line);
+    if (m) {
+      const key = m[1]!.toLowerCase();
+      const value = m[2]!.trim();
+      if (key === "who" || key === "name" || key === "character") out.who = clean(value);
+      else if (key === "mood" || key === "feeling") out.mood = moodWord(value);
+      else {
+        out.text = value;
+        current = "text";
+      }
+      continue;
+    }
+    if (current === "text") out.text += line.trim() ? `${out.text ? " " : ""}${line.trim()}` : "";
+    else if (line.trim()) loose.push(line.trim());
+  }
+  if (!out.text) out.text = loose.join(" ");
+  out.text = out.text.replace(/^["“](.*)["”]$/s, "$1").trim();
+  if (!out.text) return null;
+  return out;
+}
+
+/** Writes a thought back as a block, the way it's stored and fed to the model. */
+export function formatThought(t: Thought): string {
+  return [`<${INNER_TAG}>`, t.who && `who: ${t.who}`, t.mood && `mood: ${t.mood}`, `thoughts: ${t.text}`, `</${INNER_TAG}>`].filter(Boolean).join("\n");
+}
+
+/** Puts a thought on the end of a reply, replacing any it already had. */
+export function withThought(raw: string, t: Thought | null): string {
+  const { text } = splitReply(raw);
+  return t ? `${text}\n\n${formatThought(t)}` : text;
+}
+
+/** True when a thought is a narrator's aside rather than someone's inner voice. */
+export function isAside(t: Thought): boolean {
+  return /^(the )?narrator$/i.test(t.who.trim());
+}
+
+/**
+ * The newest thought in the chat, from the latest reply only: once the story
+ * moves on, an older reply's thoughts are out of date.
+ */
+export function latestThought(messages: { role: string; raw: string }[]): Thought | null {
+  const last = [...messages].reverse().find((m) => m.role === "assistant");
+  return last ? splitReply(last.raw).thought : null;
+}
+
+/**
+ * Prepares chat history for the prompt: reasoning and thoughts come out of
+ * every reply except the latest one, which keeps its thoughts (tidied into
+ * the standard block) so the model knows what the character was just thinking.
+ * Older thoughts stay out, so secrets aren't restated until they leak.
+ */
+export function historyForPrompt<T extends { role: string; content: string }>(history: T[], keepLatest: boolean): T[] {
+  const lastAssistant = history.map((m) => m.role).lastIndexOf("assistant");
+  return history.map((m, i) => {
+    if (m.role !== "assistant") return m;
+    const { text, thought } = splitReply(m.content);
+    return { ...m, content: keepLatest && i === lastAssistant && thought ? `${text}\n\n${formatThought(thought)}` : text };
+  });
+}
+
+/** What the system prompt asks for when thoughts are on. */
+export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }): string {
+  const moods = opts.moods.slice(0, 12).join(", ");
+  if (opts.narrator) {
+    return [
+      "## Inner thoughts",
+      `End every reply with a private block holding the inner thoughts of the last person, other than {{user}}, who spoke or acted in it, in exactly this format:`,
+      `<${INNER_TAG}>`,
+      "who: their name",
+      `mood: one word for how they feel, such as ${moods}`,
+      "thoughts: one to three sentences in their own first-person voice: what they notice, feel, want, or are hiding.",
+      `</${INNER_TAG}>`,
+      `If nobody but you, the narrator, appears in the reply, write "who: Narrator", leave out the mood, and give one sentence that hints at something {{user}} can't see yet, without giving it away.`,
+      "{{user}} can't hear these thoughts: nobody says them aloud or reacts to them. Write nothing after the block.",
+    ].join("\n");
+  }
+  return [
+    "## Inner thoughts",
+    `End every reply with a private block holding {{char}}'s inner thoughts, in exactly this format:`,
+    `<${INNER_TAG}>`,
+    `mood: one word for how {{char}} feels, such as ${moods}`,
+    "thoughts: one to three sentences in {{char}}'s own first-person voice: what {{char}} notices, feels, wants, or is hiding.",
+    `</${INNER_TAG}>`,
+    "{{user}} can't hear these thoughts, so {{char}} never says them aloud and nobody reacts to them. Write nothing after the block.",
+  ].join("\n");
+}
+
+/** A short reminder that travels with the player's newest message, where small models look hardest. */
+export const THOUGHTS_REMINDER = `End your reply with the <${INNER_TAG}> block.`;
+
+/**
+ * The fallback request for a reply that came back without thoughts: a short
+ * second call that writes just the block.
+ */
+export function thoughtsTurns(ctx: {
+  characterName: string;
+  playerName: string;
+  narrator: boolean;
+  playerMessage: string;
+  reply: string;
+  moods: string[];
+}): ChatTurn[] {
+  const who = ctx.narrator
+    ? `the last person, other than ${ctx.playerName}, who spoke or acted in the reply. If nobody but the narrator appears, write "who: Narrator", no mood, and one sentence hinting at something ${ctx.playerName} can't see yet, without giving it away`
+    : ctx.characterName;
+  return [
+    {
+      role: "system",
+      content: `You write the private inner thoughts of a character in an interactive story. Answer with only this block and nothing else:\n<${INNER_TAG}>\n${ctx.narrator ? "who: their name\n" : ""}mood: one word, such as ${ctx.moods.slice(0, 12).join(", ")}\nthoughts: one to three sentences in their own first-person voice\n</${INNER_TAG}>`,
+    },
+    {
+      role: "user",
+      content: `${ctx.playerName}: ${ctx.playerMessage.trim() || "(no message)"}\n\n${ctx.narrator ? "Narrator" : ctx.characterName}: ${ctx.reply.trim()}\n\nWrite the inner thoughts of ${who}, right after this reply.`,
+    },
+  ];
+}
+
+/** Reads the fallback call's answer, with or without the tags around it. */
+export function parseThoughtsAnswer(answer: string): Thought | null {
+  const clean = stripReasoning(answer).trim();
+  const inTag = splitReply(clean).thought;
+  if (inTag) return inTag;
+  return parseThought(clean.replace(/^```\w*\n?|```$/g, ""));
+}
+
+function moodWord(s: string): string {
+  const w = clean(s).split(/[\s,.;/]+/)[0] ?? "";
+  return w ? w[0]!.toUpperCase() + w.slice(1).toLowerCase() : "";
+}
+
+function clean(s: string): string {
+  return s.replace(/[*_"“”]/g, "").trim();
+}
+
+/** "abc" → "(?:a(?:b(?:c)?)?)?" so a half-written tag can be matched. */
+function prefixPattern(word: string): string {
+  return [...word].reduceRight((acc, ch) => `(?:${ch.replace(/[-]/g, "\\-")}${acc})?`, "");
+}

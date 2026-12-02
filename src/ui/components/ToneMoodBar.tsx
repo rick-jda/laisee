@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor, type MoodTarget } from "../../core/mood";
 import { storyCharacter } from "../../core/narrator";
-import { messageText } from "../../db/repo";
+import { latestThought, type Thought } from "../../core/thoughts";
+import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 
 const AUTO = "";
@@ -17,6 +18,7 @@ export function ToneMoodBar() {
   const allCards = useStore((s) => s.cards);
   const storyCardIds = useStore((s) => s.storyCardIds);
   const messages = useStore((s) => s.messages);
+  const thoughtsOn = useStore((s) => s.thoughtsOn);
   const { setTone, setMood } = useStore.getState();
   const [pickedId, setPickedId] = useState<string | null>(null);
 
@@ -26,8 +28,12 @@ export function ToneMoodBar() {
   if (!story) return null;
   const cards = allCards.filter((c) => storyCardIds.includes(c.id));
   const targets = moodTargets(storyCharacter(story.characterId, characters), cards);
+  const thought = thoughtsOn ? latestThought(messages.map((m) => ({ role: m.role, raw: rawMessageText(m) }))) : null;
+  // In a Narrator story the latest thoughts name who spoke last, which beats guessing from names in the text.
+  const thinker = thought?.who ? targets.find((t) => sameName(t.name, thought.who)) : undefined;
   const target =
     targets.find((t) => t.id === pickedId) ??
+    thinker ??
     lastTalkedTo(
       targets,
       cards,
@@ -86,22 +92,41 @@ export function ToneMoodBar() {
           </select>
         )}
       </span>
-      {target && <MoodReadout target={target} mood={mood} />}
+      {target && <MoodReadout target={target} mood={mood} detected={detectedMood(target, thought)} />}
     </div>
   );
 }
 
-/** "Mood: Happy". On Auto there is no detected mood yet, so it says so plainly. */
-function MoodReadout({ target, mood }: { target: MoodTarget; mood: string }) {
+/**
+ * "Mood: Happy". On Auto it shows the mood the model gave with its latest
+ * thoughts, when it gave one for this character, and plain "Auto" otherwise.
+ */
+function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: string; detected: string }) {
+  const title = mood
+    ? `Set by you for ${target.name}.`
+    : detected
+      ? `Picked by the model with ${target.name}'s latest thoughts. Choose a mood to set it yourself.`
+      : `${target.name}'s mood is up to the model.`;
   return (
-    <span
-      className={`mood-readout ${mood ? "" : "muted"}`}
-      aria-live="polite"
-      title={mood ? `Set by you for ${target.name}.` : `${target.name}'s mood is up to the model.`}
-    >
-      Mood: {mood || "Auto"}
+    <span className={`mood-readout ${mood ? "" : detected ? "detected" : "muted"}`} aria-live="polite" title={title}>
+      Mood: {mood || detected || "Auto"}
     </span>
   );
+}
+
+/** The mood the model gave this character with its latest thoughts, if any. */
+function detectedMood(target: MoodTarget, thought: Thought | null): string {
+  if (!thought?.mood) return "";
+  if (thought.who) return sameName(target.name, thought.who) ? thought.mood : "";
+  return target.kind === "character" ? thought.mood : "";
+}
+
+/** "Mira" matches "Mira" and "Captain Mira Vell" matches "Mira". */
+function sameName(name: string, who: string): boolean {
+  const a = name.trim().toLowerCase();
+  const b = who.trim().toLowerCase();
+  if (!a || !b) return false;
+  return a === b || a.split(/\s+/).includes(b) || b.split(/\s+/).includes(a);
 }
 
 /** A menu of Auto, the listed options and "Write in…", which opens a text field. */

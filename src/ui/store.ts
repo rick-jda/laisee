@@ -12,7 +12,9 @@ import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
-import { messageText, newId, type Message, type Story } from "../db/repo";
+import { DEFAULT_MOODS } from "../core/mood";
+import { parseThoughtsAnswer, splitReply, stripReasoning, thoughtsTurns, withThought } from "../core/thoughts";
+import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
@@ -20,6 +22,8 @@ const DEFAULT_PERSONA = "defaultPersonaId";
 const CHRONICLE_EVERY = "chronicleEvery";
 const THEME = "theme";
 const TEXT_SIZE = "textSize";
+const THOUGHTS_ON = "thoughtsOn";
+const THOUGHTS_SPOILER = "thoughtsSpoiler";
 
 export type Theme = "system" | "light" | "dark";
 export type TextSize = "small" | "medium" | "large";
@@ -84,6 +88,11 @@ interface State {
   theme: Theme;
   textSize: TextSize;
   setAppearance(patch: { theme?: Theme; textSize?: TextSize }): Promise<void>;
+  /** Character's Thoughts: whether replies carry the character's inner thoughts. Off by default. */
+  thoughtsOn: boolean;
+  /** Blurs the thoughts strip until the player reveals it. */
+  thoughtsSpoiler: boolean;
+  setThoughts(patch: { on?: boolean; spoiler?: boolean }): Promise<void>;
   /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
   exportStory(format: "md" | "json"): Promise<void>;
   saveCharacter(c: Character): Promise<void>;
@@ -159,18 +168,22 @@ export const useStore = create<State>((set, get) => {
       return null;
     }
     const repo = await getRepo();
-    const base = mode === "continue" ? messageText(target) : "";
+    // Continue picks up the words, not the thoughts block at the end; the old thoughts
+    // come back afterwards if the continuation brings none of its own.
+    const before = mode === "continue" ? splitReply(rawMessageText(target)) : null;
+    const base = before?.text ?? "";
+    const shown = (text: string): Message =>
+      mode === "swipe"
+        ? { ...target, swipes: [...target.swipes, text], activeSwipe: target.swipes.length }
+        : { ...target, swipes: target.swipes.map((s, i) => (i === target.activeSwipe ? text : s)) };
+    set({ messages: get().messages.map((m) => (m.id === target.id ? shown(base) : m)) });
     // Swipe and continue rebuild the prompt as it was before this reply.
     const prompt =
       mode === "continue"
         ? get().previewPrompt(CONTINUE_CUE)!
         : withoutMessage(target.id, () => get().previewPrompt()!);
-    const shown = (text: string): Message =>
-      mode === "swipe"
-        ? { ...target, swipes: [...target.swipes, text], activeSwipe: target.swipes.length }
-        : { ...target, swipes: target.swipes.map((s, i) => (i === target.activeSwipe ? text : s)) };
 
-    set({ streamingId: target.id, lastPrompt: prompt, messages: get().messages.map((m) => (m.id === target.id ? shown(base) : m)) });
+    set({ streamingId: target.id, lastPrompt: prompt });
     abort = new AbortController();
     let added = "";
     let pending = false;
@@ -196,6 +209,8 @@ export const useStore = create<State>((set, get) => {
     }
 
     let finalMsg: Message;
+    // A reasoning model's working is never kept.
+    added = stripReasoning(added);
     if (!added.trim()) {
       if (mode === "new") {
         // Nothing came back: drop the empty bubble rather than saving it.
@@ -207,7 +222,11 @@ export const useStore = create<State>((set, get) => {
       return null;
     }
     if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim());
-    else finalMsg = await repo.setMessageText(target, mode === "continue" ? join(added) : added);
+    else if (mode === "continue") {
+      const joined = join(added);
+      const kept = before?.thought && !splitReply(joined).thought ? withThought(joined, before.thought) : joined;
+      finalMsg = await repo.setMessageText(target, kept);
+    } else finalMsg = await repo.setMessageText(target, added);
     set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null });
     return messageText(finalMsg);
   }
@@ -228,6 +247,7 @@ export const useStore = create<State>((set, get) => {
   async function afterReply(playerText: string, reply: string | null, terms: string[]) {
     const storyId = get().activeStoryId;
     try {
+      if (reply && get().thoughtsOn) await fillMissingThought(playerText);
       if (reply) {
         const replies = get().messages.filter((m) => m.role === "assistant").length;
         const every = get().chronicleEvery;
@@ -240,6 +260,40 @@ export const useStore = create<State>((set, get) => {
     } finally {
       set({ busy: null });
     }
+  }
+
+  /**
+   * Small models sometimes leave the thoughts block off. Ask once more, briefly,
+   * for just the thoughts on the reply, and tuck them onto it.
+   */
+  async function fillMissingThought(playerText: string) {
+    const story = activeStory();
+    const target = get().messages.at(-1);
+    if (!story || !target || target.role !== "assistant") return;
+    const raw = rawMessageText(target);
+    if (splitReply(raw).thought) return;
+    const { characters, personas } = get();
+    const character = storyCharacter(story.characterId, characters);
+    set({ busy: `Reading ${isNarrator(character?.id) ? "the scene" : (character?.name ?? "the character")}'s thoughts…` });
+    const thought = parseThoughtsAnswer(
+      await backgroundCall(
+        thoughtsTurns({
+          characterName: character?.name ?? "The character",
+          playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
+          narrator: isNarrator(character?.id),
+          playerMessage: playerText,
+          reply: splitReply(raw).text,
+          moods: DEFAULT_MOODS,
+        }),
+        200,
+        0.7,
+      ),
+    );
+    // The player may have moved on (another story, a reroll, an edit) while this ran.
+    const now = get().messages.find((m) => m.id === target.id);
+    if (!thought || get().activeStoryId !== story.id || !now || rawMessageText(now) !== raw) return;
+    const updated = await (await getRepo()).setMessageText(now, withThought(raw, thought));
+    set({ messages: get().messages.map((m) => (m.id === now.id ? updated : m)) });
   }
 
   async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
@@ -449,6 +503,8 @@ export const useStore = create<State>((set, get) => {
     chronicleEvery: 1,
     theme: "system",
     textSize: "medium",
+    thoughtsOn: false,
+    thoughtsSpoiler: false,
     busy: null,
     chronicleNote: null,
     error: null,
@@ -457,7 +513,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -465,11 +521,15 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(CHRONICLE_EVERY),
           repo.getSetting(THEME),
           repo.getSetting(TEXT_SIZE),
+          repo.getSetting(THOUGHTS_ON),
+          repo.getSetting(THOUGHTS_SPOILER),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
           theme: theme === "light" || theme === "dark" ? theme : "system",
           textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
+          thoughtsOn: thoughtsOn === "1",
+          thoughtsSpoiler: thoughtsSpoiler === "1",
         });
         applyAppearance(get().theme, get().textSize);
         await repo.ensureNarrator();
@@ -569,6 +629,16 @@ export const useStore = create<State>((set, get) => {
       if (patch.textSize) await repo.setSetting(TEXT_SIZE, patch.textSize);
       set(patch);
       applyAppearance(get().theme, get().textSize);
+    },
+
+    async setThoughts(patch) {
+      const repo = await getRepo();
+      if (patch.on !== undefined) await repo.setSetting(THOUGHTS_ON, patch.on ? "1" : "0");
+      if (patch.spoiler !== undefined) await repo.setSetting(THOUGHTS_SPOILER, patch.spoiler ? "1" : "0");
+      set({
+        ...(patch.on !== undefined ? { thoughtsOn: patch.on } : {}),
+        ...(patch.spoiler !== undefined ? { thoughtsSpoiler: patch.spoiler } : {}),
+      });
     },
 
     async exportStory(format) {
@@ -718,7 +788,7 @@ export const useStore = create<State>((set, get) => {
       const attached = new Set(storyCardIds);
       const history = messages
         .filter((m) => m.id !== get().streamingId)
-        .map((m) => ({ role: m.role, content: messageText(m) }));
+        .map((m) => ({ role: m.role, content: rawMessageText(m) }));
       if (extraUserText) history.push({ role: "user", content: extraUserText });
       return buildPrompt({
         character: storyCharacter(story.characterId, characters),
@@ -729,6 +799,7 @@ export const useStore = create<State>((set, get) => {
         authorNote: story.authorNote,
         tone: story.tone,
         moods: story.moods,
+        thoughts: get().thoughtsOn,
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens,
         chronicle,
@@ -805,7 +876,9 @@ export const useStore = create<State>((set, get) => {
     async editMessage(messageId, text) {
       const m = get().messages.find((x) => x.id === messageId);
       if (!m || !text.trim()) return;
-      const updated = await (await getRepo()).setMessageText(m, text);
+      // The editor shows only the words; the reply keeps its thoughts.
+      const keep = m.role === "assistant" ? splitReply(rawMessageText(m)).thought : null;
+      const updated = await (await getRepo()).setMessageText(m, keep && !splitReply(text).thought ? withThought(text, keep) : text);
       set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
     },
 

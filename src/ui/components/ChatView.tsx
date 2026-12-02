@@ -7,6 +7,7 @@ import { Avatar } from "./Avatar";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
+import { ThoughtsStrip } from "./ThoughtsStrip";
 import { ToneMoodBar } from "./ToneMoodBar";
 
 export function ChatView() {
@@ -16,7 +17,8 @@ export function ChatView() {
   const characters = useStore((s) => s.characters);
   const character = story ? storyCharacter(story.characterId, characters) : null;
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
-  const { send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const thoughtsOn = useStore((s) => s.thoughtsOn);
+  const { setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [showScene, setShowScene] = useState(true);
@@ -82,12 +84,21 @@ export function ChatView() {
           <div className="actions">
             <ExportMenu />
             <button onClick={() => setInspecting(true)}>Inspect prompt</button>
+            <button
+              className={thoughtsOn ? "on" : ""}
+              onClick={() => void setThoughts({ on: !thoughtsOn })}
+              aria-pressed={thoughtsOn}
+              title="Character's Thoughts: show what the character is thinking after each reply. Adds a short instruction to the prompt."
+            >
+              Thoughts
+            </button>
             <button className={showScene ? "on" : ""} onClick={() => setShowScene((v) => !v)} aria-pressed={showScene}>
               Scene
             </button>
           </div>
           <ToneMoodBar />
         </header>
+        <ThoughtsStrip />
 
         <div className="messages">
           {messages.length === 0 ? (

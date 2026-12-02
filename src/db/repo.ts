@@ -4,6 +4,7 @@ import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, narratorCharacter } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
+import { visibleText } from "../core/thoughts";
 import type { Db } from "./types";
 
 export interface Story {
@@ -37,8 +38,13 @@ export interface Message {
   createdAt: number;
 }
 
-/** The text currently shown for a message. */
+/** The text currently shown for a message, without the character's thoughts or a model's reasoning. */
 export function messageText(m: Message): string {
+  return visibleText(rawMessageText(m));
+}
+
+/** The stored text of the message's active version, thoughts block included. */
+export function rawMessageText(m: Message): string {
   return m.swipes[m.activeSwipe] ?? "";
 }
 

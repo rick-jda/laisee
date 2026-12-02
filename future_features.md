@@ -12,6 +12,18 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 - **Confirm location changes from the dropdown.** When the player picks a new location in the location dropdown, ask first: "Do you want to move to Saltmarrow Village?" with Yes and No.
   - **Yes:** the model immediately sends a message of its own that carries the story from the current location to the new one (for example, describing how the player's character runs off to the target location), and the scene then switches.
   - **No:** the dropdown switches back to the previous location, so the current location in the story and the location shown in the UI never disagree.
+- **Tone switcher.** A dropdown that overrides the tone of the current scene by adding a line to the system prompt. For example, "Serious" adds "The current scene is tense and serious."
+  - The default is **Auto**, which adds nothing, so the model writes in whatever tone the story calls for.
+  - A **write-in field** adds whatever the player types, for example "The current scene is [slightly intimate but tense, with pregnant silence]."
+- **Character mood switcher.** A mood control for a specific character, made of two menus:
+  - **Character:** lists all character cards, defaulting to the last character the player talked to.
+  - **Mood:** Happy, Sad, Angry, Excited and so on, plus a **write-in field** like the tone switcher's.
+  - The choice is added to the system prompt right after that character's description, for example "[Rick] is currently [Happy]."
+  - Overlaps with *Mood-driven expressions* under Media: both need one shared list of moods per character. A mood the player sets here should also pick the character's expression icon, and should win over any mood the model tags until the player clears it (an "Auto" choice, as with the tone switcher, would hand mood back to the model).
+- **Quick Campaign Creator.** A dedicated chat that helps the player build character, location and lore cards in plain language.
+  - **System prompt** tuned for card building: it offers helpful suggestions, rewrites the player's ideas into prompt-ready cards, always checks that it understands what the player wants, and asks for final confirmation before writing every card.
+  - **Side pane** listing every card written in the chat, each one inspectable and editable directly for quick touch-ups.
+  - **"Create Campaign" button** that immediately creates a campaign (a story) with all the cards made in the chat.
 
 ## Platform
 
@@ -24,7 +36,7 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 
 - **Image generation.** Character portraits and scene art.
 - **Character icons in chat.** Show the character's icon beside their messages, with several expressions per character (for example happy, sad and angry).
-- **Mood-driven expressions.** The model switches the character's expression icon to match their current mood. To be discussed before building. Options so far:
+- **Mood-driven expressions.** The model switches the character's expression icon to match their current mood. Shares its mood list with the *Character mood switcher* above. To be discussed before building. Options so far:
   - *Mood field on the character card.* The card lists the moods the character can show, each mapped to an expression icon. The prompt asks the model to start or end every reply with a short tag such as `[mood: angry]`, which the app strips from the text and uses to pick the icon. Cheap and immediate, but small models sometimes forget or invent tags, so unknown moods fall back to a neutral icon.
   - *Background mood pass.* After each reply, a short separate request (or the existing chronicle and scene-tracking pass) asks the model which of the listed moods fits. More reliable output, at the cost of a little delay and an extra call.
   - *Explicit mood mechanic.* A persistent mood value stored with the story, which the model reads every turn and updates only when something shifts it. Steadier expressions and a stepping stone toward the RPG systems below, but more design work.

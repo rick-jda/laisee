@@ -15,7 +15,7 @@
 #   brew install gh && gh auth login
 set -euo pipefail
 
-REPO="re-GZID/lmrp"
+REPO="rick-jda/lmrp"
 ASSET="LMRP-macos-arm64.app.tar.gz"
 DEST="$HOME/Applications"
 APP="$DEST/LMRP.app"

@@ -10,9 +10,9 @@ import { BackendError, type ChatTurn, type ConnectionProfile, type FetchLike } f
 export async function listModels(
   baseUrl: string,
   fetchFn: FetchLike,
-  signal?: AbortSignal,
+  { signal, apiKey }: { signal?: AbortSignal; apiKey?: string } = {},
 ): Promise<string[]> {
-  const res = await request(fetchFn, `${normalizeBaseUrl(baseUrl)}/models`, { signal });
+  const res = await request(fetchFn, `${normalizeBaseUrl(baseUrl)}/models`, { headers: authHeaders(apiKey), signal });
   const json = (await res.json()) as { data?: { id?: unknown }[] };
   if (!Array.isArray(json.data)) throw new BackendError("The server's model list was not in the expected format.");
   return json.data.map((m) => m.id).filter((id): id is string => typeof id === "string");
@@ -33,7 +33,7 @@ export async function* streamChat(
 ): AsyncGenerator<string> {
   const res = await request(fetchFn, `${normalizeBaseUrl(profile.baseUrl)}/chat/completions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders(profile.apiKey) },
     body: JSON.stringify({
       model: profile.model,
       messages: turns,
@@ -74,11 +74,33 @@ export async function request(fetchFn: FetchLike, url: string, init: RequestInit
     const detail = err instanceof Error ? err.message : String(err);
     throw new BackendError(`Couldn't reach ${new URL(url).host}. Is the model server running? (${detail})`);
   }
+  if (res.status === 401 || res.status === 403) {
+    await res.body?.cancel().catch(() => undefined);
+    const host = new URL(url).host;
+    const sentKey = new Headers(init.headers).has("Authorization");
+    throw new BackendError(
+      sentKey
+        ? `The server at ${host} turned down the API key (${res.status}). Check that it matches the key the server was started with, under API key in Settings.`
+        : `The server at ${host} needs an API key (${res.status}). Add the server's key under API key in Settings.`,
+      res.status,
+    );
+  }
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new BackendError(`The server answered ${res.status}: ${summarize(body)}`, res.status);
   }
   return res;
+}
+
+/** The Authorization header for a connection's API key, or nothing when it has none. */
+export function authHeaders(apiKey: string | undefined): Record<string, string> {
+  const key = apiKey?.trim();
+  return key ? { Authorization: `Bearer ${key}` } : {};
+}
+
+/** True when a server answered that it needs a (different) API key. */
+export function isAuthError(err: unknown): boolean {
+  return err instanceof BackendError && (err.status === 401 || err.status === 403);
 }
 
 export function isAbort(err: unknown): boolean {

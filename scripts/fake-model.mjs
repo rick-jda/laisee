@@ -4,6 +4,7 @@
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LMRP sent.
 // It also answers LMRP's background requests (chronicle notes and <<term>> cards)
 // with plausible canned answers, so those features can be tried too.
+// Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -33,6 +34,12 @@ function answerFor(body) {
 }
 
 createServer((req, res) => {
+  const key = process.env.FAKE_MODEL_API_KEY;
+  if (key && req.headers.authorization !== `Bearer ${key}`) {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: { message: "Invalid or missing API key" } }));
+    return;
+  }
   if (req.url === "/v1/models") {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ data: [{ id: "fake-roleplay-7b" }, { id: "fake-storyteller-13b" }] }));

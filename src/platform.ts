@@ -9,6 +9,21 @@ import { Repo } from "./db/repo";
  */
 export const httpFetch: FetchLike = (url, init) => tauriFetch(url, init);
 
+/**
+ * API keys live in the system keychain (Rust side, src-tauri/src/secrets.rs),
+ * never in the database. Saving an empty key removes it.
+ */
+export const apiKeys = {
+  async get(profileId: string): Promise<string | undefined> {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return (await invoke<string | null>("get_api_key", { profileId })) ?? undefined;
+  },
+  async set(profileId: string, key: string): Promise<void> {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("set_api_key", { profileId, key });
+  },
+};
+
 let repo: Promise<Repo> | undefined;
 export function getRepo(): Promise<Repo> {
   repo ??= openDatabase().then((db) => new Repo(db));

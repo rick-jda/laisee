@@ -45,6 +45,17 @@ describe("Ollama native chat", () => {
     expect(sent).toMatchObject({ model: "llama3.2", stream: true, options: { num_ctx: 16384, num_predict: 300, temperature: 0.7 } });
   });
 
+  it("sends the API key to a proxied Ollama", async () => {
+    let auth: string | undefined;
+    const srv = await startServer((req, _body, res) => {
+      auth = req.headers.authorization;
+      res.end('{"message":{"content":"ok"},"done":true}\n');
+    });
+    close = srv.close;
+    await collect(streamChat({ ...profile(srv.url), apiKey: "proxy-key" }, [], { fetch }));
+    expect(auth).toBe("Bearer proxy-key");
+  });
+
   it("asks for JSON when requested", async () => {
     let sent: Record<string, unknown> = {};
     const srv = await startServer((_req, body, res) => {

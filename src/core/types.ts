@@ -13,6 +13,13 @@ export interface ConnectionProfile {
   /** Longest reply to request, in tokens. */
   maxTokens: number;
   temperature: number;
+  /**
+   * Key for servers started with authentication (LM Studio, KoboldCpp,
+   * llama.cpp or vLLM with --api-key, or a proxy in front of Ollama). Sent as
+   * a Bearer token. Kept in the system keychain, never in the database, so it
+   * is never part of an export or a log.
+   */
+  apiKey?: string;
 }
 
 export type Role = "system" | "user" | "assistant";

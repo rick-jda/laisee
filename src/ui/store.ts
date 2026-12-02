@@ -13,7 +13,7 @@ import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
 import { messageText, newId, type Message, type Story } from "../db/repo";
-import { getRepo, httpFetch, saveFile } from "../platform";
+import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
@@ -472,7 +472,7 @@ export const useStore = create<State>((set, get) => {
         await refresh.library();
         const activeProfileId = profiles.some((p) => p.id === savedActive) ? savedActive : (profiles[0]?.id ?? null);
         set({
-          profiles,
+          profiles: await withSavedKeys(profiles),
           stories,
           activeProfileId,
           defaultPersonaId: savedPersona,
@@ -502,15 +502,19 @@ export const useStore = create<State>((set, get) => {
         throw new Error("LMRP only talks to servers on this computer (localhost or 127.0.0.1).");
       }
       const repo = await getRepo();
+      const apiKey = p.apiKey?.trim() || undefined;
+      // Key first: if the keychain refuses it, nothing is half-saved.
+      await apiKeys.set(p.id, apiKey ?? "");
       await repo.saveProfile(p);
-      set({ profiles: await repo.listProfiles() });
+      set({ profiles: keepKeys(await repo.listProfiles(), [...get().profiles, { ...p, apiKey }]) });
       if (makeActive || !get().activeProfileId) await get().setActiveProfile(p.id);
     },
 
     async deleteProfile(id) {
       const repo = await getRepo();
       await repo.deleteProfile(id);
-      const profiles = await repo.listProfiles();
+      await apiKeys.set(id, "").catch(() => undefined);
+      const profiles = keepKeys(await repo.listProfiles(), get().profiles);
       set({ profiles });
       if (get().activeProfileId === id) {
         const next = profiles[0]?.id ?? null;
@@ -528,7 +532,7 @@ export const useStore = create<State>((set, get) => {
 
     async testProfile(p) {
       if (!isLocalUrl(p.baseUrl)) throw new Error("Use an address on this computer, like http://127.0.0.1:11434/v1.");
-      return listModels(p.baseUrl, httpFetch);
+      return listModels(p.baseUrl, httpFetch, { apiKey: p.apiKey });
     },
 
     async importCharacter(file) {
@@ -819,6 +823,19 @@ export const useStore = create<State>((set, get) => {
 function titleFrom(text: string): string {
   const line = text.trim().split("\n")[0] ?? "";
   return line.length > 40 ? `${line.slice(0, 40).trimEnd()}…` : line || "New story";
+}
+
+/** Adds each connection's API key from the keychain. A key that can't be read is left out. */
+async function withSavedKeys(profiles: ConnectionProfile[]): Promise<ConnectionProfile[]> {
+  return Promise.all(
+    profiles.map(async (p) => ({ ...p, apiKey: await apiKeys.get(p.id).catch(() => undefined) })),
+  );
+}
+
+/** Carries keys already in memory over to a fresh list from the database (which never holds them). */
+function keepKeys(fresh: ConnectionProfile[], known: ConnectionProfile[]): ConnectionProfile[] {
+  const keys = new Map(known.map((k) => [k.id, k.apiKey])); // Later entries win.
+  return fresh.map((p) => ({ ...p, apiKey: keys.get(p.id) }));
 }
 
 export function describe(err: unknown): string {

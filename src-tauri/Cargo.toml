@@ -21,3 +21,13 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-fs = "2.8.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# API keys for model servers live in the system keychain, not the database.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust"] }

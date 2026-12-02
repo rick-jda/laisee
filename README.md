@@ -17,11 +17,14 @@ Any of these, running on the same computer:
 
 LMRP finds them automatically on first launch. It refuses any address that isn't on this computer.
 
+If the server was started with an API key (for example `--api-key` on llama.cpp, KoboldCpp or vLLM, LM Studio's "Require API key", or a proxy in front of Ollama), enter it under **API key** in the connection settings. LMRP sends it as a `Bearer` token on every request and keeps it in the system keychain, not in `lmrp.db`.
+
 ## Privacy and safety
 
 - No accounts, no telemetry, no network calls except to the model server on this computer.
 - The app can only read and write its own data folder. It has no file system or shell access.
 - Your stories live in one SQLite file, `lmrp.db`, in the app's data folder.
+- Server API keys live in the system keychain (Keychain on macOS, Credential Manager on Windows), never in the database, exports or logs.
 
 ## Development
 

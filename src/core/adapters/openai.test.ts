@@ -36,6 +36,37 @@ describe("listModels", () => {
     expect(await listModels(srv.url + "/", fetch)).toEqual(["llama3", "mistral"]);
   });
 
+  it("sends the API key as a Bearer token", async () => {
+    let auth: string | undefined;
+    const srv = await startServer((req, _b, res) => {
+      auth = req.headers.authorization;
+      res.end(JSON.stringify({ data: [{ id: "llama3" }] }));
+    });
+    close = srv.close;
+    await listModels(srv.url, fetch, { apiKey: "  sk-local-123 " });
+    expect(auth).toBe("Bearer sk-local-123");
+    await listModels(srv.url, fetch);
+    expect(auth).toBeUndefined();
+    await listModels(srv.url, fetch, { apiKey: "   " });
+    expect(auth).toBeUndefined();
+  });
+
+  it("says when the server needs an API key or turns it down", async () => {
+    const srv = await startServer((req, _b, res) => {
+      res.writeHead(req.headers.authorization ? 403 : 401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "Unauthorized" } }));
+    });
+    close = srv.close;
+    const missing = await listModels(srv.url, fetch).catch((e: unknown) => e);
+    expect(missing).toBeInstanceOf(BackendError);
+    expect((missing as BackendError).status).toBe(401);
+    expect((missing as BackendError).message).toMatch(/needs an API key \(401\)/);
+    const wrong = await listModels(srv.url, fetch, { apiKey: "secret-key" }).catch((e: unknown) => e);
+    expect((wrong as BackendError).status).toBe(403);
+    expect((wrong as BackendError).message).toMatch(/turned down the API key \(403\)/);
+    expect((wrong as BackendError).message).not.toContain("secret-key");
+  });
+
   it("explains an unreachable server", async () => {
     await expect(listModels("http://127.0.0.1:9/v1", fetch)).rejects.toThrow(/Is the model server running/);
   });
@@ -59,6 +90,17 @@ describe("streamChat", () => {
       temperature: 0.7,
       messages: [{ role: "user", content: "Hi" }],
     });
+  });
+
+  it("sends the API key with chat requests", async () => {
+    let auth: string | undefined;
+    const srv = await startServer((req, _b, res) => {
+      auth = req.headers.authorization;
+      streamReply(res, ["ok"]);
+    });
+    close = srv.close;
+    await collect(streamChat({ ...profile(srv.url), apiKey: "k1" }, [], { fetch }));
+    expect(auth).toBe("Bearer k1");
   });
 
   it("reports HTTP errors with the server's message", async () => {

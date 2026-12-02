@@ -1,5 +1,7 @@
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+mod secrets;
+
 /// Database file name, relative to the app's own data folder.
 /// Must match `DB_URL` in src/db/connect.ts.
 const DB_URL: &str = "sqlite:lmrp.db";
@@ -38,6 +40,10 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .invoke_handler(tauri::generate_handler![
+            secrets::get_api_key,
+            secrets::set_api_key,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running LMRP");
 }

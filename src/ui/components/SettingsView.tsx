@@ -32,6 +32,7 @@ export function SettingsView() {
   const [detected, setDetected] = useState<DetectedBackend[] | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [detectStatus, setDetectStatus] = useState<Status | null>(null);
+  const [showKey, setShowKey] = useState(false);
   const isSaved = profiles.some((p) => p.id === editing.id);
   // Remembered from when the page opened, so the welcome stays up through setup.
   const [firstRun] = useState(profiles.length === 0);
@@ -75,6 +76,11 @@ export function SettingsView() {
       existing ?? { ...blank(), name: d.label, kind: d.kind, baseUrl: d.defaultUrl, model: d.models[0] ?? "" },
     );
     setModels(d.models);
+    setStatus(
+      d.needsKey && !existing?.apiKey
+        ? { kind: "err", text: `${d.label} needs an API key. Enter the key the server was started with, then press Test.` }
+        : null,
+    );
   };
 
   const runTest = async () => {
@@ -122,7 +128,7 @@ export function SettingsView() {
                     <strong>{d.label}</strong>
                     <span className="muted small">
                       {" "}
-                      {d.models.length} model{d.models.length === 1 ? "" : "s"} at {d.defaultUrl}
+                      {d.needsKey ? "needs an API key" : `${d.models.length} model${d.models.length === 1 ? "" : "s"}`} at {d.defaultUrl}
                     </span>
                   </span>
                   <button onClick={() => applyDetected(d)}>Use</button>
@@ -160,6 +166,26 @@ export function SettingsView() {
             <label className="wide">
               Address
               <input value={editing.baseUrl} onChange={(e) => update({ baseUrl: e.target.value })} spellCheck={false} />
+            </label>
+            <label className="wide">
+              API key (optional)
+              <div className="row">
+                <input
+                  type={showKey ? "text" : "password"}
+                  value={editing.apiKey ?? ""}
+                  onChange={(e) => update({ apiKey: e.target.value })}
+                  placeholder="Only if the server asks for one"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button type="button" onClick={() => setShowKey((v) => !v)} aria-pressed={showKey}>
+                  {showKey ? "Hide" : "Show"}
+                </button>
+              </div>
+              <span className="hint">
+                For servers started with a key, like LM Studio, KoboldCpp, llama.cpp or vLLM with --api-key. Kept in your
+                system keychain, never in stories or exports.
+              </span>
             </label>
             <label className="wide">
               Model

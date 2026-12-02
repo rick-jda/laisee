@@ -1,6 +1,6 @@
 import { normalizeBaseUrl } from "../backends";
 import { BackendError, type ChatTurn, type ConnectionProfile } from "../types";
-import { errorText, request, type StreamOptions } from "./openai";
+import { authHeaders, errorText, request, type StreamOptions } from "./openai";
 
 /**
  * Ollama's own chat API. Ollama's OpenAI-style endpoint ignores the context
@@ -15,7 +15,7 @@ export async function* streamOllamaChat(
 ): AsyncGenerator<string> {
   const res = await request(fetchFn, `${ollamaRoot(profile.baseUrl)}/api/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders(profile.apiKey) },
     body: JSON.stringify({
       model: profile.model,
       messages: turns,

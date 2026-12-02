@@ -25,6 +25,13 @@ export function Sidebar() {
         <button className={view.name === "cards" ? "active" : ""} onClick={() => setView({ name: "cards" })}>
           Narrative cards
         </button>
+        <button
+          className={view.name === "campaign" ? "active" : ""}
+          onClick={() => setView({ name: "campaign" })}
+          title="Build a story's character, cards and opening scene by chatting with the model"
+        >
+          Quick campaign
+        </button>
       </nav>
       <div className="section-label section-head">
         Stories

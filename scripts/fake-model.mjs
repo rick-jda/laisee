@@ -3,7 +3,7 @@
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LMRP sent.
 // It also answers LMRP's background requests (chronicle notes, <<term>> cards and character's thoughts)
-// with plausible canned answers, so those features can be tried too.
+// and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -26,9 +26,32 @@ const chronicle = JSON.stringify({
 });
 const quiet = JSON.stringify({ entries: [{ summary: "Mira told the player they were late; the others left for the harbor.", kind: "event", importance: 1, keywords: ["harbor"], involves: ["Mira"] }], scene: null });
 
+// Quick Campaign Creator: proposes cards, and writes them once the player says yes.
+const campaignCards = {
+  first:
+    "<lmrp-card>\ntype: premise\ntitle: The Lantern Coast\ncontent:\nA cozy mystery in Gullhaven, a fishing village where the lighthouse has started blinking a pattern no one taught it. Gentle and curious in tone, with warm neighbours and small secrets.\n</lmrp-card>\n\n" +
+    "<lmrp-card>\ntype: location\ntitle: The Drowned Bell\nkeywords: Drowned Bell, tavern\ncontent:\nGullhaven's harbour tavern: low beams, a peat fire, and a ship's bell over the door that rings by itself before storms.\n</lmrp-card>",
+  second:
+    "<lmrp-card>\ntype: npc\ntitle: Odile Marsh\nkeywords: Odile, keeper\ncontent:\nThe lighthouse keeper, seventy and sharp. She swears she hasn't touched the lamp's shutters in a week.\n</lmrp-card>\n\n" +
+    "<lmrp-card>\ntype: opening\ncontent:\nRain taps the windows of the Drowned Bell. You've just set down your bag when the bell over the door rings, though no one has come in. Across the room, an old woman in an oilskin coat looks straight at you. \"You saw it too, didn't you,\" she says. \"The light.\"\n</lmrp-card>",
+};
+
+function campaignAnswer(req) {
+  const system = req.messages[0].content;
+  const last = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  const written = (system.match(/^\[(\w+)\] /gm) ?? []).length;
+  if (/^(yes|yep|sure|ok|please|go ahead)/i.test(last.trim())) {
+    if (written === 0) return `Here they are.\n\n${campaignCards.first}\n\nNext: a side character and an opening scene. I'd suggest Odile, the lighthouse keeper, meeting you in the tavern. Shall I write those?`;
+    if (written < 4) return `Done.\n\n${campaignCards.second}\n\nThat's a premise, a starting place, a side character and an opening. You can press Create campaign, or add a main character first.`;
+    return "Everything's written. Press Create campaign whenever you're ready.";
+  }
+  return "So you'd like something gentle and mysterious by the sea. Here's an idea:\n\n- **Premise:** Gullhaven, a fishing village whose lighthouse blinks a pattern no one taught it.\n- **Starting place:** the Drowned Bell, a harbour tavern whose bell rings before storms.\n\nShall I write these two cards?";
+}
+
 function answerFor(body) {
   const req = JSON.parse(body || "{}");
   const system = req.messages?.[0]?.content ?? "";
+  if (system.startsWith("You help the player set up a new roleplay campaign")) return campaignAnswer(req);
   if (system.startsWith("You keep the chronicle")) return turn >= 2 ? chronicle : quiet;
   if (system.startsWith("You write reference cards")) {
     const term = /Term: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "it";

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { CampaignView } from "./components/CampaignView";
 import { CardsView } from "./components/CardsView";
 import { CharacterEditor } from "./components/CharacterEditor";
 import { CharactersView } from "./components/CharactersView";
@@ -86,6 +87,7 @@ export function App() {
           <CardsView key={view.id ?? "all"} initialId={view.id ?? null} />
         )}
         {view.name === "chat" && <ChatView />}
+        {view.name === "campaign" && <CampaignView />}
       </main>
     </div>
   );

@@ -40,6 +40,7 @@ export function ChatView() {
             <button className="primary" onClick={() => void newStory()}>
               New story
             </button>
+            <button onClick={() => setView({ name: "campaign" })}>Build a campaign</button>
             <button onClick={() => setView({ name: "characters" })}>Go to characters</button>
           </div>
         </div>

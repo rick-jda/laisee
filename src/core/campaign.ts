@@ -1,0 +1,331 @@
+import { CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type NarrativeCard } from "./cards/types";
+import { LIMITS, type LimitKey } from "./limits";
+import { stripReasoning } from "./thoughts";
+import { estimateTokens } from "./tokens";
+import type { ChatTurn } from "./types";
+
+/**
+ * Quick Campaign Creator: a chat with the model that turns the player's ideas
+ * into a main character, narrative cards and an opening scene, then creates a
+ * story from them in one step.
+ *
+ * When the player confirms a card, the model writes it in LMRP's own tag:
+ *
+ *   <lmrp-card>
+ *   type: location
+ *   title: The Drowned Bell
+ *   keywords: Drowned Bell, tavern
+ *   content:
+ *   A low harbour tavern…
+ *   </lmrp-card>
+ *
+ * The app takes the block out of the chat and shows the card in the side pane,
+ * where the player can edit it. Writing a card again with the same type and
+ * title replaces it.
+ */
+
+export const CARD_TAG = "lmrp-card";
+
+/** "character" is the story's main character, "opening" its first message. */
+export type CampaignKind = "character" | "opening" | CardType;
+export const CAMPAIGN_KINDS: CampaignKind[] = ["character", "premise", "opening", "location", "npc", "lore", "item", "rule", "custom"];
+
+/** Only one of each of these per campaign; writing another replaces it. */
+const SINGLE: CampaignKind[] = ["character", "premise", "opening"];
+
+export interface CampaignCard {
+  id: string;
+  kind: CampaignKind;
+  /** The card's title, or the character's name. */
+  title: string;
+  /** The card's text, the character's description, or the opening scene. */
+  content: string;
+  /** Main character only. */
+  personality: string;
+  keywords: string[];
+}
+
+export interface CampaignMessage {
+  role: "user" | "assistant";
+  /** As written, card blocks included. */
+  content: string;
+}
+
+export interface CampaignDraft {
+  messages: CampaignMessage[];
+  cards: CampaignCard[];
+}
+
+export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; hint: string }> = {
+  character: {
+    label: "Main character",
+    limit: "character.description",
+    hint: "Who the story revolves around. Leave it out and the Narrator tells the story instead.",
+  },
+  opening: { label: "Opening scene", limit: "character.firstMessage", hint: "The story's first message, written by the storyteller." },
+  ...(Object.fromEntries(
+    CARD_TYPES.map((t) => [t, { label: CARD_TYPE_INFO[t].label, limit: t, hint: CARD_TYPE_INFO[t].hint }]),
+  ) as Record<CardType, { label: string; limit: LimitKey; hint: string }>),
+};
+
+export const GREETING =
+  "Let's build a campaign together. Tell me what kind of story you'd like to play: a genre, a place, a character, or just a mood. I'll ask a few questions, suggest ideas, and write the cards with you. Each card shows up on the right, where you can change it. When it's ready, press Create campaign.";
+
+/** Story seeds offered before the player has written anything. */
+export const SEEDS = [
+  "A cozy mystery in a seaside village",
+  "A salvage crew finds a derelict starship",
+  "A haunted boarding school in the 1920s",
+  "A heist in a city of floating markets",
+];
+
+const KIND_ALIASES: Record<string, CampaignKind> = {
+  character: "character",
+  "main character": "character",
+  protagonist: "character",
+  companion: "character",
+  opening: "opening",
+  "opening scene": "opening",
+  "first message": "opening",
+  greeting: "opening",
+  intro: "opening",
+  premise: "premise",
+  setting: "premise",
+  location: "location",
+  place: "location",
+  npc: "npc",
+  "side character": "npc",
+  lore: "lore",
+  world: "lore",
+  item: "item",
+  object: "item",
+  rule: "rule",
+  custom: "custom",
+};
+
+export function kindOf(raw: string): CampaignKind | null {
+  return KIND_ALIASES[raw.trim().toLowerCase().replace(/[*_`"]/g, "").replace(/\s+card$/, "")] ?? null;
+}
+
+const BLOCK_RE = new RegExp(`<${CARD_TAG}>([\\s\\S]*?)</${CARD_TAG}>`, "gi");
+
+/**
+ * Splits a builder reply into the text the chat shows and the cards it wrote.
+ * While a card is still streaming in, `writing` is true and the half-written
+ * block is hidden.
+ */
+export function splitCampaignReply(raw: string): { text: string; cards: Omit<CampaignCard, "id">[]; writing: boolean } {
+  const cards: Omit<CampaignCard, "id">[] = [];
+  let text = stripReasoning(raw).replace(BLOCK_RE, (_, body: string) => {
+    const card = parseCardBlock(body);
+    if (card) cards.push(card);
+    return "";
+  });
+  let writing = false;
+  const open = text.search(new RegExp(`<${CARD_TAG}>`, "i"));
+  if (open >= 0) {
+    text = text.slice(0, open);
+    writing = true;
+  }
+  // Half a tag at the end while it streams in: "<lmrp-ca".
+  text = text.replace(/<(?:l(?:m(?:r(?:p(?:-(?:c(?:a(?:r(?:d)?)?)?)?)?)?)?)?)?$/i, "");
+  // Models sometimes fence the block; drop the empty fences it leaves behind.
+  text = text.replace(/```[a-z]*\s*```/gi, "").replace(/\n{3,}/g, "\n\n").trim();
+  return { text, cards, writing };
+}
+
+/** Reads the inside of one card block. Returns null when it has no usable type or text. */
+export function parseCardBlock(body: string): Omit<CampaignCard, "id"> | null {
+  const fields: Record<string, string> = {};
+  const content: string[] = [];
+  let inContent = false;
+  for (const line of body.replace(/^\s*```[a-z]*\s*$/gim, "").split("\n")) {
+    if (!inContent) {
+      const m = /^\s*[*_]*(type|kind|title|name|keywords|personality|content|text|description)[*_]*\s*:[*_]*\s*(.*)$/i.exec(line);
+      if (m) {
+        const key = m[1]!.toLowerCase();
+        if (key === "content" || key === "text" || key === "description") {
+          inContent = true;
+          if (m[2]!.trim()) content.push(m[2]!);
+        } else fields[key === "name" ? "title" : key === "kind" ? "type" : key] = m[2]!.trim();
+        continue;
+      }
+      if (!line.trim()) continue;
+      // Text before any content label is taken as the content.
+      inContent = true;
+    }
+    content.push(line);
+  }
+  const kind = kindOf(fields.type ?? "");
+  const text = content.join("\n").trim();
+  if (!kind || !text) return null;
+  const title = (fields.title ?? "").replace(/^["']|["']$/g, "").trim() || (kind === "opening" ? "Opening scene" : KIND_INFO[kind].label);
+  return {
+    kind,
+    title,
+    content: text,
+    personality: kind === "character" ? (fields.personality ?? "") : "",
+    keywords: (fields.keywords ?? "")
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean),
+  };
+}
+
+const sameCard = (a: Pick<CampaignCard, "kind" | "title">, b: Pick<CampaignCard, "kind" | "title">) =>
+  a.kind === b.kind && (SINGLE.includes(a.kind) || a.title.trim().toLowerCase() === b.title.trim().toLowerCase());
+
+/**
+ * Adds newly written cards to the campaign. A card with the same type and title
+ * (or a second main character, premise or opening) replaces the old one in place.
+ */
+export function mergeCards(existing: CampaignCard[], incoming: Omit<CampaignCard, "id">[], makeId: () => string): CampaignCard[] {
+  const out = [...existing];
+  for (const card of incoming) {
+    const i = out.findIndex((c) => sameCard(c, card));
+    if (i >= 0) out[i] = { ...card, id: out[i]!.id };
+    else out.push({ ...card, id: makeId() });
+  }
+  return out;
+}
+
+export function builderSystemPrompt(cards: CampaignCard[]): string {
+  const kinds = [
+    `- character: the main character the player will talk to, played by the model. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters).`,
+    `- premise: the story's setup, genre and tone. One per campaign (up to ${LIMITS.premise}).`,
+    `- opening: the opening scene, the story's first message. Written as the storyteller would write it, addressed to the player's character as "you", ending at a moment where the player can act (up to ${LIMITS["character.firstMessage"]}).`,
+    `- location: a place the story can be in. The first location is where the story starts (up to ${LIMITS.location}).`,
+    `- npc: a side character the player may meet (up to ${LIMITS.npc}).`,
+    `- lore: world facts, history, factions or magic (up to ${LIMITS.lore}).`,
+    `- item: an object that matters to the plot (up to ${LIMITS.item}).`,
+    `- rule: how the story should be written, such as point of view or things to avoid (up to ${LIMITS.rule}).`,
+  ];
+  const lines = [
+    "You help the player set up a new roleplay campaign in LMRP, an app where a language model plays an interactive story with them. Together you write the cards the story is made of. The storyteller model reads these cards before every reply, so they must be clear, concrete and consistent with each other.",
+    "",
+    "Card types:",
+    ...kinds,
+    "",
+    "How to work:",
+    "- Keep your replies short and warm. Ask at most two questions at a time.",
+    "- Before you suggest a card, say in one sentence what you understood the player wants, so they can correct you.",
+    "- When the player is unsure, offer three or four concrete ideas (names, places, twists) as a short list to pick from.",
+    "- Rewrite the player's ideas into prompt-ready cards: plain statements of fact in present tense, no headings, no preamble. Keep the player's ideas and fill the gaps with details that fit.",
+    '- Before writing any card, show the player what it will say in a sentence or two and ask for confirmation, for example "Shall I write this card?". Only write the card after the player says yes. Never write a card the player hasn\'t confirmed.',
+    "- Write each confirmed card exactly once, in this format and nothing else inside it:",
+    "",
+    `<${CARD_TAG}>`,
+    "type: location",
+    "title: The Drowned Bell",
+    "keywords: Drowned Bell, tavern",
+    "content:",
+    "A low harbour tavern with a ship's bell over the door that rings by itself before storms.",
+    `</${CARD_TAG}>`,
+    "",
+    "- keywords are words that bring the card into the story when they come up. Use the card's name and one or two other words people would use for it.",
+    "- To change a card, write it again with the same type and title. The new version replaces the old one.",
+    "- Inside cards, write {{char}} for the main character and {{user}} for the player's character.",
+    "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character or a side character. When it has those, tell the player they can press Create campaign.",
+  ];
+  if (cards.length) {
+    lines.push("", "Cards written so far (the player may have edited them since; these versions are current):");
+    for (const c of cards) {
+      const extra = c.kind === "character" && c.personality ? `\npersonality: ${c.personality}` : "";
+      lines.push(`[${c.kind}] ${c.title}${extra}\n${c.content}`);
+    }
+  } else {
+    lines.push("", "No cards have been written yet.");
+  }
+  return lines.join("\n");
+}
+
+/**
+ * The turns sent for the builder's next reply. The cards are in the system
+ * prompt, so older chat can drop off when the context runs short.
+ */
+export function builderTurns(draft: CampaignDraft, contextSize: number, maxTokens: number): ChatTurn[] {
+  const system = builderSystemPrompt(draft.cards);
+  let budget = contextSize - maxTokens - estimateTokens(system) - 64;
+  const history: ChatTurn[] = [];
+  for (let i = draft.messages.length - 1; i >= 0; i--) {
+    const m = draft.messages[i]!;
+    const cost = estimateTokens(m.content) + 4;
+    if (cost > budget && history.length) break;
+    budget -= cost;
+    history.unshift({ role: m.role, content: m.content });
+  }
+  // Some chat templates insist the conversation opens with the player.
+  while (history[0]?.role === "assistant") history.shift();
+  return [{ role: "system", content: system }, ...history];
+}
+
+const KEYWORD_TYPES: CardType[] = ["lore", "npc", "item", "custom"];
+
+export interface CampaignPlan {
+  title: string;
+  character: Omit<Character, "id"> | null;
+  cards: Omit<NarrativeCard, "id">[];
+  opening: string;
+  /** Index in `cards` of the location the story starts in. */
+  startIndex: number | null;
+}
+
+/** Turns the campaign's cards into what gets saved: a character (if any), narrative cards and the opening. */
+export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
+  const main = cards.find((c) => c.kind === "character" && c.title.trim());
+  const premise = cards.find((c) => c.kind === "premise");
+  const opening = cards.find((c) => c.kind === "opening")?.content.trim() ?? "";
+  const narrative = cards.filter((c): c is CampaignCard & { kind: CardType } => c.kind !== "character" && c.kind !== "opening" && !!c.title.trim());
+  let firstLocation = true;
+  const out = narrative.map((c) => {
+    const isStart = c.kind === "location" && firstLocation;
+    if (c.kind === "location") firstLocation = false;
+    const keywords = c.keywords.length ? c.keywords : KEYWORD_TYPES.includes(c.kind) || c.kind === "location" ? [c.title.trim()] : [];
+    return {
+      type: c.kind,
+      title: c.title.trim(),
+      content: c.content.trim(),
+      activation: CARD_TYPE_INFO[c.kind].defaultActivation,
+      keywords,
+      // A character story starts in its highest-priority location.
+      priority: isStart ? 10 : 0,
+    };
+  });
+  const startIndex = out.findIndex((c) => c.type === "location");
+  return {
+    title: premise?.title.trim() || (main ? `Story with ${main.title.trim()}` : "New campaign"),
+    character: main
+      ? {
+          name: main.title.trim(),
+          description: main.content.trim(),
+          personality: main.personality.trim(),
+          scenario: "",
+          firstMessage: opening,
+          alternateGreetings: [],
+          exampleDialogue: "",
+          systemPrompt: "",
+          postHistoryInstructions: "",
+          creatorNotes: "Made with the Quick Campaign Creator.",
+          creator: "",
+          characterVersion: "1.0",
+          tags: ["campaign"],
+          avatar: "",
+          sourceData: {},
+        }
+      : null,
+    cards: out,
+    opening,
+    startIndex: startIndex >= 0 ? startIndex : null,
+  };
+}
+
+/** What the campaign still lacks, as short notes for the side pane. */
+export function missingParts(cards: CampaignCard[]): string[] {
+  const has = (k: CampaignKind) => cards.some((c) => c.kind === k);
+  const out: string[] = [];
+  if (!has("premise")) out.push("No premise yet: the story's setup and tone.");
+  if (!has("location")) out.push("No location yet: where the story starts.");
+  if (!has("opening")) out.push("No opening scene: you'll write the first message yourself.");
+  if (!has("character")) out.push("No main character: the Narrator will tell the story.");
+  return out;
+}

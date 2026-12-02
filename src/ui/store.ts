@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { isAbort, listModels, streamChat } from "../core/adapters";
 import { isLocalUrl } from "../core/backends";
 import { importCharacterFile } from "../core/cards/characterCard";
+import { builderTurns, campaignPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
@@ -24,6 +25,9 @@ const THEME = "theme";
 const TEXT_SIZE = "textSize";
 const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
+const CAMPAIGN_DRAFT = "campaignDraft";
+
+const emptyCampaign = (): CampaignDraft => ({ messages: [{ role: "assistant", content: GREETING }], cards: [] });
 
 export type Theme = "system" | "light" | "dark";
 export type TextSize = "small" | "medium" | "large";
@@ -41,7 +45,8 @@ export type View =
   | { name: "settings" }
   | { name: "characters" }
   | { name: "character"; id: string | null }
-  | { name: "cards"; id?: string | null };
+  | { name: "cards"; id?: string | null }
+  | { name: "campaign" };
 
 interface State {
   ready: boolean;
@@ -128,9 +133,25 @@ interface State {
   saveChronicleEntry(e: ChronicleEntry): Promise<void>;
   deleteChronicleEntry(id: string): Promise<void>;
   stop(): void;
+
+  /** Quick Campaign Creator: the chat and the cards written in it so far. Kept until the campaign is created. */
+  campaign: CampaignDraft;
+  /** True while the campaign builder is writing a reply. */
+  campaignStreaming: boolean;
+  campaignSend(text: string): Promise<void>;
+  /** Writes the builder's last reply again. */
+  campaignReroll(): Promise<void>;
+  campaignStop(): void;
+  saveCampaignCard(card: CampaignCard): Promise<void>;
+  deleteCampaignCard(id: string): Promise<void>;
+  /** Clears the chat and cards and starts over. */
+  resetCampaign(): Promise<void>;
+  /** Saves the character, cards and opening scene, and opens the new story. */
+  createCampaign(): Promise<void>;
 }
 
 let abort: AbortController | null = null;
+let campaignAbort: AbortController | null = null;
 
 type ChatTurnList = Parameters<typeof streamChat>[1];
 
@@ -484,6 +505,58 @@ export const useStore = create<State>((set, get) => {
   }
 
 
+  async function saveCampaign() {
+    await (await getRepo()).setSetting(CAMPAIGN_DRAFT, JSON.stringify(get().campaign));
+  }
+
+  /** Streams the builder's next reply, then adds any cards it wrote to the side pane. */
+  async function campaignReply() {
+    const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+    if (!profile?.model) {
+      set({ error: profile ? "Pick a model in Settings first." : "Connect a model first." });
+      return;
+    }
+    const turns = builderTurns(get().campaign, profile.contextSize, profile.maxTokens);
+    const base = get().campaign.messages;
+    const show = (content: string) => set({ campaign: { ...get().campaign, messages: [...base, { role: "assistant", content }] } });
+    show("");
+    set({ campaignStreaming: true, error: null });
+    campaignAbort = new AbortController();
+    let out = "";
+    let pending = false;
+    try {
+      // Card text needs room: never ask for fewer than 800 tokens.
+      for await (const piece of streamChat({ ...profile, maxTokens: Math.max(profile.maxTokens, 800) }, turns, { fetch: httpFetch, signal: campaignAbort.signal })) {
+        out += piece;
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(() => {
+            pending = false;
+            if (get().campaignStreaming) show(out);
+          });
+        }
+      }
+    } catch (err) {
+      if (!isAbort(err)) set({ error: describe(err) });
+    } finally {
+      campaignAbort = null;
+    }
+    out = stripReasoning(out).trim();
+    const { cards } = splitCampaignReply(out);
+    set({
+      campaignStreaming: false,
+      campaign: {
+        messages: out ? [...base, { role: "assistant", content: out }] : base,
+        cards: mergeCards(get().campaign.cards, cards, newId),
+      },
+    });
+    await saveCampaign();
+    if (cards.length) {
+      const names = cards.map((c) => c.title).join(", ");
+      set({ notice: { text: `Added to the campaign: ${names}.` } });
+    }
+  }
+
   return {
     ready: false,
     view: { name: "chat" },
@@ -509,11 +582,13 @@ export const useStore = create<State>((set, get) => {
     chronicleNote: null,
     error: null,
     notice: null,
+    campaign: emptyCampaign(),
+    campaignStreaming: false,
 
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, campaign] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -523,6 +598,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(TEXT_SIZE),
           repo.getSetting(THOUGHTS_ON),
           repo.getSetting(THOUGHTS_SPOILER),
+          repo.getSetting(CAMPAIGN_DRAFT),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -530,6 +606,7 @@ export const useStore = create<State>((set, get) => {
           textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
           thoughtsOn: thoughtsOn === "1",
           thoughtsSpoiler: thoughtsSpoiler === "1",
+          campaign: readCampaign(campaign),
         });
         applyAppearance(get().theme, get().textSize);
         await repo.ensureNarrator();
@@ -911,8 +988,90 @@ export const useStore = create<State>((set, get) => {
     stop() {
       abort?.abort();
     },
+
+    async campaignSend(text) {
+      if (get().campaignStreaming || !text.trim()) return;
+      set({ campaign: { ...get().campaign, messages: [...get().campaign.messages, { role: "user", content: text.trim() }] } });
+      await saveCampaign();
+      await campaignReply();
+    },
+
+    async campaignReroll() {
+      const msgs = get().campaign.messages;
+      // The greeting is the app's own and can't be rewritten.
+      if (get().campaignStreaming || msgs.at(-1)?.role !== "assistant" || msgs.length < 3) return;
+      set({ campaign: { ...get().campaign, messages: msgs.slice(0, -1) } });
+      await campaignReply();
+    },
+
+    campaignStop() {
+      campaignAbort?.abort();
+    },
+
+    async saveCampaignCard(card) {
+      const cards = get().campaign.cards;
+      const next = cards.some((c) => c.id === card.id) ? cards.map((c) => (c.id === card.id ? card : c)) : [...cards, card];
+      set({ campaign: { ...get().campaign, cards: next } });
+      await saveCampaign();
+    },
+
+    async deleteCampaignCard(id) {
+      set({ campaign: { ...get().campaign, cards: get().campaign.cards.filter((c) => c.id !== id) } });
+      await saveCampaign();
+    },
+
+    async resetCampaign() {
+      campaignAbort?.abort();
+      set({ campaign: emptyCampaign() });
+      await saveCampaign();
+    },
+
+    async createCampaign() {
+      const plan = campaignPlan(get().campaign.cards);
+      if (!plan.cards.length && !plan.character && !plan.opening) return;
+      if (get().campaignStreaming) get().campaignStop();
+      const repo = await getRepo();
+      const personaId = get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null;
+      let storyId: string;
+      if (plan.character) {
+        // The character owns the cards, like an imported card's lorebook: every
+        // story started with it gets them, starts in its first location, and
+        // opens with the opening scene as its greeting.
+        const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
+        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId })).id;
+      } else {
+        const story = await repo.createStory(plan.title, { characterId: NARRATOR_ID, personaId });
+        storyId = story.id;
+        let start: string | null = null;
+        for (const [i, c] of plan.cards.entries()) {
+          const id = newId();
+          await repo.saveCard({ ...c, id });
+          await repo.setStoryCard(story.id, id, true);
+          if (i === plan.startIndex) start = id;
+        }
+        if (start) await repo.updateStory(story.id, { currentLocationId: start });
+        if (plan.opening) await repo.addMessage(story.id, "assistant", plan.opening, null);
+      }
+      await Promise.all([refresh.library(), refresh.stories()]);
+      set({ campaign: emptyCampaign() });
+      await saveCampaign();
+      await get().openStory(storyId);
+      set({ notice: { text: `Created "${plan.title}" with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}.` } });
+    },
   };
 });
+
+/** Reads a saved campaign, falling back to a fresh one if it's missing or damaged. */
+function readCampaign(raw: string | null): CampaignDraft {
+  if (!raw) return emptyCampaign();
+  try {
+    const parsed = JSON.parse(raw) as Partial<CampaignDraft>;
+    if (!Array.isArray(parsed.messages) || !Array.isArray(parsed.cards)) return emptyCampaign();
+    return { messages: parsed.messages.length ? parsed.messages : emptyCampaign().messages, cards: parsed.cards };
+  } catch {
+    return emptyCampaign();
+  }
+}
 
 function titleFrom(text: string): string {
   const line = text.trim().split("\n")[0] ?? "";

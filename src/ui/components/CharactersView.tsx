@@ -84,7 +84,10 @@ export function CharactersView() {
             </p>
             <p className="muted small">PNG and JSON cards in the Character Card V1, V2 and V3 formats work.</p>
             <p className="muted small">New here? The starter story shows every kind of narrative card at work.</p>
-            <button onClick={() => void addStarter()}>Play the starter story</button>
+            <div className="row">
+              <button onClick={() => void addStarter()}>Play the starter story</button>
+              <button onClick={() => setView({ name: "campaign" })}>Build your own with Quick campaign</button>
+            </div>
           </div>
         )}
       </div>

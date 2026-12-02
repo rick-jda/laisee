@@ -17,10 +17,6 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 - **Show where the model's memory starts.** The chat history already works as a rolling window: the system prompt, character, location, tone, keyword cards and chronicle notes go in first, and the history fills what's left, newest first, so the oldest messages drop off. Draw a faint line in the chat above the oldest message that still fits, so the player can see what the model remembers. Messages above it reach the model only through the chronicle.
 - **Read the real context size from the server.** Each connection's context size is a number the player sets by hand (default 8,192), and for servers other than Ollama it has to match what the model was loaded with. Ask the server for the model's actual context size where its API reports it, and fall back to the hand-set number where it doesn't.
   - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
-- **Quick Campaign Creator.** A dedicated chat that helps the player build character, location and lore cards in plain language.
-  - **System prompt** tuned for card building: it offers helpful suggestions, rewrites the player's ideas into prompt-ready cards, always checks that it understands what the player wants, and asks for final confirmation before writing every card.
-  - **Side pane** listing every card written in the chat, each one inspectable and editable directly for quick touch-ups.
-  - **"Create Campaign" button** that immediately creates a campaign (a story) with all the cards made in the chat.
 
 ## Character cards
 

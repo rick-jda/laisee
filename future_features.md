@@ -8,6 +8,10 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 - **Group chats.** Several characters in one story, with turn order and per-character cards.
 - **Recursive lore triggers.** Let a fired card's text trigger further cards.
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
+- **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
+- **Confirm location changes from the dropdown.** When the player picks a new location in the location dropdown, ask first: "Do you want to move to Saltmarrow Village?" with Yes and No.
+  - **Yes:** the model immediately sends a message of its own that carries the story from the current location to the new one (for example, describing how the player's character runs off to the target location), and the scene then switches.
+  - **No:** the dropdown switches back to the previous location, so the current location in the story and the location shown in the UI never disagree.
 
 ## Platform
 
@@ -19,6 +23,11 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 ## Media
 
 - **Image generation.** Character portraits and scene art.
+- **Character icons in chat.** Show the character's icon beside their messages, with several expressions per character (for example happy, sad and angry).
+- **Mood-driven expressions.** The model switches the character's expression icon to match their current mood. To be discussed before building. Options so far:
+  - *Mood field on the character card.* The card lists the moods the character can show, each mapped to an expression icon. The prompt asks the model to start or end every reply with a short tag such as `[mood: angry]`, which the app strips from the text and uses to pick the icon. Cheap and immediate, but small models sometimes forget or invent tags, so unknown moods fall back to a neutral icon.
+  - *Background mood pass.* After each reply, a short separate request (or the existing chronicle and scene-tracking pass) asks the model which of the listed moods fits. More reliable output, at the cost of a little delay and an extra call.
+  - *Explicit mood mechanic.* A persistent mood value stored with the story, which the model reads every turn and updates only when something shifts it. Steadier expressions and a stepping stone toward the RPG systems below, but more design work.
 - **Text-to-speech and voice input.**
 
 ## RPG systems

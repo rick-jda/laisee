@@ -1,10 +1,13 @@
 import { useRef } from "react";
 import { fillMacros } from "../../core/macros";
+import { isNarrator, narratorFirst } from "../../core/narrator";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 
 export function CharactersView() {
-  const characters = useStore((s) => s.characters);
+  const characters = narratorFirst(useStore((s) => s.characters));
+  // The built-in Narrator is always there; the welcome shows until the player has a character of their own.
+  const hasOwn = characters.some((c) => !isNarrator(c.id));
   const { importCharacter, newStory, setView, addStarter } = useStore.getState();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -24,6 +27,9 @@ export function CharactersView() {
       <header className="page-header">
         <h1>Characters</h1>
         <div className="actions">
+          <button onClick={() => void newStory()} title="A story told by the Narrator, with no main character">
+            New story
+          </button>
           <button onClick={() => setView({ name: "character", id: null })}>New character</button>
           <button className="primary" onClick={() => fileInput.current?.click()}>
             Import card
@@ -42,22 +48,14 @@ export function CharactersView() {
         </div>
       </header>
       <div className="page-body">
-        {characters.length === 0 ? (
-          <div className="empty drop">
-            <p>
-              <strong>Drop a character card here</strong>, or use Import card.
-            </p>
-            <p className="muted small">PNG and JSON cards in the Character Card V1, V2 and V3 formats work.</p>
-            <p className="muted small">New here? The starter story shows every kind of narrative card at work.</p>
-            <button onClick={() => void addStarter()}>Play the starter story</button>
-          </div>
-        ) : (
+        {characters.length > 0 && (
           <div className="grid">
             {characters.map((c) => (
               <article key={c.id} className="char-card">
                 <Avatar src={c.avatar} name={c.name} size={72} />
                 <div className="char-info">
                   <h2>{c.name}</h2>
+                  {isNarrator(c.id) && <span className="pill builtin">Built in</span>}
                   <p className="muted small clamp">{fillMacros(c.description, { char: c.name, user: "you" }) || "No description yet."}</p>
                   {c.tags.length > 0 && (
                     <div className="tags">
@@ -77,6 +75,16 @@ export function CharactersView() {
                 </div>
               </article>
             ))}
+          </div>
+        )}
+        {!hasOwn && (
+          <div className="empty drop">
+            <p>
+              <strong>Drop a character card here</strong>, or use Import card.
+            </p>
+            <p className="muted small">PNG and JSON cards in the Character Card V1, V2 and V3 formats work.</p>
+            <p className="muted small">New here? The starter story shows every kind of narrative card at work.</p>
+            <button onClick={() => void addStarter()}>Play the starter story</button>
           </div>
         )}
       </div>

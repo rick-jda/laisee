@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { exportCharacterPng, toCardV2 } from "../../core/cards/characterCard";
 import { bytesToDataUrl } from "../../core/cards/png";
 import type { Character } from "../../core/cards/types";
+import { isNarrator, narratorCharacter } from "../../core/narrator";
 import { newId } from "../../db/repo";
 import { getRepo, saveFile } from "../../platform";
 import { useStore } from "../store";
@@ -166,7 +167,33 @@ export function CharacterEditor({ id }: { id: string | null }) {
           </label>
         </details>
 
-        {existing && (
+        {existing && isNarrator(c.id) && (
+          <div className="danger-zone">
+            <p className="muted small">
+              The Narrator is built in, so it can't be deleted. It tells stories that have no character of their own. Reset it to undo your edits.
+            </p>
+            {armed ? (
+              <button
+                className="danger"
+                onClick={async () => {
+                  const original = narratorCharacter();
+                  await saveCharacter(original);
+                  setC(original);
+                  setTagText(original.tags.join(", "));
+                  setArmed(false);
+                  setNotice("The Narrator is back to its original settings.");
+                }}
+              >
+                Yes, reset the Narrator
+              </button>
+            ) : (
+              <button className="danger" onClick={() => setArmed(true)}>
+                Reset to original
+              </button>
+            )}
+          </div>
+        )}
+        {existing && !isNarrator(c.id) && (
           <div className="danger-zone">
             <p className="muted small">Deleting keeps this character's stories, and its lore cards stay in your library.</p>
             {armed ? (

@@ -4,6 +4,7 @@ import { isLocalUrl } from "../core/backends";
 import { importCharacterFile } from "../core/cards/characterCard";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
+import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
@@ -93,6 +94,7 @@ interface State {
   deletePersona(id: string): Promise<void>;
   setDefaultPersona(id: string): Promise<void>;
 
+  /** Starts a story with a character, or with just the Narrator when none is given. */
   newStory(characterId?: string | null): Promise<void>;
   openStory(id: string): Promise<void>;
   updateStory(fields: Parameters<Awaited<ReturnType<typeof getRepo>>["updateStory"]>[1]): Promise<void>;
@@ -259,7 +261,7 @@ export const useStore = create<State>((set, get) => {
     const known = [...attached, ...cards.filter((c) => c.type === "location" && !storyCardIds.includes(c.id))];
     const ctx = {
       playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
-      characterName: characters.find((c) => c.id === story.characterId)?.name ?? "The character",
+      characterName: storyCharacter(story.characterId, characters)?.name ?? "The character",
       currentLocation: cards.find((c) => c.id === story.currentLocationId)?.title ?? null,
       cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
       playerMessage: playerText,
@@ -354,7 +356,7 @@ export const useStore = create<State>((set, get) => {
     if (!story) return;
     set({ busy: `Writing a card for ${term}…` });
     const { messages, chronicle, cards, storyCardIds, characters } = get();
-    const character = characters.find((c) => c.id === story.characterId);
+    const character = storyCharacter(story.characterId, characters);
     const premise = cards
       .filter((c) => c.type === "premise" && storyCardIds.includes(c.id))
       .map((c) => c.content)
@@ -466,6 +468,7 @@ export const useStore = create<State>((set, get) => {
           textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
         });
         applyAppearance(get().theme, get().textSize);
+        await repo.ensureNarrator();
         await refresh.library();
         const activeProfileId = profiles.some((p) => p.id === savedActive) ? savedActive : (profiles[0]?.id ?? null);
         set({
@@ -473,7 +476,7 @@ export const useStore = create<State>((set, get) => {
           stories,
           activeProfileId,
           defaultPersonaId: savedPersona,
-          view: profiles.length ? (get().characters.length ? { name: "chat" } : { name: "characters" }) : { name: "settings" },
+          view: profiles.length ? (get().characters.some((c) => !isNarrator(c.id)) || stories.length ? { name: "chat" } : { name: "characters" }) : { name: "settings" },
           ready: true,
         });
         if (stories[0]) {
@@ -570,7 +573,7 @@ export const useStore = create<State>((set, get) => {
           messages,
           chronicle,
           cards: cards.filter((c) => storyCardIds.includes(c.id)),
-          character: characters.find((c) => c.id === story.characterId) ?? null,
+          character: storyCharacter(story.characterId, characters),
           persona: personas.find((p) => p.id === story.personaId) ?? null,
         };
         const base = story.title.replace(/[\\/:*?"<>|]+/g, "").trim().slice(0, 80) || "story";
@@ -590,6 +593,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     async deleteCharacter(id) {
+      if (isNarrator(id)) return;
       await (await getRepo()).deleteCharacter(id);
       await Promise.all([refresh.library(), refresh.stories()]);
     },
@@ -628,10 +632,12 @@ export const useStore = create<State>((set, get) => {
       set({ defaultPersonaId: id });
     },
 
-    async newStory(characterId = null) {
+    async newStory(characterId = NARRATOR_ID) {
       const repo = await getRepo();
       const character = get().characters.find((c) => c.id === characterId);
-      const story = await repo.createStory(character ? `Story with ${character.name}` : "New story", {
+      // Narrator stories are named after the player's first line, like any untitled story.
+      const title = character && !isNarrator(character.id) ? `Story with ${character.name}` : "New story";
+      const story = await repo.createStory(title, {
         characterId,
         personaId: get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null,
       });
@@ -692,7 +698,7 @@ export const useStore = create<State>((set, get) => {
         .map((m) => ({ role: m.role, content: messageText(m) }));
       if (extraUserText) history.push({ role: "user", content: extraUserText });
       return buildPrompt({
-        character: characters.find((c) => c.id === story.characterId) ?? null,
+        character: storyCharacter(story.characterId, characters),
         persona: personas.find((p) => p.id === story.personaId) ?? null,
         cards: cards.filter((c) => attached.has(c.id)),
         currentLocationId: story.currentLocationId,

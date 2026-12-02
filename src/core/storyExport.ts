@@ -1,6 +1,7 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import type { ChronicleEntry } from "./chronicle";
 import { fillMacros } from "./macros";
+import { visibleText } from "./thoughts";
 
 /** What a story export needs; shaped like the app's own records. */
 export interface StoryExportInput {
@@ -32,7 +33,8 @@ export function storyToMarkdown(input: StoryExportInput): string {
   const meta = [input.character && `With ${char}`, input.persona && `playing as ${user}`].filter(Boolean).join(", ");
   if (meta) lines.push(`_${meta}. Started ${new Date(input.story.createdAt).toLocaleDateString()}._`, "");
   for (const m of input.messages) {
-    const text = (m.swipes[m.activeSwipe] ?? "").trim();
+    // Thoughts are private to the strip; the transcript reads like the chat.
+    const text = visibleText(m.swipes[m.activeSwipe] ?? "").trim();
     if (!text) continue;
     lines.push(`**${m.role === "user" ? user : char}:**`, "", fill(text), "");
   }

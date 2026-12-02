@@ -226,3 +226,38 @@ describe("tone and mood", () => {
     expect(r.overrides).toEqual(["Tamsin is currently suspicious of everyone."]);
   });
 });
+
+describe("character's thoughts", () => {
+  const history = [
+    { role: "user" as const, content: "I step inside." },
+    { role: "assistant" as const, content: "Welcome.<lmrp-inner>thoughts: The Guild sent him.</lmrp-inner>" },
+    { role: "user" as const, content: "A drink, please." },
+    { role: "assistant" as const, content: "Here.<lmrp-inner>\nmood: Wary\nthoughts: Poison or not?\n</lmrp-inner>" },
+    { role: "user" as const, content: "Thanks." },
+  ];
+
+  it("adds nothing and strips every thought when off", () => {
+    const r = buildPrompt(base({ history }));
+    const all = r.turns.map((t) => t.content).join("\n");
+    expect(all).not.toContain("lmrp-inner");
+    expect(r.sections.some((s) => s.name === "Inner thoughts")).toBe(false);
+  });
+
+  it("asks for thoughts last in the system message and keeps only the latest one", () => {
+    const r = buildPrompt(base({ history, thoughts: true }));
+    const sys = systemOf(r);
+    expect(sys.trimEnd().endsWith("Write nothing after the block.")).toBe(true);
+    expect(sys).toContain("Mira's inner thoughts");
+    const chat = r.turns.slice(1).map((t) => t.content).join("\n");
+    expect(chat).toContain("Poison or not?");
+    expect(chat).not.toContain("The Guild sent him.");
+    expect(r.turns.at(-1)!.content).toContain("End your reply with the <lmrp-inner> block.");
+    expect(r.sections.find((s) => s.name === "Inner thoughts")).toBeTruthy();
+  });
+
+  it("doesn't let thoughts fire keyword cards", () => {
+    const guild = card({ title: "Guild", content: "The guild rules the city.", keywords: ["Guild"] });
+    const r = buildPrompt(base({ history, cards: [guild], thoughts: true }));
+    expect(r.firedCardIds).toEqual([]);
+  });
+});

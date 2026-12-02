@@ -2,7 +2,7 @@
 // It speaks the OpenAI-style API and Ollama's own /api/chat, and streams a canned reply.
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LMRP sent.
-// It also answers LMRP's background requests (chronicle notes and <<term>> cards)
+// It also answers LMRP's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // with plausible canned answers, so those features can be tried too.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
@@ -15,6 +15,10 @@ const story = [
   "A horn sounds from the docks. Before you can answer, two dockhands burst in, grab you both by the arms and hurry you out into the rain, down to the harbor where the ship is casting off.",
 ];
 let turn = 0;
+const thoughts = [
+  "<lmrp-inner>\nmood: Nervous\nthoughts: They didn't see the letter under the till. Keep smiling, Mira.\n</lmrp-inner>",
+  "<lmrp-inner>\nmood: Scared\nthoughts: If the captain recognises me, it's over.\n</lmrp-inner>",
+];
 
 const chronicle = JSON.stringify({
   entries: [{ summary: "Dockhands dragged the player and Mira from the tavern to the harbor as the ship cast off.", kind: "move", importance: 2, keywords: ["harbor", "ship"], involves: ["Mira"] }],
@@ -30,7 +34,11 @@ function answerFor(body) {
     const term = /Term: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "it";
     return `${term} is a brass compass that points toward whatever its holder fears most. Mira keeps it behind the bar and won't say where she got it.`;
   }
-  return story[turn++ % story.length];
+  if (system.startsWith("You write the private inner thoughts")) return thoughts[0];
+  const text = story[turn % story.length];
+  // With Character's Thoughts on, every other reply "forgets" the block, so the fallback gets tried too.
+  const withThoughts = system.includes("## Inner thoughts") && turn % 2 === 0;
+  return withThoughts ? `${text}\n\n${thoughts[turn++ % thoughts.length]}` : (turn++, text);
 }
 
 createServer((req, res) => {

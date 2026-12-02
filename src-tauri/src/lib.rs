@@ -26,6 +26,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0003_chronicle.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 4,
+            description: "tone and mood overrides",
+            sql: include_str!("../migrations/0004_tone_and_mood.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

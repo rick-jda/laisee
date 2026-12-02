@@ -64,6 +64,17 @@ describe("characters and cards", () => {
     expect((await r.listMessages(story.id))[0]!.swipes).toHaveLength(2);
   });
 
+  it("keeps the tone and moods set in a story", async () => {
+    const r = repo();
+    const story = await r.createStory("Heist");
+    expect(story).toMatchObject({ tone: "", moods: {} });
+    expect((await r.listStories())[0]).toMatchObject({ tone: "", moods: {} });
+    await r.updateStory(story.id, { tone: "Serious", moods: { rick: "Happy", npc1: "quietly furious" } });
+    expect((await r.listStories())[0]).toMatchObject({ tone: "Serious", moods: { rick: "Happy", npc1: "quietly furious" } });
+    await r.updateStory(story.id, { tone: "", moods: {} });
+    expect((await r.listStories())[0]).toMatchObject({ tone: "", moods: {} });
+  });
+
   it("attaches and detaches cards, and tracks the current location", async () => {
     const r = repo();
     const story = await r.createStory("Heist");

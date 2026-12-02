@@ -4,7 +4,15 @@ import { fillMacros } from "./macros";
 
 /** What a story export needs; shaped like the app's own records. */
 export interface StoryExportInput {
-  story: { id: string; title: string; authorNote: string; currentLocationId: string | null; createdAt: number };
+  story: {
+    id: string;
+    title: string;
+    authorNote: string;
+    currentLocationId: string | null;
+    createdAt: number;
+    tone?: string;
+    moods?: Record<string, string>;
+  };
   messages: { role: string; swipes: string[]; activeSwipe: number; createdAt: number }[];
   chronicle: ChronicleEntry[];
   cards: NarrativeCard[];
@@ -52,6 +60,13 @@ export function storyToJson(input: StoryExportInput): string {
       character: input.character?.name ?? null,
       persona: input.persona ? { name: input.persona.name, description: input.persona.description } : null,
       authorNote: input.story.authorNote,
+      tone: input.story.tone || null,
+      moods: Object.fromEntries(
+        Object.entries(input.story.moods ?? {}).flatMap(([id, mood]) => {
+          const name = id === input.character?.id ? input.character.name : input.cards.find((c) => c.id === id)?.title;
+          return name ? [[name, mood]] : [];
+        }),
+      ),
       currentLocation: location?.title ?? null,
       messages: input.messages.map((m) => ({
         role: m.role,

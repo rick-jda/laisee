@@ -7,6 +7,7 @@ import { Avatar } from "./Avatar";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
+import { ToneMoodBar } from "./ToneMoodBar";
 
 export function ChatView() {
   const messages = useStore((s) => s.messages);
@@ -85,6 +86,7 @@ export function ChatView() {
               Scene
             </button>
           </div>
+          <ToneMoodBar />
         </header>
 
         <div className="messages">

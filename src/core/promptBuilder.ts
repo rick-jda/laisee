@@ -3,6 +3,7 @@ import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
 import { matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
+import { moodLine, toneLine, type MoodMap } from "./mood";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn, Role } from "./types";
@@ -26,6 +27,10 @@ export interface PromptInput {
   chronicle?: ChronicleEntry[];
   /** Most of the context that recalled chronicle entries may take. */
   chronicleShare?: number;
+  /** The player's tone override; empty is Auto and adds nothing. */
+  tone?: string;
+  /** Moods the player set, by character or NPC card id; missing is Auto. */
+  moods?: MoodMap;
   countTokens?: (text: string) => number;
 }
 
@@ -43,6 +48,8 @@ export interface BuiltPrompt {
   skippedCardIds: string[];
   /** Chronicle entries sent this turn. */
   recalledEntryIds: string[];
+  /** Tone and mood lines the player's switchers added, as sent. */
+  overrides: string[];
   historyIncluded: number;
   historyTotal: number;
   exampleDialogueIncluded: boolean;
@@ -61,7 +68,18 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const names = { char: input.character?.name || "Character", user: input.persona?.name || "User" };
   const fill = (s: string) => fillMacros(s, names).trim();
   const budget = Math.max(0, input.contextSize - input.maxTokens);
-  const cards = input.cards.filter((c) => c.content.trim() && c.activation !== "off");
+  const moods = input.moods ?? {};
+  // An NPC the player gave a mood to is in the scene, so it's sent every turn.
+  const cards = input.cards
+    .filter((c) => c.content.trim() && c.activation !== "off")
+    .map((c) => (c.type === "npc" && moods[c.id]?.trim() && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
+  const overrides: string[] = [];
+  const npcMood = (c: NarrativeCard) => (c.type === "npc" ? moodLine(c.title.trim(), moods[c.id] ?? "") : "");
+  /** A card's text, followed by its NPC's mood when the player set one. */
+  const cardText = (c: NarrativeCard) => {
+    const mood = npcMood(c);
+    return `## ${c.title}\n${c.content}${mood ? `\n${mood}` : ""}`;
+  };
   const sections: PromptSection[] = [];
   const blocks: string[] = [];
   const add = (name: string, text: string) => {
@@ -81,6 +99,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 4. Character
   const ch = input.character;
   if (ch) {
+    const mood = moodLine(ch.name, moods[ch.id] ?? "");
+    if (mood) overrides.push(fill(mood));
     add(
       "Character",
       [
@@ -88,6 +108,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
         ch.description,
         ch.personality && `Personality: ${ch.personality}`,
         ch.scenario && `Scenario: ${ch.scenario}`,
+        mood,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -98,9 +119,16 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 6. Current location
   const location = cards.find((c) => c.id === input.currentLocationId && c.activation === "current");
   if (location) add(`Location: ${location.title}`, `## Current location: ${location.title}\n${location.content}`);
+  // 6b. The player's tone for the scene
+  const tone = toneLine(input.tone ?? "");
+  if (tone) {
+    add("Tone", tone);
+    overrides.unshift(fill(tone));
+  }
   // 7. Always-on lore, NPCs, items, custom
   for (const c of cards.filter((c) => c.activation === "always" && ALWAYS_SENT_TYPES.has(c.type))) {
-    add(`${c.title}`, `## ${c.title}\n${c.content}`);
+    add(`${c.title}`, cardText(c));
+    if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
   const fixedTokens = sum(sections);
 
@@ -116,7 +144,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   let triggeredTokens = 0;
   const skipped: string[] = [];
   for (const c of fired) {
-    const text = `## ${c.title}\n${c.content}`;
+    const text = cardText(c);
     const t = count(fill(text));
     if (triggeredTokens + t > triggeredCap || fixedTokens + triggeredTokens + t > budget) {
       skipped.push(c.id);
@@ -124,6 +152,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     }
     triggeredTokens += t;
     add(`${c.title} (keyword)`, text);
+    if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
 
   // 11. Post-history instructions and author's note travel with the last player message.
@@ -174,6 +203,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     firedCardIds: fired.map((c) => c.id),
     skippedCardIds: skipped,
     recalledEntryIds: recalled.map((e) => e.id),
+    overrides,
     historyIncluded: kept.length,
     historyTotal: history.length,
     exampleDialogueIncluded: withExamples,

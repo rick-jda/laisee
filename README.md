@@ -62,7 +62,18 @@ scripts/install-mac-dev.sh           # install the newest dev build
 scripts/install-mac-dev.sh --build   # build the current main on GitHub, wait, then install
 ```
 
-Nothing is compiled on your Mac. The app is ad-hoc signed (not notarized), and your stories in `~/Library/Application Support/app.lmrp.desktop` are kept across reinstalls.
+Those two compile nothing on your Mac.
+
+To avoid GitHub Actions minutes altogether, build on your Mac instead. `--local` pulls the latest code into your clone, builds the app with `npm ci` and `tauri build`, and installs it the same way. It doesn't need `gh`, and works on Intel Macs too. The first build takes several minutes; later ones reuse Rust's build cache and are much quicker.
+
+```sh
+xcode-select --install                                           # once: Xcode command line tools
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # once: Rust
+brew install node                                                # once: Node 22 or newer
+scripts/install-mac-dev.sh --local                               # pull, build and install
+```
+
+The script checks for these and tells you what's missing. The app is ad-hoc signed (not notarized), and your stories in `~/Library/Application Support/app.lmrp.desktop` are kept across reinstalls.
 
 ## License
 

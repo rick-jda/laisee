@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Installs the latest LMRP development build on an Apple Silicon Mac.
+# Installs the latest LMRP development build on a Mac.
 #
 #   scripts/install-mac-dev.sh           install the newest "dev" build
 #   scripts/install-mac-dev.sh --build   start a fresh Mac build on GitHub,
 #                                        wait for it, then install it
+#   scripts/install-mac-dev.sh --local   pull the latest code and build it on
+#                                        this Mac, then install it (no GitHub
+#                                        Actions minutes, no gh needed)
 #
-# Nothing is compiled on this Mac: GitHub Actions builds the app and this
-# script only downloads it. It touches two things: ~/Applications/LMRP.app
-# (replaced) and the download quarantine flag on that one app, so macOS opens
-# it without the "unidentified developer" prompt. Your stories live in
+# Without --local nothing is compiled on this Mac: GitHub Actions builds the
+# app and this script only downloads it (Apple Silicon only). Either way it
+# touches two things: ~/Applications/LMRP.app (replaced) and the download
+# quarantine flag on that one app, so macOS opens it without the "unidentified
+# developer" prompt. Your stories live in
 # ~/Library/Application Support/app.lmrp.desktop and are left alone.
 #
-# Needs the GitHub CLI, signed in to an account that can read the repo:
+# The download modes need the GitHub CLI, signed in to an account that can
+# read the repo:
 #   brew install gh && gh auth login
+#
+# --local needs, once: Xcode command line tools, Rust and Node 22 (or newer).
+# The script checks for them and says how to install anything missing.
 set -euo pipefail
 
 REPO="rick-jda/lmrp"
@@ -20,16 +28,92 @@ ASSET="LMRP-macos-arm64.app.tar.gz"
 DEST="$HOME/Applications"
 APP="$DEST/LMRP.app"
 
+MODE="${1:-}"
+case "$MODE" in
+  ""|--build|--local) ;;
+  *)
+    echo "Unknown option: $MODE (use --build, --local or nothing)" >&2
+    exit 1
+    ;;
+esac
+
+# Quits a running copy and puts the given LMRP.app in ~/Applications.
+install_app() {
+  local src="$1"
+  osascript -e 'tell application id "app.lmrp.desktop" to quit' >/dev/null 2>&1 || true
+  mkdir -p "$DEST"
+  rm -rf "$APP"
+  ditto "$src" "$APP"
+  xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+  echo "Installed $APP"
+  open "$APP"
+}
+
+if [ "$MODE" = "--local" ]; then
+  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  cd "$ROOT"
+
+  # Rust's installer puts cargo in ~/.cargo/bin, which a new shell may not have yet.
+  # shellcheck disable=SC1091
+  [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+
+  missing=0
+  if ! xcode-select -p >/dev/null 2>&1; then
+    echo "Missing: Xcode command line tools. Install with: xcode-select --install" >&2
+    missing=1
+  fi
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "Missing: Rust. Install with: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
+    missing=1
+  fi
+  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    echo "Missing: Node.js 22 or newer. Install with: brew install node (or from https://nodejs.org)" >&2
+    missing=1
+  elif [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
+    echo "Node $(node -v) is too old; LMRP needs 22 or newer. Update with: brew upgrade node" >&2
+    missing=1
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    echo "Missing: git. It comes with the Xcode command line tools: xcode-select --install" >&2
+    missing=1
+  fi
+  if [ "$missing" -ne 0 ]; then
+    echo "Install the above, open a new terminal, then run this again." >&2
+    exit 1
+  fi
+
+  echo "Pulling the latest code..."
+  if ! git pull --ff-only; then
+    echo "Couldn't fast-forward this clone (local changes or a diverged branch?). Fix that, or run again after: git stash" >&2
+    exit 1
+  fi
+
+  echo "Installing JavaScript packages..."
+  npm ci
+
+  echo "Building the app (the first build takes several minutes; later ones are much faster)..."
+  npx tauri build --bundles app
+
+  built="$ROOT/src-tauri/target/release/bundle/macos/LMRP.app"
+  if [ ! -d "$built" ]; then
+    echo "The build finished but $built wasn't there." >&2
+    exit 1
+  fi
+  install_app "$built"
+  exit 0
+fi
+
 if ! command -v gh >/dev/null 2>&1; then
   echo "This needs the GitHub CLI. Install it with: brew install gh && gh auth login" >&2
+  echo "Or build on this Mac instead: scripts/install-mac-dev.sh --local" >&2
   exit 1
 fi
 if [ "$(uname -m)" != "arm64" ]; then
-  echo "This build is for Apple Silicon Macs only." >&2
+  echo "The downloaded build is for Apple Silicon Macs only. On this Mac use: scripts/install-mac-dev.sh --local" >&2
   exit 1
 fi
 
-if [ "${1:-}" = "--build" ]; then
+if [ "$MODE" = "--build" ]; then
   echo "Starting a Mac build on GitHub..."
   started="$(date -u -v-60S +%Y-%m-%dT%H:%M:%SZ)"  # a minute early, in case the clock is ahead
   gh workflow run build-installers.yml -R "$REPO" --ref main -f platforms=mac
@@ -59,13 +143,4 @@ if [ ! -d "$tmp/LMRP.app" ]; then
   exit 1
 fi
 
-# Quit a running copy so it can be replaced.
-osascript -e 'tell application id "app.lmrp.desktop" to quit' >/dev/null 2>&1 || true
-
-mkdir -p "$DEST"
-rm -rf "$APP"
-mv "$tmp/LMRP.app" "$APP"
-xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-
-echo "Installed $APP"
-open "$APP"
+install_app "$tmp/LMRP.app"

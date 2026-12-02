@@ -51,6 +51,16 @@ To check a change against a real model, run the **Real model check** workflow in
 
 Unsigned Mac and Windows installers are built by GitHub Actions: Actions → **Build installers** → Run workflow. On a Mac, right-click the app and choose Open the first time, because it isn't signed yet.
 
+For quick testing on an Apple Silicon Mac, skip the dmg and install from a terminal. Every Mac build refreshes a **dev** pre-release, and this script downloads it into `~/Applications`, clears the download quarantine flag on that one app and opens it, so there's no "unidentified developer" prompt:
+
+```sh
+brew install gh && gh auth login     # once
+scripts/install-mac-dev.sh           # install the newest dev build
+scripts/install-mac-dev.sh --build   # build the current main on GitHub, wait, then install
+```
+
+Nothing is compiled on your Mac. The app is ad-hoc signed (not notarized), and your stories in `~/Library/Application Support/app.lmrp.desktop` are kept across reinstalls.
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE).

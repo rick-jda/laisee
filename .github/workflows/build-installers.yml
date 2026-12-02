@@ -2,10 +2,22 @@ name: Build installers
 
 # Runs only when asked (Actions tab > Build installers > Run workflow) or on a
 # version tag, because Mac build minutes are expensive on private repositories.
+#
+# Every Mac build also refreshes the "dev" pre-release, which
+# scripts/install-mac-dev.sh installs from the terminal.
 on:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Which installers to build
+        type: choice
+        options: [mac, windows, all]
+        default: all
   push:
     tags: ["v*"]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -15,27 +27,65 @@ jobs:
         include:
           - os: macos-latest
             name: macos-apple-silicon
+            platform: mac
           - os: windows-latest
             name: windows
+            platform: windows
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Skip platforms that weren't asked for
+        id: want
+        shell: bash
+        run: |
+          asked="${{ inputs.platforms || 'all' }}"
+          if [ "$asked" = all ] || [ "$asked" = "${{ matrix.platform }}" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.want.outputs.run == 'true'
+        uses: actions/checkout@v4
+      - if: steps.want.outputs.run == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - if: steps.want.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.want.outputs.run == 'true'
+        uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - run: npm ci
-      - name: Build the app (unsigned)
+      - if: steps.want.outputs.run == 'true'
+        run: npm ci
+      - name: Build the app (unsigned, ad-hoc signed on Mac)
+        if: steps.want.outputs.run == 'true'
         run: npx tauri build
-      - uses: actions/upload-artifact@v4
+      - name: Pack the Mac app for the terminal installer
+        if: steps.want.outputs.run == 'true' && matrix.platform == 'mac'
+        run: |
+          tar -czf src-tauri/target/release/bundle/LMRP-macos-arm64.app.tar.gz \
+            -C src-tauri/target/release/bundle/macos LMRP.app
+          codesign --verify --deep --strict src-tauri/target/release/bundle/macos/LMRP.app
+      - if: steps.want.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: lmrp-${{ matrix.name }}
           path: |
             src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/*.app.tar.gz
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      - name: Refresh the "dev" pre-release
+        if: steps.want.outputs.run == 'true' && matrix.platform == 'mac'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="Latest development build of ${GITHUB_SHA::7}. Install from a terminal with scripts/install-mac-dev.sh."
+          if gh release view dev >/dev/null 2>&1; then
+            gh release edit dev --prerelease --notes "$notes"
+          else
+            gh release create dev --prerelease --target "$GITHUB_SHA" --title "Development build" --notes "$notes"
+          fi
+          gh release upload dev --clobber src-tauri/target/release/bundle/LMRP-macos-arm64.app.tar.gz

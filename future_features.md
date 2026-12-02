@@ -34,6 +34,16 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
   - **Side pane** listing every card written in the chat, each one inspectable and editable directly for quick touch-ups.
   - **"Create Campaign" button** that immediately creates a campaign (a story) with all the cards made in the chat.
 
+## Character cards
+
+v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, or plain JSON) from SillyTavern, Chub and similar sites, and exports cards back out as V2 PNG or JSON. The name, description, personality, scenario, first message, alternate greetings, example dialogue, system prompt and tags map onto LMRP's character card, the PNG becomes the portrait, an embedded lorebook becomes lore cards, and `{{char}}` and `{{user}}` work as-is. These are the gaps left:
+
+- **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer the same "Shorten to fit" button planned for mobile, which asks the model for a summary within the limit. Nothing is cut silently.
+- **Expression images from V3 assets.** V3 cards can carry extra images in their `assets` list, often one per expression. Import these as the character's expression icons, feeding *Character icons in chat* and *Mood-driven expressions* under Media. Today they are kept untouched in the card's original data but not used.
+- **CharX files.** Read `.charx`, the V3 zip format that bundles the card JSON with its images.
+- **Export as V3.** Exports are V2 today. Offer V3 too, so lorebooks and expression images survive a round trip, with V2 kept as the most compatible choice.
+- **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
+
 ## Platform
 
 - **Signed installers.** Apple Developer ID signing and notarization for macOS ($99/year), and a code-signing certificate for Windows, so players don't see "unidentified developer" warnings.

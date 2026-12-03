@@ -1,7 +1,8 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { Expression } from "../../core/cards/types";
 import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
-import { addImageFiles, imageFromFile, portraitFromFile } from "../expressionFiles";
+import { findVariant } from "../../core/locationImages";
+import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile } from "../expressionFiles";
 import { useStore } from "../store";
 import { PictureMaker, type PictureTarget } from "./PictureMaker";
 
@@ -9,14 +10,24 @@ import { PictureMaker, type PictureTarget } from "./PictureMaker";
  * One screen for all of a character's (or persona's) expressions: drop or pick
  * images (or a zip of them), set each one's keyword, replace or remove images,
  * and try a mood to see which expression it would show. Every change saves at once.
+ *
+ * A location card's pictures use the same screen: a main image and variants
+ * for landmarks, picked by words in the story rather than by mood (see
+ * core/locationImages).
  */
-export function ExpressionsView({ id, persona = false }: { id: string; persona?: boolean }) {
-  const ownCharacter = useStore((s) => (persona ? undefined : s.characters.find((c) => c.id === id)));
+export function ExpressionsView({ id, persona = false, location = false }: { id: string; persona?: boolean; location?: boolean }) {
+  const ownCharacter = useStore((s) => (persona || location ? undefined : s.characters.find((c) => c.id === id)));
   const ownPersona = useStore((s) => (persona ? s.personas.find((p) => p.id === id) : undefined));
-  // A persona works like a character here: a name, a main portrait and expressions.
-  const character = ownCharacter ?? (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [] });
-  const { saveCharacter, savePersona, setView, setNotice, setError } = useStore.getState();
-  const back = () => setView(persona ? { name: "cards", id } : { name: "character", id });
+  const ownCard = useStore((s) => (location ? s.cards.find((c) => c.id === id) : undefined));
+  // A persona or a location works like a character here: a name, a main picture and keyword pictures.
+  const character =
+    ownCharacter ??
+    (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [] }) ??
+    (ownCard && { id: ownCard.id, name: ownCard.title, avatar: ownCard.avatar ?? "", expressions: ownCard.expressions ?? [] });
+  const { saveCharacter, savePersona, saveCard, setView, setNotice, setError } = useStore.getState();
+  const back = () => setView(persona || location ? { name: "cards", id } : { name: "character", id });
+  // Location pictures are scenery shown wide in the Scene pane, so they're kept larger than portraits.
+  const side = location ? PLACE_SIDE : undefined;
   const [list, setList] = useState<Expression[]>(() => character?.expressions ?? []);
   // Keywords as typed, until the field loses focus and the engine tidies them.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -24,7 +35,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   const [alsoDrafts, setAlsoDrafts] = useState<Record<number, string>>({});
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [trial, setTrial] = useState("Angry and miserable");
+  const [trial, setTrial] = useState(location ? "We climb up to the Great Tree." : "Angry and miserable");
   const addInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceAt = useRef<number>(-1);
@@ -36,8 +47,8 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     return (
       <section className="page">
         <div className="page-body narrow">
-          <p className="muted">This {persona ? "persona" : "character"} no longer exists.</p>
-          <button onClick={() => setView(persona ? { name: "cards" } : { name: "characters" })}>{persona ? "Back to cards" : "Back to characters"}</button>
+          <p className="muted">This {location ? "location" : persona ? "persona" : "character"} no longer exists.</p>
+          <button onClick={() => setView(persona || location ? { name: "cards" } : { name: "characters" })}>{persona || location ? "Back to cards" : "Back to characters"}</button>
         </div>
       </section>
     );
@@ -55,6 +66,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     setDrafts({});
     setAlsoDrafts({});
     if (ownPersona) await savePersona({ ...ownPersona, expressions: tidy });
+    else if (ownCard) await saveCard({ ...ownCard, expressions: tidy.length ? tidy : undefined });
     else if (ownCharacter) await saveCharacter({ ...ownCharacter, expressions: tidy });
   };
 
@@ -62,10 +74,10 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     if (!files.length) return;
     setBusy(true);
     try {
-      const r = await addImageFiles(list, files, character.name);
+      const r = await addImageFiles(list, files, character.name, side);
       if (r.added || r.replaced.length) {
         await persist(r.next);
-        const parts = [r.added ? `Added ${r.added} expression${r.added === 1 ? "" : "s"}` : "", r.replaced.length ? `replaced ${r.replaced.join(", ")}` : ""].filter(Boolean);
+        const parts = [r.added ? `Added ${r.added} ${location ? "variant" : "expression"}${r.added === 1 ? "" : "s"}` : "", r.replaced.length ? `replaced ${r.replaced.join(", ")}` : ""].filter(Boolean);
         setNotice(`${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase()));
       }
       if (r.problems.length) setError(r.problems.join(" "));
@@ -79,7 +91,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   const replaceImage = async (index: number, file: File | undefined) => {
     if (!file || !list[index]) return;
     try {
-      const image = await imageFromFile(file);
+      const image = await imageFromFile(file, side);
       await persist(list.map((e, i) => (i === index ? { ...e, image } : e)));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -89,14 +101,15 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   /** Sets (or with no image, clears) the main portrait, saved at once like the expressions. */
   const setPortrait = async (avatar: string) => {
     if (ownPersona) await savePersona({ ...ownPersona, avatar });
+    else if (ownCard) await saveCard({ ...ownCard, avatar: avatar || undefined });
     else if (ownCharacter) await saveCharacter({ ...ownCharacter, avatar });
   };
 
   const replacePortrait = async (file: File | undefined) => {
     if (!file) return;
     try {
-      await setPortrait(await portraitFromFile(file));
-      setNotice("Main portrait changed.");
+      await setPortrait(location ? await imageFromFile(file, side) : await portraitFromFile(file));
+      setNotice(location ? "Main image changed." : "Main portrait changed.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -104,9 +117,10 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
 
   /** Adds a drawn picture under its keyword, or replaces the picture already there. */
   const keepExpression = async (name: string, image: string) => {
-    const small = await imageFromFile(dataUrlToFile(image, `${name}.png`));
+    const small = await imageFromFile(dataUrlToFile(image, `${name}.png`), side);
     const at = list.findIndex((e) => expressionKeyword(e.name) === name);
-    if (at < 0 && list.length >= MAX_EXPRESSIONS) throw new Error(`A ${persona ? "persona" : "character"} can have up to ${MAX_EXPRESSIONS} expressions.`);
+    if (at < 0 && list.length >= MAX_EXPRESSIONS)
+      throw new Error(location ? `A location can have up to ${MAX_EXPRESSIONS} variants.` : `A ${persona ? "persona" : "character"} can have up to ${MAX_EXPRESSIONS} expressions.`);
     await persist(at >= 0 ? list.map((e, i) => (i === at ? { ...e, image: small } : e)) : [...list, { name, image: small }]);
     setNotice(at >= 0 ? `Replaced ${name}.` : `Added ${name}.`);
   };
@@ -135,11 +149,12 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     void addFiles(Array.from(e.dataTransfer.files));
   };
 
-  const hit = trial.trim() ? findExpression({ ...character, expressions: list }, trial) : null;
+  const mainLabel = location ? "main image" : "main portrait";
+  const hit = !trial.trim() ? null : location ? findVariant({ id: character.id, expressions: list }, trial) : findExpression({ ...character, expressions: list }, trial);
 
   return (
     <section
-      className={`page expressions-page ${dragging ? "dragging" : ""}`}
+      className={`page expressions-page ${location ? "location" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragging) setDragging(true);
@@ -192,36 +207,50 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
       />
 
       <div className="page-body">
-        <h1 className="expressions-title">{character.name}'s expressions</h1>
+        <h1 className="expressions-title">{location ? `Pictures of ${character.name}` : `${character.name}'s expressions`}</h1>
         <p className="muted expressions-intro">
-          {persona ? (
+          {location ? (
+            <>
+              The main image shows in the Scene pane while {character.name} is the current location. Add variants for landmarks or other views of it: each has a
+              keyword, and when someone in the story mentions it there, that variant shows instead. Keywords are always lower case with words joined, so "Great
+              Tree" becomes <code>greattree</code>.
+            </>
+          ) : persona ? (
             <>Each picture has a keyword. When your mood, or an action you write, contains that word, the picture shows beside your message as {character.name}.</>
           ) : (
             <>
               Each picture has a keyword. When a mood contains that word, the picture shows beside {character.name}'s reply, in the chat header and in the
               Thoughts strip.
             </>
-          )}{" "}
-          Keywords are always lower case with words joined, so "Very Angry" becomes <code>veryangry</code>.
+          )}
+          {!location && (
+            <>
+              {" "}
+              Keywords are always lower case with words joined, so "Very Angry" becomes <code>veryangry</code>.
+            </>
+          )}
         </p>
 
         <PictureMaker
           id={character.id}
           name={character.name}
-          description={ownCharacter?.description ?? ownPersona?.description ?? ""}
+          description={ownCharacter?.description ?? ownPersona?.description ?? ownCard?.content ?? ""}
           personality={ownCharacter?.personality}
           avatar={character.avatar}
           request={redraw}
+          subject={location ? "place" : "character"}
           onKeepMain={async (image) => {
-            await setPortrait(image);
-            setNotice("Main portrait changed.");
+            await setPortrait(location ? await imageFromFile(dataUrlToFile(image, "main.png"), side) : image);
+            setNotice(location ? "Main image changed." : "Main portrait changed.");
           }}
           onKeepExpression={keepExpression}
         />
 
         <button className={`expressions-drop ${dragging ? "over" : ""}`} onClick={() => addInput.current?.click()} disabled={busy}>
           <strong>Drop images or a zip here</strong>
-          <span>or click to choose files. Each file's name becomes its keyword: <code>angry.png</code> → <code>angry</code>. A file with an existing keyword replaces that picture.</span>
+          <span>
+            or click to choose files. Each file's name becomes its keyword: {location ? <><code>great tree.png</code> → <code>greattree</code></> : <><code>angry.png</code> → <code>angry</code></>}. A file with an existing keyword replaces that picture.
+          </span>
         </button>
 
         <ul className="expressions-list">
@@ -247,16 +276,19 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
           >
             <button
               className="expression-img"
-              title={character.avatar ? "Replace the main portrait (or drop an image on it)" : "Choose a main portrait (or drop an image on it)"}
+              title={`${character.avatar ? "Replace" : "Choose"} the ${mainLabel} (or drop an image on it)`}
               onClick={() => portraitInput.current?.click()}
             >
-              {character.avatar ? <img src={character.avatar} alt="Main portrait" /> : <span className="expression-empty">+ Add portrait</span>}
+              {character.avatar ? <img src={character.avatar} alt={`Main ${location ? "image" : "portrait"}`} /> : <span className="expression-empty">+ Add {location ? "image" : "portrait"}</span>}
             </button>
             <div className="expression-info">
-              <strong>Main portrait</strong>
-              <span className="field-note">Shows when no keyword matches. Click the picture or drop an image on it to change it.</span>
+              <strong>{location ? "Main image" : "Main portrait"}</strong>
+              <span className="field-note">
+                {location ? "Shows when the scene arrives here and no variant is in view." : "Shows when no keyword matches."} Click the picture or drop an image on it to
+                change it.
+              </span>
               {character.avatar ? (
-                <button className="ghost small-btn remove" onClick={() => void setPortrait("")} aria-label="Remove the main portrait">
+                <button className="ghost small-btn remove" onClick={() => void setPortrait("")} aria-label={`Remove the ${mainLabel}`}>
                   Remove
                 </button>
               ) : null}
@@ -298,7 +330,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
                       <input
                         value={typed}
                         maxLength={EXPRESSION_NAME_LIMIT * 2}
-                        placeholder="angry"
+                        placeholder={location ? "greattree" : "angry"}
                         className={problem ? "invalid" : ""}
                         onChange={(ev) => setDrafts({ ...drafts, [i]: ev.target.value })}
                         onBlur={() => commitKeyword(i)}
@@ -323,12 +355,12 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
                       <button
                         className="ghost small-btn"
                         disabled={!key}
-                        title="Draw this expression again with Draw Things"
+                        title={`Draw this ${location ? "variant" : "expression"} again with Draw Things`}
                         onClick={() => setRedraw({ target: { kind: "expression", name: key }, n: (redraw?.n ?? 0) + 1 })}
                       >
                         Redraw
                       </button>
-                      <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || "expression"}`}>
+                      <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || (location ? "variant" : "expression")}`}>
                         Remove
                       </button>
                     </span>
@@ -338,24 +370,47 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
                   <span className="small muted">Also matches</span>
                   <input
                     value={alsoAt(i)}
-                    placeholder={ALSO_EXAMPLES[key] ?? "other words, comma separated"}
+                    placeholder={location ? "other names, e.g. old oak" : (ALSO_EXAMPLES[key] ?? "other words, comma separated")}
                     onChange={(ev) => setAlsoDrafts({ ...alsoDrafts, [i]: ev.target.value })}
                     onBlur={() => commitAlso(i)}
                     onKeyDown={(ev) => {
                       if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
                     }}
-                    aria-label={`Other words that show ${key || "this expression"}`}
+                    aria-label={`Other words that show ${key || (location ? "this variant" : "this expression")}`}
                   />
                 </label>
               </li>
             );
           })}
         </ul>
-        {list.length === 0 && <p className="muted">No expressions yet. {character.name} always shows the main portrait.</p>}
+        {list.length === 0 && (
+          <p className="muted">
+            {location ? `No variants yet. ${character.name} always shows the main image.` : `No expressions yet. ${character.name} always shows the main portrait.`}
+          </p>
+        )}
 
         <div className="expressions-help">
           <h2>How a picture is chosen</h2>
-          {persona ? (
+          {location ? (
+            <>
+              <ol>
+                <li>
+                  A variant whose keyword or "also matches" word has been mentioned since the scene arrived at {character.name}, in your messages or the
+                  replies. The latest mention wins.
+                </li>
+                <li>Otherwise, the picture you picked under the image in the Scene pane.</li>
+                <li>Otherwise, the main image.</li>
+              </ol>
+              <p className="muted small">
+                A variant stays until another one is mentioned, you pick a different picture, or the scene moves somewhere else. Coming back to{" "}
+                {character.name} later starts on the main image again. Mentions while the scene is somewhere else don't count.
+              </p>
+              <p className="muted small">
+                Words only join within a phrase, so "the Great Tree" shows <code>greattree</code> but "It was great. Tree after tree." doesn't. Within one
+                message the last place mentioned wins: "We left the river for the Great Tree" shows <code>greattree</code>.
+              </p>
+            </>
+          ) : persona ? (
             <ol>
               <li>
                 On your latest message: the mood you set for {character.name} in the chat header (Mood, then pick {character.name}), if one of its words is a
@@ -377,6 +432,8 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
               <li>Otherwise, the main portrait.</li>
             </ol>
           )}
+          {!location && (
+          <>
           <p className="muted small">
             Words are read left to right and the first keyword found wins, so "Angry and miserable" shows <code>angry</code> even when <code>miserable</code> exists too. Words only join within a phrase, so "Calm. Very, angry" shows <code>angry</code>, not <code>veryangry</code>.
           </p>
@@ -385,9 +442,11 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
             it. Only words of the same kind count, so "angry" never shows <code>happy</code>; with no close picture, the main portrait shows. Add your own
             words under any picture in "Also matches".
           </p>
+          </>
+          )}
           <label className="stack expressions-try">
-            <span>Try a mood</span>
-            <input value={trial} onChange={(e) => setTrial(e.target.value)} placeholder="Angry and miserable" />
+            <span>{location ? "Try a line from the story" : "Try a mood"}</span>
+            <input value={trial} onChange={(e) => setTrial(e.target.value)} placeholder={location ? "We climb up to the Great Tree." : "Angry and miserable"} />
           </label>
           <div className="expressions-try-result">
             {hit ? (
@@ -398,7 +457,15 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
                 </span>
               </>
             ) : (
-              <span className="muted">{trial.trim() ? "No keyword in that mood, so the main portrait shows." : "Type a mood to see which picture it picks."}</span>
+              <span className="muted">
+                {location
+                  ? trial.trim()
+                    ? "No keyword in that line, so the picture already showing stays."
+                    : "Type a line to see which picture it picks."
+                  : trial.trim()
+                    ? "No keyword in that mood, so the main portrait shows."
+                    : "Type a mood to see which picture it picks."}
+              </span>
             )}
           </div>
         </div>

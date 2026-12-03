@@ -45,7 +45,8 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
   - **A built-in engine.** Bundle stable-diffusion.cpp so pictures work with nothing else installed: download a model from inside LAISEE, run it on the GPU (Metal, CUDA or Vulkan), and pick a size that fits the computer's memory.
   - **Picture settings per request.** Choose the model, size and steps in LAISEE instead of in Draw Things, and a portrait size preset.
   - **Draw Things over gRPC.** Its faster gRPC server, with the optional shared secret, and servers on another computer on the network (LAISEE only reaches this computer today).
-  - **Scene art.** Pictures of the current location or moment in a story, and NPC portraits.
+  - **Scene art.** Location cards already have a main image and landmark variants (drawn on their Pictures screen, shown in the Scene pane). Still to come: a picture of the current moment in a story, and NPC portraits.
+  - **Location pictures in the chat.** Show the current location's picture behind or above the chat, not only in the Scene pane, and let the model name the view it describes (like the expression tag) instead of relying on keywords alone.
   - **Character consistency.** IP-Adapter or a LoRA trained on the main portrait, for faces that stay the same across very different expressions.
 - **Text-to-speech and voice input.**
 

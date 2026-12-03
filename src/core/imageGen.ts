@@ -27,6 +27,8 @@ export const LOOK_LIMIT = 400;
 export interface ImageLook {
   prompt: string;
   seed: number;
+  /** A place's variants as words for the picture prompt, by keyword ("greattree" → "great tree"), since keywords lose their spaces. */
+  words?: Record<string, string>;
 }
 
 /** A random seed Draw Things accepts (a 32-bit unsigned number). */
@@ -36,9 +38,12 @@ export const randomSeed = () => Math.floor(Math.random() * 4_294_967_295);
 export function parseLook(raw: string | null | undefined): ImageLook {
   try {
     const v = JSON.parse(raw ?? "") as Partial<ImageLook>;
+    const words =
+      v.words && typeof v.words === "object" ? Object.fromEntries(Object.entries(v.words).filter((e): e is [string, string] => typeof e[1] === "string")) : {};
     return {
       prompt: typeof v.prompt === "string" ? v.prompt : "",
       seed: Number.isInteger(v.seed) && (v.seed as number) >= 0 ? (v.seed as number) : randomSeed(),
+      ...(Object.keys(words).length ? { words } : {}),
     };
   } catch {
     return { prompt: "", seed: randomSeed() };
@@ -67,6 +72,33 @@ export function portraitPrompt(o: { style: string; look: string; name: string; e
   const face = o.expression?.trim() ? `${expressionWords(o.expression)} expression, ${expressionWords(o.expression)} face` : "neutral expression, calm face";
   const look = o.look.trim() || `a character named ${o.name}`;
   return [o.style.trim(), look, face].filter(Boolean).join(", ");
+}
+
+/** Added to every picture of a place, after the app-wide style with its portrait-only tags taken out. */
+export const PLACE_STYLE = "scenery, wide shot, no people, detailed background, atmospheric lighting";
+
+export const PLACE_NEGATIVE = "lowres, blurry, watermark, text, signature, people, person, character, portrait";
+
+/** A place's variant may move further from its main image than an expression from a portrait: a landmark is new scenery. */
+export const PLACE_VARIANT_STRENGTH = 0.7;
+
+/** Tags of the app-wide style that only make sense for a portrait. */
+const PORTRAIT_ONLY = /^(portrait|head and shoulders|looking at viewer|simple background|detailed face|close-?up|upper body|bust)$/i;
+
+/**
+ * The prompt for a picture of a place: the app-wide style without its
+ * portrait-only tags (so "anime style" carries over), the place's style, its
+ * look, then the variant ("great tree") brought to the front of the view.
+ */
+export function placePrompt(o: { style: string; look: string; name: string; variant?: string }): string {
+  const style = o.style
+    .split(",")
+    .map((t) => t.trim())
+    .filter((t) => t && !PORTRAIT_ONLY.test(t))
+    .join(", ");
+  const look = o.look.trim() || o.name;
+  const variant = o.variant?.trim() ? `${o.variant.trim()} in the foreground, ${o.variant.trim()}` : "";
+  return [style, PLACE_STYLE, look, variant].filter(Boolean).join(", ");
 }
 
 export interface ImageRequest {
@@ -187,7 +219,8 @@ export async function generateImage(fetch: FetchLike, baseUrl: string, r: ImageR
 }
 
 /** Asks the text model to pull a character's looks out of their card, as short picture tags. */
-export function lookTurns(src: { name: string; description: string; personality?: string }): ChatTurn[] {
+export function lookTurns(src: { name: string; description: string; personality?: string }, subject: "character" | "place" = "character"): ChatTurn[] {
+  if (subject === "place") return placeLookTurns(src);
   const system = [
     "You write prompts for an image generator.",
     "From a roleplay character card, list only what the character visibly looks like: sex and apparent age, build, skin, hair (colour, length, style), eyes, face, distinctive marks, and usual clothing.",
@@ -203,6 +236,21 @@ export function lookTurns(src: { name: string; description: string; personality?
   return [
     { role: "system", content: system },
     { role: "user", content: parts.join("\n\n") },
+  ];
+}
+
+/** Asks the text model to pull a place's looks out of its location card, as short picture tags. */
+function placeLookTurns(src: { name: string; description: string }): ChatTurn[] {
+  const system = [
+    "You write prompts for an image generator.",
+    "From a roleplay location card, list only what the place visibly looks like: the kind of place, landscape or architecture, plants, materials, colours, light, weather and time of day, and notable features.",
+    "Leave out people, history, names, sounds, smells and anything not visible.",
+    `Answer with one line of short comma-separated tags, at most ${LOOK_LIMIT} characters, like: ancient pine forest, mossy ground, tall dark trees, mist between trunks, shafts of morning light.`,
+    "No preamble, no heading, no quotes. If the card says little about looks, make sensible guesses that fit the card.",
+  ].join(" ");
+  return [
+    { role: "system", content: system },
+    { role: "user", content: `Place: ${src.name}\n\nDescription:\n${src.description.trim().slice(0, 4000)}` },
   ];
 }
 

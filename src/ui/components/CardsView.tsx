@@ -196,6 +196,17 @@ function CardEditor({
   const update = (patch: Partial<NarrativeCard>) => setC((x) => ({ ...x, ...patch }));
   const allowed = ACTIVATIONS.filter((a) => a !== "current" || c.type === "location");
 
+  /** Saves what's typed so far (keeping a draft a draft) and opens the location's pictures. */
+  const openPictures = async () => {
+    if (!c.title.trim()) {
+      setError("Give the location a title first.");
+      return;
+    }
+    await saveCard({ ...c, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) });
+    if (attachTo && useStore.getState().activeStoryId === attachTo.id) await setStoryCard(c.id, true);
+    setView({ name: "expressions", id: c.id, location: true });
+  };
+
   const save = async () => {
     if (!c.title.trim()) {
       setError("Give the card a title first.");
@@ -317,6 +328,29 @@ function CardEditor({
         </label>
       ) : (
         <LimitedField label="Content" limit={c.type} rows={8} value={c.content} onChange={(v) => update({ content: v })} />
+      )}
+      {c.type === "location" && (
+        <div className="location-pictures">
+          {c.avatar || c.expressions?.[0] ? (
+            <img src={c.avatar || c.expressions![0]!.image} alt="" />
+          ) : (
+            <span className="location-pictures-empty" aria-hidden="true" />
+          )}
+          <span className="small">
+            <strong>Pictures</strong>
+            <br />
+            <span className="muted">
+              {c.avatar || c.expressions?.length
+                ? [c.avatar ? "Main image" : "No main image", c.expressions?.length ? `${c.expressions.length} variant${c.expressions.length === 1 ? "" : "s"}` : ""]
+                    .filter(Boolean)
+                    .join(" and ")
+                : "None yet. Add a main image, and variants for landmarks that show when they're mentioned."}
+            </span>
+          </span>
+          <button className="small-btn" onClick={() => void openPictures()}>
+            {c.avatar || c.expressions?.length ? "Edit pictures" : "Add pictures"}
+          </button>
+        </div>
       )}
       <div className="form two">
         <label>

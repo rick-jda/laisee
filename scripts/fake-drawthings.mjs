@@ -1,7 +1,9 @@
 // A stand-in for Draw Things' HTTP API server, for trying LAISEE's picture making without a Mac.
 // It answers GET / with settings like Draw Things does, and /sdapi/v1/txt2img and /img2img with a
 // plain PNG: a coloured face whose colour comes from the seed and whose mouth follows the prompt
-// (smiling, frowning or flat), so kept and redrawn pictures can be told apart.
+// (smiling, frowning or flat), so kept and redrawn pictures can be told apart. A prompt for a place
+// ("scenery") gets a wide landscape instead: sky and hills coloured by the seed, with a big tree when
+// a tree is in the foreground of the prompt and a river when water is.
 // Usage: node scripts/fake-drawthings.mjs [port]   (default 7860, Draw Things' port)
 // Set FAKE_DT_LOG=path to save each request's body there (init_images shortened), to check what LAISEE sent.
 // Set FAKE_DT_DELAY=ms to make each picture take that long (default 800).
@@ -82,6 +84,48 @@ function picture(seed, prompt) {
   ]).toString("base64");
 }
 
+/** A simple landscape: sky, hills, and a tree or a river when the prompt asks for one. */
+function scenery(seed, prompt) {
+  const w = 384;
+  const h = 256;
+  const sky = hsl((seed % 60) + 190, 0.55, 0.72);
+  const hill = hsl((seed % 80) + 90, 0.4, 0.38);
+  const ground = hsl((seed % 80) + 100, 0.35, 0.28);
+  const trunk = [92, 64, 40];
+  const leaves = [46, 110, 56];
+  const water = [70, 130, 190];
+  const tree = /(tree|oak)[^,]* in the foreground/i.test(prompt);
+  const river = /(river|stream|water|lake)[^,]* in the foreground/i.test(prompt);
+  const rows = [];
+  for (let y = 0; y < h; y++) {
+    const row = Buffer.alloc(1 + w * 3);
+    for (let x = 0; x < w; x++) {
+      const horizon = 150 + 18 * Math.sin(x / 40 + (seed % 7));
+      let c = y < horizon ? sky : y < 190 ? hill : ground;
+      if (river && y > 175 && Math.abs(x - 190 - (y - 175) * 1.6) < 14 + (y - 175) * 0.5) c = water;
+      if (tree) {
+        if (Math.abs(x - 190) < 14 && y > 110 && y < 230) c = trunk;
+        if ((x - 190) ** 2 / 1.6 + (y - 90) ** 2 < 70 * 70 && y < 150) c = leaves;
+      }
+      row[1 + x * 3] = c[0];
+      row[2 + x * 3] = c[1];
+      row[3 + x * 3] = c[2];
+    }
+    rows.push(row);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
+}
+
 const send = (res, status, body) => {
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
@@ -106,7 +150,7 @@ createServer((req, res) => {
         writeFileSync(process.env.FAKE_DT_LOG, JSON.stringify(logged, null, 2));
       }
       const seed = Number.isInteger(body.seed) && body.seed >= 0 ? body.seed : Math.floor(Math.random() * 1e9);
-      setTimeout(() => send(res, 200, { images: [picture(seed, String(body.prompt ?? ""))] }), delay);
+      setTimeout(() => send(res, 200, { images: [(/scenery/i.test(String(body.prompt)) ? scenery : picture)(seed, String(body.prompt ?? ""))] }), delay);
       return;
     }
     send(res, 404, { error: "not found" });

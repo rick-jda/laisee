@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor, type MoodTarget } from "../../core/mood";
+import {
+  TONE_PRESETS,
+  isListedMood,
+  isTonePreset,
+  lastTalkedTo,
+  moodTargets,
+  moodsFor,
+  type MoodTarget,
+} from "../../core/mood";
 import { storyCharacter } from "../../core/narrator";
 import { latestThought, type Thought } from "../../core/thoughts";
 import type { Expression } from "../../core/cards/types";
@@ -15,13 +23,17 @@ const WRITE_IN = "\u0000write-in";
  * the system prompt, or nothing on Auto; Inspect prompt shows both.
  */
 export function ToneMoodBar() {
-  const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
+  const story = useStore((s) =>
+    s.stories.find((x) => x.id === s.activeStoryId),
+  );
   const characters = useStore((s) => s.characters);
   const allCards = useStore((s) => s.cards);
   const storyCardIds = useStore((s) => s.storyCardIds);
   const messages = useStore((s) => s.messages);
   const thoughtsOn = useStore((s) => s.thoughtsOn);
-  const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
+  const persona = useStore((s) =>
+    s.personas.find((p) => p.id === story?.personaId),
+  );
   const { setTone, setMood } = useStore.getState();
   const [pickedId, setPickedId] = useState<string | null>(null);
 
@@ -30,14 +42,21 @@ export function ToneMoodBar() {
 
   if (!story) return null;
   const cards = allCards.filter((c) => storyCardIds.includes(c.id));
-  const targets = moodTargets(storyCharacter(story.characterId, characters), cards);
-  const thought = thoughtsOn ? latestThought(messages.map((m) => ({ role: m.role, raw: rawMessageText(m) }))) : null;
+  const targets = moodTargets(
+    storyCharacter(story.characterId, characters),
+    cards,
+  );
+  const thought = thoughtsOn
+    ? latestThought(
+        messages.map((m) => ({ role: m.role, raw: rawMessageText(m) })),
+      )
+    : null;
   // In a Narrator story the latest thoughts name who spoke last, which beats guessing from names in the text.
-  const thinker = thought?.who ? targets.find((t) => sameName(t.name, thought.who)) : undefined;
-  // The player's own persona can have a mood too: it picks their portrait and tells the model.
-  const options: MoodTarget[] = persona ? [...targets, { id: persona.id, name: persona.name, kind: "persona" }] : targets;
+  const thinker = thought?.who
+    ? targets.find((t) => sameName(t.name, thought.who))
+    : undefined;
   const target =
-    options.find((t) => t.id === pickedId) ??
+    targets.find((t) => t.id === pickedId) ??
     thinker ??
     lastTalkedTo(
       targets,
@@ -45,10 +64,35 @@ export function ToneMoodBar() {
       messages.map((m) => ({ content: messageText(m) })),
     ) ??
     // Nobody to guess yet: the first in the list, which is what the menu shows.
-    options[0];
-  const mood = target ? (story.moods[target.id] ?? "") : "";
+    targets[0];
+  // The player's own persona has a slot of its own: its mood picks their portrait and tells the model.
+  const self: MoodTarget | undefined = persona
+    ? { id: persona.id, name: persona.name, kind: "persona" }
+    : undefined;
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const lastUserText = lastUser ? messageText(lastUser) : "";
+  const moodSelect = (t: MoodTarget) => (
+    // One grid cell, so a written-in mood's text field stays beside its menu.
+    <span className="tm-field">
+      <WriteInSelect
+        key={`mood:${story.id}:${t.id}`}
+        value={story.moods[t.id] ?? ""}
+        options={moodsFor(t)}
+        isListed={(m) => isListedMood(t, m)}
+        ariaLabel={`${t.name}'s mood`}
+        placeholder="e.g. quietly furious"
+        title={`Adds “${t.name} is currently …” after their description. Auto leaves it to the model.`}
+        onChange={(v) => void setMood(t.id, v)}
+      />
+    </span>
+  );
+  const readout = (t: MoodTarget) => (
+    <MoodReadout
+      target={t}
+      mood={story.moods[t.id] ?? ""}
+      detected={detectedMood(t, thought, persona, lastUserText)}
+    />
+  );
 
   return (
     <div className="tone-mood" role="group" aria-label="Tone and mood">
@@ -65,48 +109,47 @@ export function ToneMoodBar() {
           onChange={(v) => void setTone(v)}
         />
       </label>
-      <span className="tm-field">
+      <span className="tm-moods">
         <span className="tm-label">Mood</span>
-        {options.length ? (
-          <>
-            <select
-              aria-label="Character"
-              value={target?.id ?? ""}
-              onChange={(e) => setPickedId(e.target.value)}
-              title="Whose mood to set"
-            >
-              {options.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {t.kind === "npc" ? " (NPC)" : t.kind === "persona" ? " (you)" : ""}
-                </option>
-              ))}
-            </select>
-            {target && (
-              <WriteInSelect
-                key={`mood:${story.id}:${target.id}`}
-                value={mood}
-                options={moodsFor(target)}
-                isListed={(m) => isListedMood(target, m)}
-                ariaLabel={`${target.name}'s mood`}
-                placeholder="e.g. quietly furious"
-                title={`Adds “${target.name} is currently …” after their description. Auto leaves it to the model.`}
-                onChange={(v) => void setMood(target.id, v)}
-              />
-            )}
-          </>
+        {targets.length > 1 ? (
+          <select
+            aria-label="Character"
+            value={target?.id ?? ""}
+            onChange={(e) => setPickedId(e.target.value)}
+            title="Whose mood to set"
+          >
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+                {t.kind === "npc" ? " (NPC)" : ""}
+              </option>
+            ))}
+          </select>
+        ) : target ? (
+          <span className="tm-name">{target.name}</span>
         ) : (
-          <select disabled aria-label="Character" title="Attach an NPC card to set someone's mood.">
+          <select
+            disabled
+            aria-label="Character"
+            title="Attach an NPC card to set someone's mood."
+          >
             <option>No characters yet</option>
           </select>
         )}
+        {target ? moodSelect(target) : <span />}
+        {target ? readout(target) : <span />}
+        {self && (
+          <>
+            <span className="tm-name tm-second">{self.name} (you)</span>
+            {moodSelect(self)}
+            {readout(self)}
+            <span className="tm-hint">
+              In Auto, {self.name}'s Mood can be switched in dialogue with an
+              asterisk before, after, or around a mood (e.g. *very angry*).
+            </span>
+          </>
+        )}
       </span>
-      {target && <MoodReadout target={target} mood={mood} detected={detectedMood(target, thought, persona, lastUserText)} />}
-      {target?.kind === "persona" && (
-        <span className="tm-hint">
-          In Auto, {target.name}'s Mood can be switched in dialogue with an asterisk before, after, or around a mood (e.g. *very angry*).
-        </span>
-      )}
     </div>
   );
 }
@@ -117,7 +160,15 @@ export function ToneMoodBar() {
  * for the player's persona, the expression an action in their latest message
  * picked. Plain "Auto" otherwise.
  */
-function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: string; detected: string }) {
+function MoodReadout({
+  target,
+  mood,
+  detected,
+}: {
+  target: MoodTarget;
+  mood: string;
+  detected: string;
+}) {
   const title = mood
     ? `Set by you for ${target.name}.`
     : detected
@@ -126,7 +177,11 @@ function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: str
         : `Picked by the model with ${target.name}'s latest thoughts. Choose a mood to set it yourself.`
       : `${target.name}'s mood is up to ${target.kind === "persona" ? "your actions" : "the model"}.`;
   return (
-    <span className={`mood-readout ${mood ? "" : detected ? "detected" : "muted"}`} aria-live="polite" title={title}>
+    <span
+      className={`mood-readout ${mood ? "" : detected ? "from-auto" : "muted"}`}
+      aria-live="polite"
+      title={title}
+    >
       {target.name}'s mood: {mood || detected || "Auto"}
     </span>
   );
@@ -141,11 +196,15 @@ function detectedMood(
 ): string {
   if (target.kind === "persona") {
     if (!persona || persona.id !== target.id) return "";
-    const hit = findExpression({ id: persona.id, expressions: persona.expressions ?? [] }, actionText(lastUserText));
+    const hit = findExpression(
+      { id: persona.id, expressions: persona.expressions ?? [] },
+      actionText(lastUserText),
+    );
     return hit ? capitalize(hit.name) : "";
   }
   if (!thought?.mood) return "";
-  if (thought.who) return sameName(target.name, thought.who) ? thought.mood : "";
+  if (thought.who)
+    return sameName(target.name, thought.who) ? thought.mood : "";
   return target.kind === "character" ? thought.mood : "";
 }
 
@@ -172,8 +231,12 @@ function WriteInSelect(props: {
   onChange: (v: string) => void;
 }) {
   const { value, options, isListed, onChange } = props;
-  const listed = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
-  const [writing, setWriting] = useState(Boolean(value.trim()) && !isListed(value));
+  const listed = options.find(
+    (o) => o.toLowerCase() === value.trim().toLowerCase(),
+  );
+  const [writing, setWriting] = useState(
+    Boolean(value.trim()) && !isListed(value),
+  );
   const [text, setText] = useState(listed ? "" : value);
   const selected = writing ? WRITE_IN : (listed ?? AUTO);
 
@@ -191,7 +254,9 @@ function WriteInSelect(props: {
         title={props.title}
         value={selected}
         // A green border while a choice is shaping the prompt; plain on Auto.
-        className={selected === AUTO ? "auto" : value.trim() ? "on in-effect" : "on"}
+        className={
+          selected === AUTO ? "auto" : value.trim() ? "on in-effect" : "on"
+        }
         onChange={(e) => {
           const v = e.target.value;
           if (v === WRITE_IN) {

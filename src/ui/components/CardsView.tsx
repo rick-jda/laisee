@@ -3,6 +3,8 @@ import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
+import { linkedSource, npcLooks } from "../../core/npcLink";
+import { Avatar } from "./Avatar";
 import { PersonaEditor } from "./PersonaEditor";
 
 const blank = (type: CardType): NarrativeCard => ({
@@ -120,6 +122,7 @@ export function CardsView({
                 <button className={openId === c.id ? "on" : ""} onClick={() => setOpen({ kind: "card", card: c })}>
                   <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
                   <span className="card-title">{c.title || "Untitled"}</span>
+                  {c.link && <span className="muted small">linked</span>}
                   {c.activation === "off" && <span className="muted small">off</span>}
                   {c.draft && <span className="draft-badge">draft</span>}
                 </button>
@@ -177,8 +180,17 @@ function CardEditor({
   attachTo: { id: string; title: string } | null;
 }) {
   const exists = useStore((s) => s.cards.some((c) => c.id === card.id));
-  const { saveCard, deleteCard, setNotice, setError, setView, setStoryCard } = useStore.getState();
+  // A linked NPC's text follows its source, so the stored version (refreshed after a source edit) is shown.
+  const stored = useStore((s) => s.cards.find((x) => x.id === card.id));
+  const characters = useStore((s) => s.characters);
+  const personas = useStore((s) => s.personas);
+  const inStory = useStore((s) => s.activeStoryId !== null && s.storyCardIds.includes(card.id));
+  const storyTitle = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId)?.title);
+  const { saveCard, deleteCard, setNotice, setError, setView, setStoryCard, copyLinkedNpc } = useStore.getState();
   const [c, setC] = useState(card);
+  const linked = stored?.link ? stored : null;
+  const source = linked ? linkedSource(linked, characters, personas) : null;
+  const looks = c.type === "npc" ? npcLooks(linked ?? c, characters, personas) : null;
   const [keywordText, setKeywordText] = useState(card.keywords.join(", "));
   const [armed, setArmed] = useState(false);
   const update = (patch: Partial<NarrativeCard>) => setC((x) => ({ ...x, ...patch }));
@@ -190,7 +202,9 @@ function CardEditor({
       return;
     }
     // Saving by hand means the player has checked it, so it's no longer a draft.
-    const saved = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) };
+    const fields = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) };
+    // A linked NPC keeps the name, text and link it has now; only its settings are the player's.
+    const saved = linked ? { ...fields, title: linked.title, content: linked.content, link: linked.link } : fields;
     await saveCard(saved);
     if (attachTo && useStore.getState().activeStoryId === attachTo.id) {
       await setStoryCard(saved.id, true);
@@ -214,10 +228,62 @@ function CardEditor({
           </button>
         </div>
       )}
+      {linked && (
+        <div className="attach-note small linked-note">
+          {looks && (looks.avatar || looks.expressions[0]) && <Avatar src={looks.avatar || looks.expressions[0]!.image} name={linked.title} size={40} />}
+          <span>
+            {source ? (
+              <>
+                Linked to {source.name}'s {source.kind === "character" ? "character card" : "persona"}. Its name, text, portrait and expressions follow that card, trimmed to fit an NPC. Make a separate copy to change it here.
+              </>
+            ) : (
+              <>Linked to a card that no longer exists.</>
+            )}
+          </span>
+          <span className="row-tight">
+            {source && (
+              <button
+                className="small-btn"
+                onClick={() => setView(source.kind === "character" ? { name: "character", id: source.id } : { name: "cards", id: source.id })}
+              >
+                Edit {source.name}
+              </button>
+            )}
+            <button
+              className="small-btn"
+              title={inStory ? `Swap this NPC for a copy that belongs to ${storyTitle || "this story"} alone` : "Make an unlinked copy you can change freely"}
+              onClick={async () => {
+                const copy = await copyLinkedNpc(linked.id);
+                if (!copy) return;
+                setNotice(
+                  inStory
+                    ? `Made a separate copy of ${copy.title} for ${storyTitle || "this story"}. Change it freely; edits to the original no longer carry over.`
+                    : `Made a separate copy of ${copy.title}. Change it freely; the linked card stays as it was.`,
+                );
+                onDone(copy);
+              }}
+            >
+              Make a separate copy
+            </button>
+          </span>
+        </div>
+      )}
+      {!linked && looks && (looks.avatar || looks.expressions.length > 0) && (
+        <div className="row-tight npc-looks">
+          <Avatar src={looks.avatar || looks.expressions[0]!.image} name={c.title} size={40} />
+          <span className="muted small">
+            Portrait{looks.expressions.length ? ` and ${looks.expressions.length} expression${looks.expressions.length === 1 ? "" : "s"}` : ""} kept from the card it was copied from.
+          </span>
+          <button className="small-btn" onClick={() => update({ avatar: undefined, expressions: undefined })}>
+            Remove
+          </button>
+        </div>
+      )}
       <div className="form two">
         <label>
           Type
           <select
+            disabled={!!linked}
             value={c.type}
             onChange={(e) => {
               if (e.target.value === "persona") return onPersona();
@@ -235,7 +301,7 @@ function CardEditor({
         </label>
         <label>
           Title
-          <input value={c.title} onChange={(e) => update({ title: e.target.value })} placeholder="The Silver Lantern" />
+          <input value={linked ? linked.title : c.title} readOnly={!!linked} onChange={(e) => update({ title: e.target.value })} placeholder="The Silver Lantern" />
         </label>
       </div>
       {card.draft && (
@@ -244,7 +310,14 @@ function CardEditor({
         </p>
       )}
       <p className="muted small">{CARD_TYPE_INFO[c.type].hint}</p>
-      <LimitedField label="Content" limit={c.type} rows={8} value={c.content} onChange={(v) => update({ content: v })} />
+      {linked ? (
+        <label className="stack">
+          Content <span className="muted small">(follows {linked.title}'s card)</span>
+          <textarea rows={8} value={linked.content} readOnly />
+        </label>
+      ) : (
+        <LimitedField label="Content" limit={c.type} rows={8} value={c.content} onChange={(v) => update({ content: v })} />
+      )}
       <div className="form two">
         <label>
           When it's sent

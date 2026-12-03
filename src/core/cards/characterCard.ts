@@ -92,7 +92,7 @@ function loreFrom(book: unknown): Omit<NarrativeCard, "id">[] {
 }
 
 /**
- * Builds a V2 card's JSON. Fields LMRP doesn't edit are carried over from the
+ * Builds a V2 card's JSON. Fields LAISEE doesn't edit are carried over from the
  * imported original. Lore cards are written back as the embedded lorebook.
  */
 export function toCardV2(character: Character, lore: NarrativeCard[]): Record<string, unknown> {

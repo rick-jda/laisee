@@ -14,10 +14,10 @@ import {
 
 const reply = `"You're late," she says, sliding a mug across the bar.
 
-<lmrp-inner>
+<laisee-inner>
 mood: Nervous
 thoughts: He hasn't noticed the letter under the till. Good.
-</lmrp-inner>`;
+</laisee-inner>`;
 
 describe("splitReply", () => {
   it("takes the thoughts block out of the chat text", () => {
@@ -27,23 +27,23 @@ describe("splitReply", () => {
   });
 
   it("hides a block that is still streaming in, and half a tag", () => {
-    expect(splitReply("Hello.\n\n<lmrp-inner>\nmood: Ha").text).toBe("Hello.");
-    expect(splitReply("Hello.\n\n<lmrp-in").text).toBe("Hello.");
+    expect(splitReply("Hello.\n\n<laisee-inner>\nmood: Ha").text).toBe("Hello.");
+    expect(splitReply("Hello.\n\n<laisee-in").text).toBe("Hello.");
     expect(splitReply("Hello.\n\n<").text).toBe("Hello.");
   });
 
   it("reads who, and takes unlabelled text as the thought", () => {
-    expect(splitReply("Hi.<lmrp-inner>\nwho: **Old Tam**\nmood: suspicious, wary\nthoughts: \"Another stranger.\"\n</lmrp-inner>").thought).toEqual({
+    expect(splitReply("Hi.<laisee-inner>\nwho: **Old Tam**\nmood: suspicious, wary\nthoughts: \"Another stranger.\"\n</laisee-inner>").thought).toEqual({
       who: "Old Tam",
       mood: "Suspicious",
       text: "Another stranger.",
     });
-    expect(splitReply("Hi.<lmrp-inner>She smells of the sea.</lmrp-inner>").thought?.text).toBe("She smells of the sea.");
+    expect(splitReply("Hi.<laisee-inner>She smells of the sea.</laisee-inner>").thought?.text).toBe("She smells of the sea.");
   });
 
   it("returns no thought when there is no block or it is empty", () => {
     expect(splitReply("Just words.").thought).toBeNull();
-    expect(splitReply("Words.<lmrp-inner>\nmood: Happy\n</lmrp-inner>").thought).toBeNull();
+    expect(splitReply("Words.<laisee-inner>\nmood: Happy\n</laisee-inner>").thought).toBeNull();
   });
 });
 
@@ -85,16 +85,16 @@ describe("withThought", () => {
 
 describe("historyForPrompt", () => {
   const history = [
-    { role: "assistant", content: "First.<lmrp-inner>thoughts: old secret</lmrp-inner>" },
+    { role: "assistant", content: "First.<laisee-inner>thoughts: old secret</laisee-inner>" },
     { role: "user", content: "Hi." },
-    { role: "assistant", content: "<think>x</think>Second.<lmrp-inner>\nmood: Sad\nthoughts: new secret\n</lmrp-inner>" },
+    { role: "assistant", content: "<think>x</think>Second.<laisee-inner>\nmood: Sad\nthoughts: new secret\n</laisee-inner>" },
     { role: "user", content: "And?" },
   ];
 
   it("keeps only the latest reply's thoughts", () => {
     const out = historyForPrompt(history, true).map((m) => m.content);
     expect(out[0]).toBe("First.");
-    expect(out[2]).toBe("Second.\n\n<lmrp-inner>\nmood: Sad\nthoughts: new secret\n</lmrp-inner>");
+    expect(out[2]).toBe("Second.\n\n<laisee-inner>\nmood: Sad\nthoughts: new secret\n</laisee-inner>");
     expect(out[3]).toBe("And?");
   });
 
@@ -111,9 +111,9 @@ describe("latestThought", () => {
 });
 
 describe("thoughtsInstruction", () => {
-  it("asks for the character's own thoughts in LMRP's tag", () => {
+  it("asks for the character's own thoughts in LAISEE's tag", () => {
     const t = thoughtsInstruction({ narrator: false, moods: ["Happy", "Sad"] });
-    expect(t).toContain("<lmrp-inner>");
+    expect(t).toContain("<laisee-inner>");
     expect(t).toContain("{{char}}'s inner thoughts");
     expect(t).not.toMatch(/<think|<thoughts>/);
   });
@@ -128,8 +128,23 @@ describe("thoughtsInstruction", () => {
 
 describe("parseThoughtsAnswer", () => {
   it("accepts the block with or without tags", () => {
-    expect(parseThoughtsAnswer("<lmrp-inner>\nmood: Happy\nthoughts: Yes!\n</lmrp-inner>")).toEqual({ who: "", mood: "Happy", text: "Yes!" });
+    expect(parseThoughtsAnswer("<laisee-inner>\nmood: Happy\nthoughts: Yes!\n</laisee-inner>")).toEqual({ who: "", mood: "Happy", text: "Yes!" });
     expect(parseThoughtsAnswer("mood: Angry\nthoughts: How dare he.")).toEqual({ who: "", mood: "Angry", text: "How dare he." });
     expect(parseThoughtsAnswer("")).toBeNull();
+  });
+});
+
+describe("replies saved before the rename to LAISEE", () => {
+  const old = "Hi.<lmrp-inner>\nmood: Wary\nthoughts: Who is this?\n</lmrp-inner>";
+
+  it("still reads the old tag and hides it from the chat", () => {
+    const r = splitReply(old);
+    expect(r.text).toBe("Hi.");
+    expect(r.thought).toEqual({ who: "", mood: "Wary", text: "Who is this?" });
+  });
+
+  it("sends the latest one back to the model in the new tag", () => {
+    const out = historyForPrompt([{ role: "assistant", content: old }], true).map((m) => m.content);
+    expect(out[0]).toBe("Hi.\n\n<laisee-inner>\nmood: Wary\nthoughts: Who is this?\n</laisee-inner>");
   });
 });

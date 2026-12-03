@@ -1,10 +1,11 @@
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+mod legacy;
 mod secrets;
 
 /// Database file name, relative to the app's own data folder.
 /// Must match `DB_URL` in src/db/connect.ts.
-const DB_URL: &str = "sqlite:lmrp.db";
+const DB_URL: &str = "sqlite:laisee.db";
 
 fn migrations() -> Vec<Migration> {
     vec![
@@ -32,6 +33,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0004_tone_and_mood.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 5,
+            description: "rename LMRP to LAISEE",
+            sql: include_str!("../migrations/0005_rename_to_laisee.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -46,10 +53,14 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        .setup(|app| {
+            legacy::migrate_data(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             secrets::get_api_key,
             secrets::set_api_key,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running LMRP");
+        .expect("error while running LAISEE");
 }

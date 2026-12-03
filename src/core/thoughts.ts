@@ -2,13 +2,13 @@ import type { ChatTurn } from "./types";
 
 /**
  * Character's Thoughts: when the player turns it on, the model ends each reply
- * with a private block in LMRP's own tag,
+ * with a private block in LAISEE's own tag,
  *
- *   <lmrp-inner>
+ *   <laisee-inner>
  *   who: Mira
  *   mood: Nervous
  *   thoughts: He hasn't noticed the letter. Good.
- *   </lmrp-inner>
+ *   </laisee-inner>
  *
  * which the app strips from the chat and shows in the thoughts strip. The tag
  * is deliberately not <think>, <thinking>, <reasoning> or <thoughts>, which
@@ -17,9 +17,15 @@ import type { ChatTurn } from "./types";
  *
  * The block stays in the stored reply, so every version (swipe) of a reply
  * keeps its own thoughts and a JSON backup keeps them all.
+ *
+ * Replies saved before the rename to LAISEE use <lmrp-inner>; those are still
+ * read, and are rewritten in the new tag whenever they go back to the model.
  */
 
-export const INNER_TAG = "lmrp-inner";
+export const INNER_TAG = "laisee-inner";
+/** The tag from before the rename, still found in older stories. */
+export const LEGACY_INNER_TAG = "lmrp-inner";
+const ANY_INNER_TAG = `(?:${INNER_TAG}|${LEGACY_INNER_TAG})`;
 
 export interface Thought {
   /** Who is thinking. Empty means the story's own character. "Narrator" marks a narrator's aside. */
@@ -29,7 +35,7 @@ export interface Thought {
   text: string;
 }
 
-const INNER_RE = new RegExp(`<${INNER_TAG}>([\\s\\S]*?)(?:</${INNER_TAG}>|$)`, "gi");
+const INNER_RE = new RegExp(`<${ANY_INNER_TAG}>([\\s\\S]*?)(?:</${ANY_INNER_TAG}>|$)`, "gi");
 const REASONING_TAGS = ["think", "thinking", "reasoning"];
 
 /** Removes reasoning models' working (<think>…</think> and friends) from a reply. */
@@ -58,7 +64,7 @@ export function splitReply(raw: string): { text: string; thought: Thought | null
       body = inner;
       return "";
     })
-    // Half a tag at the end while it streams in: "<lmrp-in".
+    // Half a tag at the end while it streams in: "<laisee-in".
     .replace(new RegExp(`<\\/?${prefixPattern(INNER_TAG)}$`, "i"), "")
     .trimEnd();
   return { text, thought: body === null ? null : parseThought(body) };

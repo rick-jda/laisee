@@ -91,7 +91,7 @@ describe("export", () => {
     return { character, lore };
   };
 
-  it("keeps fields LMRP doesn't edit and writes edits back", () => {
+  it("keeps fields LAISEE doesn't edit and writes edits back", () => {
     const { character, lore } = roundTrip();
     const card = toCardV2(character, lore) as { data: Record<string, unknown> };
     expect(card.data.personality).toBe("Edited");

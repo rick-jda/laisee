@@ -64,13 +64,13 @@ jobs:
       - name: Pack the Mac app for the terminal installer
         if: steps.want.outputs.run == 'true' && matrix.platform == 'mac'
         run: |
-          tar -czf src-tauri/target/release/bundle/LMRP-macos-arm64.app.tar.gz \
-            -C src-tauri/target/release/bundle/macos LMRP.app
-          codesign --verify --deep --strict src-tauri/target/release/bundle/macos/LMRP.app
+          tar -czf src-tauri/target/release/bundle/LAISEE-macos-arm64.app.tar.gz \
+            -C src-tauri/target/release/bundle/macos LAISEE.app
+          codesign --verify --deep --strict src-tauri/target/release/bundle/macos/LAISEE.app
       - if: steps.want.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: lmrp-${{ matrix.name }}
+          name: laisee-${{ matrix.name }}
           path: |
             src-tauri/target/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/*.app.tar.gz
@@ -88,4 +88,4 @@ jobs:
           else
             gh release create dev --prerelease --target "$GITHUB_SHA" --title "Development build" --notes "$notes"
           fi
-          gh release upload dev --clobber src-tauri/target/release/bundle/LMRP-macos-arm64.app.tar.gz
+          gh release upload dev --clobber src-tauri/target/release/bundle/LAISEE-macos-arm64.app.tar.gz

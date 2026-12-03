@@ -6,7 +6,7 @@ import { authHeaders, errorText, request, type StreamOptions } from "./openai";
  * Ollama's own chat API. Ollama's OpenAI-style endpoint ignores the context
  * size a client asks for and quietly cuts long prompts to its default window,
  * which drops the character and cards from long stories. The native API
- * takes the context size per request, so LMRP uses it for Ollama.
+ * takes the context size per request, so LAISEE uses it for Ollama.
  */
 export async function* streamOllamaChat(
   profile: ConnectionProfile,

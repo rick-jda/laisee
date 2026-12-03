@@ -9,22 +9,27 @@ import type { ChatTurn } from "./types";
  * into a main character, narrative cards and an opening scene, then creates a
  * story from them in one step.
  *
- * When the player confirms a card, the model writes it in LMRP's own tag:
+ * When the player confirms a card, the model writes it in LAISEE's own tag:
  *
- *   <lmrp-card>
+ *   <laisee-card>
  *   type: location
  *   title: The Drowned Bell
  *   keywords: Drowned Bell, tavern
  *   content:
  *   A low harbour tavern…
- *   </lmrp-card>
+ *   </laisee-card>
  *
  * The app takes the block out of the chat and shows the card in the side pane,
  * where the player can edit it. Writing a card again with the same type and
  * title replaces it.
+ *
+ * Drafts saved before the rename to LAISEE use <lmrp-card>; those are still read.
  */
 
-export const CARD_TAG = "lmrp-card";
+export const CARD_TAG = "laisee-card";
+/** The tag from before the rename, still found in older drafts. */
+export const LEGACY_CARD_TAG = "lmrp-card";
+const ANY_CARD_TAG = `(?:${CARD_TAG}|${LEGACY_CARD_TAG})`;
 
 /**
  * "character" is the story's main character (written main_character by the
@@ -127,10 +132,12 @@ export type WrittenCard = Omit<CampaignCard, "id"> & {
   loose?: boolean;
 };
 
-const BLOCK_RE = new RegExp(`<${CARD_TAG}>([\\s\\S]*?)</${CARD_TAG}>`, "gi");
-/** Some models write the card as a Markdown code block labelled lmrp-card instead of in tags. */
-const FENCE_RE = new RegExp(`\`\`\`[ \\t]*${CARD_TAG}[^\\n]*\\n([\\s\\S]*?)\`\`\``, "gi");
-const OPEN_FENCE_RE = new RegExp(`^\`\`\`[ \\t]*${CARD_TAG}`, "i");
+const BLOCK_RE = new RegExp(`<${ANY_CARD_TAG}>([\\s\\S]*?)</${ANY_CARD_TAG}>`, "gi");
+/** Some models write the card as a Markdown code block labelled laisee-card instead of in tags. */
+const FENCE_RE = new RegExp(`\`\`\`[ \\t]*${ANY_CARD_TAG}[^\\n]*\\n([\\s\\S]*?)\`\`\``, "gi");
+const OPEN_FENCE_RE = new RegExp(`^\`\`\`[ \\t]*${ANY_CARD_TAG}`, "i");
+/** Matches any start of the card tag ("l", "lai", … "laisee-card"), for a tag cut off mid-stream. */
+const HALF_CARD_TAG = [...CARD_TAG].reduceRight((acc, ch) => `(?:${ch === "-" ? "\\-" : ch}${acc})?`, "");
 
 /**
  * Splits a builder reply into the text the chat shows and the cards it wrote.
@@ -153,8 +160,8 @@ export function splitCampaignReply(raw: string): { text: string; cards: WrittenC
   // A labelled block that doesn't read as a card stays in the chat, shown as a block.
   text = text.replace(FENCE_RE, take);
   let writing = false;
-  let cut = text.search(new RegExp(`<${CARD_TAG}>`, "i"));
-  // An odd number of fences means the last one is still open; a card is streaming in if it's labelled lmrp-card.
+  let cut = text.search(new RegExp(`<${ANY_CARD_TAG}>`, "i"));
+  // An odd number of fences means the last one is still open; a card is streaming in if it's labelled laisee-card.
   const lastFence = text.lastIndexOf("```");
   if ((text.match(/```/g) ?? []).length % 2 === 1 && OPEN_FENCE_RE.test(text.slice(lastFence))) {
     cut = cut >= 0 ? Math.min(cut, lastFence) : lastFence;
@@ -163,12 +170,12 @@ export function splitCampaignReply(raw: string): { text: string; cards: WrittenC
     text = text.slice(0, cut);
     writing = true;
   }
-  // Half an opening fence at the end while it streams in: "```lmrp-ca".
+  // Half an opening fence at the end while it streams in: "```laisee-ca".
   if ((text.match(/```/g) ?? []).length % 2 === 1) {
-    text = text.replace(/```[ \t]*(?:l(?:m(?:r(?:p(?:-(?:c(?:a(?:r(?:d)?)?)?)?)?)?)?)?)?$/i, "");
+    text = text.replace(new RegExp(`\`\`\`[ \\t]*${HALF_CARD_TAG}$`, "i"), "");
   }
-  // Half a tag at the end while it streams in: "<lmrp-ca".
-  text = text.replace(/<(?:l(?:m(?:r(?:p(?:-(?:c(?:a(?:r(?:d)?)?)?)?)?)?)?)?)?$/i, "");
+  // Half a tag at the end while it streams in: "<laisee-ca".
+  text = text.replace(new RegExp(`<${HALF_CARD_TAG}$`, "i"), "");
   // Models sometimes fence the block; drop the empty fences it leaves behind.
   text = text.replace(/```[a-z]*\s*```/gi, "").replace(/\n{3,}/g, "\n\n").trim();
   return { text, cards, writing };
@@ -257,7 +264,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     `- rule: how the story should be written, such as point of view or things to avoid (up to ${LIMITS.rule}).`,
   ];
   const lines = [
-    "You help the player set up a new roleplay campaign in LMRP, an app where a language model plays an interactive story with them. Together you write the cards the story is made of. The storyteller model reads these cards before every reply, so they must be clear, concrete and consistent with each other.",
+    "You help the player set up a new roleplay campaign in LAISEE, an app where a language model plays an interactive story with them. Together you write the cards the story is made of. The storyteller model reads these cards before every reply, so they must be clear, concrete and consistent with each other.",
     "",
     "Card types:",
     ...kinds,

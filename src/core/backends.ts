@@ -7,7 +7,7 @@ export interface BackendInfo {
   defaultUrl: string;
 }
 
-/** The local servers LMRP knows how to find, in the order auto-detect tries them. */
+/** The local servers LAISEE knows how to find, in the order auto-detect tries them. */
 export const KNOWN_BACKENDS: BackendInfo[] = [
   { kind: "ollama", label: "Ollama", defaultUrl: "http://127.0.0.1:11434/v1" },
   { kind: "lmstudio", label: "LM Studio", defaultUrl: "http://127.0.0.1:1234/v1" },
@@ -19,7 +19,7 @@ export function backendLabel(kind: BackendKind): string {
   return KNOWN_BACKENDS.find((b) => b.kind === kind)?.label ?? "Custom server";
 }
 
-/** Only loopback addresses are allowed: LMRP never sends a story off the machine. */
+/** Only loopback addresses are allowed: LAISEE never sends a story off the machine. */
 export function isLocalUrl(url: string): boolean {
   try {
     const u = new URL(url);

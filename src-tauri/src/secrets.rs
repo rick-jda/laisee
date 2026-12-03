@@ -1,15 +1,37 @@
 //! API keys for model servers, kept in the system keychain (Keychain on macOS,
 //! Credential Manager on Windows, Secret Service on Linux). They never touch
-//! the database, so they can't end up in an export, a backup of lmrp.db or a
+//! the database, so they can't end up in an export, a backup of laisee.db or a
 //! log. Errors never include the key itself.
 
 use keyring::{Entry, Error};
 
 /// Keychain service name; each connection profile is one account under it.
-const SERVICE: &str = "app.lmrp.desktop";
+const SERVICE: &str = "app.laisee.desktop";
+/// The service name from before the app was renamed from LMRP. Keys saved
+/// under it are moved to `SERVICE` the first time they're read.
+const LEGACY_SERVICE: &str = crate::legacy::LEGACY_IDENTIFIER;
 
 fn entry(profile_id: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, &format!("connection:{profile_id}")).map_err(describe)
+    entry_in(SERVICE, profile_id)
+}
+
+fn entry_in(service: &str, profile_id: &str) -> Result<Entry, String> {
+    Entry::new(service, &format!("connection:{profile_id}")).map_err(describe)
+}
+
+/// A key saved before the rename, copied under the new name. The old entry is
+/// removed only once the copy is saved, so a failure never loses the key.
+fn take_legacy_key(profile_id: &str) -> Result<Option<String>, String> {
+    let old = entry_in(LEGACY_SERVICE, profile_id)?;
+    let key = match old.get_password() {
+        Ok(key) => key,
+        Err(Error::NoEntry) => return Ok(None),
+        Err(err) => return Err(describe(err)),
+    };
+    if entry(profile_id)?.set_password(&key).is_ok() {
+        let _ = old.delete_credential();
+    }
+    Ok(Some(key))
 }
 
 fn describe(err: Error) -> String {
@@ -21,7 +43,7 @@ fn describe(err: Error) -> String {
 pub fn get_api_key(profile_id: String) -> Result<Option<String>, String> {
     match entry(&profile_id)?.get_password() {
         Ok(key) => Ok(Some(key)),
-        Err(Error::NoEntry) => Ok(None),
+        Err(Error::NoEntry) => take_legacy_key(&profile_id),
         Err(err) => Err(describe(err)),
     }
 }
@@ -32,6 +54,8 @@ pub fn set_api_key(profile_id: String, key: String) -> Result<(), String> {
     let entry = entry(&profile_id)?;
     let key = key.trim();
     if key.is_empty() {
+        // Also clear a key saved before the rename, so it can't come back.
+        let _ = entry_in(LEGACY_SERVICE, &profile_id).map(|old| old.delete_credential());
         return match entry.delete_credential() {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             Err(err) => Err(describe(err)),

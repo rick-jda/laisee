@@ -640,7 +640,7 @@ export const useStore = create<State>((set, get) => {
 
     async saveProfile(p, makeActive = false) {
       if (!isLocalUrl(p.baseUrl)) {
-        throw new Error("LMRP only talks to servers on this computer (localhost or 127.0.0.1).");
+        throw new Error("LAISEE only talks to servers on this computer (localhost or 127.0.0.1).");
       }
       const repo = await getRepo();
       const apiKey = p.apiKey?.trim() || undefined;
@@ -692,7 +692,7 @@ export const useStore = create<State>((set, get) => {
 
     async addStarter() {
       const repo = await getRepo();
-      let character = get().characters.find((c) => c.name === STARTER_NAME && c.creator === "LMRP");
+      let character = get().characters.find((c) => c.name === STARTER_NAME && (c.creator === "LAISEE" || c.creator === "LMRP"));
       if (!character) {
         character = await repo.importCharacter(starterCharacter());
         await refresh.library();
@@ -735,7 +735,7 @@ export const useStore = create<State>((set, get) => {
         const done =
           format === "md"
             ? await saveFile(`${base}.md`, new TextEncoder().encode(storyToMarkdown(input)), { name: "Markdown", extensions: ["md"] })
-            : await saveFile(`${base}.json`, new TextEncoder().encode(storyToJson(input)), { name: "LMRP story", extensions: ["json"] });
+            : await saveFile(`${base}.json`, new TextEncoder().encode(storyToJson(input)), { name: "LAISEE story", extensions: ["json"] });
         if (done) set({ notice: { text: `Exported "${story.title}".` } });
       } catch (err) {
         set({ error: `Export failed: ${describe(err)}` });

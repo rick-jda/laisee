@@ -1,6 +1,6 @@
 # Future features
 
-Features deliberately left out of LMRP v1, to revisit in later builds. The v1 data model is designed so these can be added without breaking existing stories.
+Features deliberately left out of LAISEE v1, to revisit in later builds. The v1 data model is designed so these can be added without breaking existing stories.
 
 ## Chat and story
 
@@ -20,7 +20,7 @@ Features deliberately left out of LMRP v1, to revisit in later builds. The v1 da
 
 ## Character cards
 
-v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, or plain JSON) from SillyTavern, Chub and similar sites, and exports cards back out as V2 PNG or JSON. The name, description, personality, scenario, first message, alternate greetings, example dialogue, system prompt and tags map onto LMRP's character card, the PNG becomes the portrait, an embedded lorebook becomes lore cards, and `{{char}}` and `{{user}}` work as-is. These are the gaps left:
+v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, or plain JSON) from SillyTavern, Chub and similar sites, and exports cards back out as V2 PNG or JSON. The name, description, personality, scenario, first message, alternate greetings, example dialogue, system prompt and tags map onto LAISEE's character card, the PNG becomes the portrait, an embedded lorebook becomes lore cards, and `{{char}}` and `{{user}}` work as-is. These are the gaps left:
 
 - **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer the same "Shorten to fit" button planned for mobile, which asks the model for a summary within the limit. Nothing is cut silently.
 - **Expression images from V3 assets.** V3 cards can carry extra images in their `assets` list, often one per expression. Import these as the character's expression icons, feeding *Expression icons in chat* and *Mood-driven expressions* under Media. Today they are kept untouched in the card's original data but not used.
@@ -39,7 +39,7 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
 
 - **Image generation.** Character portraits and scene art.
 - **Expression icons in chat.** The character's portrait already shows beside their messages. Add several expressions per character (for example happy, sad and angry).
-- **Mood-driven expressions.** The model switches the character's expression icon to match their current mood. Character's Thoughts already asks for a mood with each reply (the `mood:` line in the `<lmrp-inner>` block, read by `splitReply` in `src/core/thoughts.ts`), so the icon can follow that whenever thoughts are on. Shares its mood list with the mood switcher in the chat header (`moodsFor` in `src/core/mood.ts`). A mood the player sets with the switcher should also pick the icon, and should win over any mood the model tags until the player sets it back to Auto. To be discussed before building. Options so far:
+- **Mood-driven expressions.** The model switches the character's expression icon to match their current mood. Character's Thoughts already asks for a mood with each reply (the `mood:` line in the `<laisee-inner>` block, read by `splitReply` in `src/core/thoughts.ts`), so the icon can follow that whenever thoughts are on. Shares its mood list with the mood switcher in the chat header (`moodsFor` in `src/core/mood.ts`). A mood the player sets with the switcher should also pick the icon, and should win over any mood the model tags until the player sets it back to Auto. To be discussed before building. Options so far:
   - *Mood field on the character card.* The card lists the moods the character can show, each mapped to an expression icon. The prompt asks the model to start or end every reply with a short tag such as `[mood: angry]`, which the app strips from the text and uses to pick the icon. Cheap and immediate, but small models sometimes forget or invent tags, so unknown moods fall back to a neutral icon.
   - *Background mood pass.* After each reply, a short separate request (or the existing chronicle and scene-tracking pass) asks the model which of the listed moods fits. More reliable output, at the cost of a little delay and an extra call.
   - *Explicit mood mechanic.* A persistent mood value stored with the story, which the model reads every turn and updates only when something shifts it. Steadier expressions and a stepping stone toward the RPG systems below, but more design work.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the latest LMRP development build on a Mac.
+# Installs the latest LAISEE development build on a Mac.
 #
 #   scripts/install-mac-dev.sh           install the newest "dev" build
 #   scripts/install-mac-dev.sh --build   start a fresh Mac build on GitHub,
@@ -10,10 +10,14 @@
 #
 # Without --local nothing is compiled on this Mac: GitHub Actions builds the
 # app and this script only downloads it (Apple Silicon only). Either way it
-# touches two things: ~/Applications/LMRP.app (replaced) and the download
+# touches two things: ~/Applications/LAISEE.app (replaced) and the download
 # quarantine flag on that one app, so macOS opens it without the "unidentified
 # developer" prompt. Your stories live in
-# ~/Library/Application Support/app.lmrp.desktop and are left alone.
+# ~/Library/Application Support/app.laisee.desktop and are left alone.
+#
+# The app used to be called LMRP. An old ~/Applications/LMRP.app is quit and
+# removed. Its stories in ~/Library/Application Support/app.lmrp.desktop are
+# not touched: LAISEE copies them over the first time it opens.
 #
 # The download modes need the GitHub CLI, signed in to an account that can
 # read the repo:
@@ -23,10 +27,12 @@
 # The script checks for them and says how to install anything missing.
 set -euo pipefail
 
-REPO="rick-jda/lmrp"
-ASSET="LMRP-macos-arm64.app.tar.gz"
+REPO="rick-jda/laisee"
+ASSET="LAISEE-macos-arm64.app.tar.gz"
 DEST="$HOME/Applications"
-APP="$DEST/LMRP.app"
+APP="$DEST/LAISEE.app"
+# The app from before the rename to LAISEE.
+OLD_APP="$DEST/LMRP.app"
 
 MODE="${1:-}"
 case "$MODE" in
@@ -37,10 +43,16 @@ case "$MODE" in
     ;;
 esac
 
-# Quits a running copy and puts the given LMRP.app in ~/Applications.
+# Quits a running copy and puts the given LAISEE.app in ~/Applications.
 install_app() {
   local src="$1"
+  osascript -e 'tell application id "app.laisee.desktop" to quit' >/dev/null 2>&1 || true
+  # Quit the old LMRP too, so its stories aren't mid-save when LAISEE copies them.
   osascript -e 'tell application id "app.lmrp.desktop" to quit' >/dev/null 2>&1 || true
+  if [ -d "$OLD_APP" ]; then
+    rm -rf "$OLD_APP"
+    echo "Removed the old $OLD_APP (your stories are kept and carried over)"
+  fi
   mkdir -p "$DEST"
   rm -rf "$APP"
   ditto "$src" "$APP"
@@ -70,7 +82,7 @@ if [ "$MODE" = "--local" ]; then
     echo "Missing: Node.js 22 or newer. Install with: brew install node (or from https://nodejs.org)" >&2
     missing=1
   elif [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
-    echo "Node $(node -v) is too old; LMRP needs 22 or newer. Update with: brew upgrade node" >&2
+    echo "Node $(node -v) is too old; LAISEE needs 22 or newer. Update with: brew upgrade node" >&2
     missing=1
   fi
   if ! command -v git >/dev/null 2>&1; then
@@ -94,7 +106,7 @@ if [ "$MODE" = "--local" ]; then
   echo "Building the app (the first build takes several minutes; later ones are much faster)..."
   npx tauri build --bundles app
 
-  built="$ROOT/src-tauri/target/release/bundle/macos/LMRP.app"
+  built="$ROOT/src-tauri/target/release/bundle/macos/LAISEE.app"
   if [ ! -d "$built" ]; then
     echo "The build finished but $built wasn't there." >&2
     exit 1
@@ -136,11 +148,14 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 echo "Downloading the latest development build..."
-gh release download dev -R "$REPO" -p "$ASSET" -D "$tmp"
+if ! gh release download dev -R "$REPO" -p "$ASSET" -D "$tmp"; then
+  echo "There's no LAISEE build to download yet. Start one with: scripts/install-mac-dev.sh --build" >&2
+  exit 1
+fi
 tar -xzf "$tmp/$ASSET" -C "$tmp"
-if [ ! -d "$tmp/LMRP.app" ]; then
-  echo "The download didn't contain LMRP.app." >&2
+if [ ! -d "$tmp/LAISEE.app" ]; then
+  echo "The download didn't contain LAISEE.app." >&2
   exit 1
 fi
 
-install_app "$tmp/LMRP.app"
+install_app "$tmp/LAISEE.app"

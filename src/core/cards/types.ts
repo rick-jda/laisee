@@ -53,7 +53,7 @@ export interface Character {
   avatar: string;
   /**
    * The card's original data object, kept so export can return every field
-   * LMRP doesn't edit (extensions, V3 assets, and so on) unchanged.
+   * LAISEE doesn't edit (extensions, V3 assets, and so on) unchanged.
    */
   sourceData: Record<string, unknown>;
 }

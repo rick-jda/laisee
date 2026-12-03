@@ -230,16 +230,16 @@ describe("tone and mood", () => {
 describe("character's thoughts", () => {
   const history = [
     { role: "user" as const, content: "I step inside." },
-    { role: "assistant" as const, content: "Welcome.<lmrp-inner>thoughts: The Guild sent him.</lmrp-inner>" },
+    { role: "assistant" as const, content: "Welcome.<laisee-inner>thoughts: The Guild sent him.</laisee-inner>" },
     { role: "user" as const, content: "A drink, please." },
-    { role: "assistant" as const, content: "Here.<lmrp-inner>\nmood: Wary\nthoughts: Poison or not?\n</lmrp-inner>" },
+    { role: "assistant" as const, content: "Here.<laisee-inner>\nmood: Wary\nthoughts: Poison or not?\n</laisee-inner>" },
     { role: "user" as const, content: "Thanks." },
   ];
 
   it("adds nothing and strips every thought when off", () => {
     const r = buildPrompt(base({ history }));
     const all = r.turns.map((t) => t.content).join("\n");
-    expect(all).not.toContain("lmrp-inner");
+    expect(all).not.toContain("laisee-inner");
     expect(r.sections.some((s) => s.name === "Inner thoughts")).toBe(false);
   });
 
@@ -251,7 +251,7 @@ describe("character's thoughts", () => {
     const chat = r.turns.slice(1).map((t) => t.content).join("\n");
     expect(chat).toContain("Poison or not?");
     expect(chat).not.toContain("The Guild sent him.");
-    expect(r.turns.at(-1)!.content).toContain("End your reply with the <lmrp-inner> block.");
+    expect(r.turns.at(-1)!.content).toContain("End your reply with the <laisee-inner> block.");
     expect(r.sections.find((s) => s.name === "Inner thoughts")).toBeTruthy();
   });
 

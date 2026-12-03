@@ -29,7 +29,7 @@ describe("story export", () => {
 
   it("keeps every version, the chronicle and the cards in JSON", () => {
     const json = JSON.parse(storyToJson(input));
-    expect(json.format).toBe("lmrp-story");
+    expect(json.format).toBe("laisee-story");
     expect(json.currentLocation).toBe("The lamp room");
     expect(json.messages[0]).toMatchObject({ text: "Hello {{user}}.", versions: ["Hello {{user}}.", "Hi."], shown: 0 });
     expect(json.messages[1].versions).toBeUndefined();

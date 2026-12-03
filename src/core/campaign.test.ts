@@ -132,7 +132,7 @@ describe("campaignPlan", () => {
 describe("builder prompt", () => {
   it("lists the current cards so the player's edits are what the builder sees", () => {
     const system = builderSystemPrompt([{ id: "a", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] }]);
-    expect(system).toContain("[character] Wren\npersonality: Dry.\nKeeper.");
+    expect(system).toContain("[main_character] Wren\npersonality: Dry.\nKeeper.");
     expect(system).toContain("Shall I write this card?");
     expect(system).toContain("one card at a time");
     expect(system).toContain("a card missing from this list was deleted");
@@ -175,5 +175,39 @@ describe("cards written as a code block", () => {
     const r = splitCampaignReply("Ideas:\n```\n- a\n```\nWriting it now.\n<lmrp-card>\ntype: lore");
     expect(r.writing).toBe(true);
     expect(r.text).toBe("Ideas:\n```\n- a\n```\nWriting it now.");
+  });
+});
+
+describe("main character and side characters", () => {
+  const written = (type: string, name: string) => parseCardBlock(`type: ${type}\ntitle: ${name}\npersonality: Gruff.\ncontent:\n${name} text.`)!;
+  const wren: CampaignCard = { id: "w", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] };
+
+  it("reads main_character, with or without the underscore", () => {
+    expect(written("main_character", "Wren").kind).toBe("character");
+    expect(written("Main Character", "Wren").kind).toBe("character");
+    expect(written("main_character", "Wren").loose).toBeUndefined();
+  });
+
+  it("adds a second plain character with another name as an NPC", () => {
+    const out = mergeCards([wren], [written("character", "Tamsin")], id);
+    expect(out[0]).toEqual(wren);
+    expect(out[1]).toMatchObject({ kind: "npc", title: "Tamsin", content: "Tamsin text.\nPersonality: Gruff.", personality: "", keywords: ["Tamsin"] });
+  });
+
+  it("lets a plain character with the same name, or main_character, update the main character", () => {
+    expect(mergeCards([wren], [written("character", "wren")], id)).toEqual([{ ...wren, title: "wren", content: "wren text.", personality: "Gruff." }]);
+    const replaced = mergeCards([wren], [written("main_character", "Ash")], id);
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]).toMatchObject({ id: "w", kind: "character", title: "Ash" });
+  });
+
+  it("makes the first plain character the main character", () => {
+    expect(mergeCards([], [written("character", "Wren")], id)[0]).toMatchObject({ kind: "character", title: "Wren" });
+  });
+
+  it("names the main character main_character in the builder prompt", () => {
+    const system = builderSystemPrompt([wren]);
+    expect(system).toContain("- main_character:");
+    expect(system).toContain("[main_character] Wren");
   });
 });

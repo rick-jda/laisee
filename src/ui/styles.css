@@ -506,7 +506,8 @@ button.card-chip:hover { border-color: var(--accent); }
 .expression-card { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .expression-card.main { border-style: dashed; }
 .expression-img { flex: none; width: 88px; height: 88px; padding: 0; border: none; border-radius: 10px; overflow: hidden; background: var(--border); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.expression-card.main .expression-img { cursor: default; }
+.expression-card.main.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.expression-empty { font-size: 12px; color: var(--muted); text-align: center; padding: 0 6px; }
 .expression-img img { width: 100%; height: 100%; object-fit: cover; }
 .expression-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
 .expression-info input { width: 100%; font-family: var(--mono, ui-monospace, monospace); }

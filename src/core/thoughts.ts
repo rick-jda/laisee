@@ -21,12 +21,18 @@ import type { ChatTurn } from "./types";
  *
  * Replies saved before the rename to LAISEE use <lmrp-inner>; those are still
  * read, and are rewritten in the new tag whenever they go back to the model.
+ *
+ * "laisee" reads like a name, so models sometimes swap in whoever is thinking:
+ * <mira-inner>, or <john-inner> for the player's own persona. Any <name-inner>
+ * block is read as thoughts too, with the name as "who" when the block has no
+ * who line, so it never shows up as raw tags in the chat.
  */
 
 export const INNER_TAG = "laisee-inner";
 /** The tag from before the rename, still found in older stories. */
 export const LEGACY_INNER_TAG = "lmrp-inner";
-const ANY_INNER_TAG = `(?:${INNER_TAG}|${LEGACY_INNER_TAG})`;
+/** Our tag, the old one, or one with a name in place of "laisee": <mira-inner>. */
+const ANY_INNER_TAG = `(?:[\\p{L}\\p{N}_.'’-]+?-inner)`;
 
 export interface Thought {
   /** Who is thinking. Empty means the story's own character. "Narrator" marks a narrator's aside. */
@@ -44,7 +50,7 @@ export interface Thought {
  */
 export const THOUGHTS_EXTRA_TOKENS = 160;
 
-const INNER_RE = new RegExp(`<${ANY_INNER_TAG}>([\\s\\S]*?)(?:</${ANY_INNER_TAG}>|$)`, "gi");
+const INNER_RE = new RegExp(`<(${ANY_INNER_TAG})>([\\s\\S]*?)(?:</${ANY_INNER_TAG}>|$)`, "giu");
 const REASONING_TAGS = ["think", "thinking", "reasoning"];
 
 /** Removes reasoning models' working (<think>…</think> and friends) from a reply. */
@@ -69,17 +75,21 @@ export function stripReasoning(text: string): string {
 export function splitReply(raw: string): { text: string; thought: Thought | null; face: string } {
   const { text: clean, face } = stripFace(stripReasoning(raw));
   let body: string | null = null;
+  let tagName = "";
   const text = clean
-    .replace(INNER_RE, (_, inner: string) => {
+    .replace(INNER_RE, (_, tag: string, inner: string) => {
       body = inner;
+      tagName = tag;
       return "";
     })
     // Half a tag at the end while it streams in: "<laisee-in".
     .replace(new RegExp(`<\\/?${prefixPattern(INNER_TAG)}$`, "i"), "")
     .trimEnd();
   let thought = body === null ? null : parseThought(body);
+  // <mira-inner> with no who line: the tag says who.
+  if (thought && !thought.who) thought = { ...thought, who: nameFromTag(tagName) };
   // An opening tag with no closing one after it: the model stopped mid-thought.
-  if (thought && !new RegExp(`</${ANY_INNER_TAG}>`, "i").test(clean.slice(clean.search(new RegExp(`<${ANY_INNER_TAG}>`, "i"))))) {
+  if (thought && !new RegExp(`</${ANY_INNER_TAG}>`, "iu").test(clean.slice(clean.search(new RegExp(`<${ANY_INNER_TAG}>`, "iu"))))) {
     thought = { ...thought, cut: true };
   }
   return { text, thought, face };
@@ -129,6 +139,26 @@ export function withThought(raw: string, t: Thought | null): string {
   return t ? `${body}\n\n${formatThought(t)}` : body;
 }
 
+/** "mira-inner" → "Mira"; our own tags name nobody. */
+function nameFromTag(tag: string): string {
+  const name = tag.replace(/-inner$/i, "");
+  if (!name || [INNER_TAG, LEGACY_INNER_TAG].some((t) => t.replace(/-inner$/, "") === name.toLowerCase())) return "";
+  return name
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((w) => w[0]!.toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+/**
+ * True when the model wrote the player's own thoughts, which aren't its to
+ * write: those are dropped and asked for again.
+ */
+export function isPlayersThought(t: Thought, playerName: string): boolean {
+  const who = t.who.trim().toLowerCase();
+  return Boolean(who) && (who === playerName.trim().toLowerCase() || who === "{{user}}" || who === "you");
+}
+
 /** True when a thought is a narrator's aside rather than someone's inner voice. */
 export function isAside(t: Thought): boolean {
   return /^(the )?narrator$/i.test(t.who.trim());
@@ -174,6 +204,7 @@ export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }
       "thoughts: one to three sentences in their own first-person voice: what they notice, feel, want, or are hiding.",
       `</${INNER_TAG}>`,
       `If nobody but you, the narrator, appears in the reply, write "who: Narrator", leave out the mood, and give one sentence that hints at something {{user}} can't see yet, without giving it away.`,
+      `Never write {{user}}'s thoughts: those belong to the player. The tag is always <${INNER_TAG}>, word for word; never put a name in it.`,
       "{{user}} can't hear these thoughts: nobody says them aloud or reacts to them. Write nothing after the block.",
     ].join("\n");
   }
@@ -184,6 +215,7 @@ export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }
     `mood: one word for how {{char}} feels, such as ${moods}`,
     "thoughts: one to three sentences in {{char}}'s own first-person voice: what {{char}} notices, feels, wants, or is hiding.",
     `</${INNER_TAG}>`,
+    `Never write {{user}}'s thoughts: those belong to the player. The tag is always <${INNER_TAG}>, word for word; never put a name in it.`,
     "{{user}} can't hear these thoughts, so {{char}} never says them aloud and nobody reacts to them. Write nothing after the block.",
   ].join("\n");
 }

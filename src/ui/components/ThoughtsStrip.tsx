@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
-import { isAside, splitReply } from "../../core/thoughts";
+import { isAside, isPlayersThought, splitReply } from "../../core/thoughts";
 import { rawMessageText } from "../../db/repo";
 import { useStore, type ThoughtsPlace } from "../store";
 import { Avatar } from "./Avatar";
@@ -30,7 +30,9 @@ export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
   const [revealed, setRevealed] = useState(false);
 
   const last = [...messages].reverse().find((m) => m.role === "assistant");
-  const thought = last ? splitReply(rawMessageText(last)).thought : null;
+  const parsed = last ? splitReply(rawMessageText(last)).thought : null;
+  // The player's own thoughts aren't the model's to write; they're asked for again after the reply.
+  const thought = parsed && persona && isPlayersThought(parsed, persona.name) ? null : parsed;
   const key = `${last?.id}:${last?.activeSwipe}:${thought?.text ?? ""}`;
   // Each new thought starts hidden again in spoiler mode.
   useEffect(() => setRevealed(false), [key]);

@@ -19,7 +19,7 @@ import { readContextSize, type ServerContext } from "../core/adapters/contextSiz
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { withFace } from "../core/expressions";
-import { parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought } from "../core/thoughts";
+import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought } from "../core/thoughts";
 import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
@@ -336,15 +336,17 @@ export const useStore = create<State>((set, get) => {
     if (!story || !target || target.role !== "assistant") return;
     const raw = rawMessageText(target);
     const existing = splitReply(raw).thought;
-    if (existing && !existing.cut) return;
     const { characters, personas } = get();
+    const playerName = personas.find((p) => p.id === story.personaId)?.name ?? "The player";
+    // The model wrote the player's own thoughts: ask again for the right ones.
+    if (existing && !existing.cut && !isPlayersThought(existing, playerName)) return;
     const character = storyCharacter(story.characterId, characters);
     set({ busy: `Reading ${isNarrator(character?.id) ? "the scene" : (character?.name ?? "the character")}'s thoughts…` });
     const thought = parseThoughtsAnswer(
       await backgroundCall(
         thoughtsTurns({
           characterName: character?.name ?? "The character",
-          playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
+          playerName,
           narrator: isNarrator(character?.id),
           playerMessage: playerText,
           reply: splitReply(raw).text,

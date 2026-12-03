@@ -13,7 +13,6 @@ Features deliberately left out of LAISEE v1, to revisit in later builds. The v1 
 - **Confirm location changes from the dropdown.** When the player picks a new location in the location dropdown, ask first: "Do you want to move to Saltmarrow Village?" with Yes and No.
   - **Yes:** the model immediately sends a message of its own that carries the story from the current location to the new one (for example, describing how the player's character runs off to the target location), and the scene then switches.
   - **No:** the dropdown switches back to the previous location, so the current location in the story and the location shown in the UI never disagree.
-- **Show when the tone and mood switchers are in effect.** The switchers (in the chat header) work, but it's hard to tell from the chat whether a tone or mood setting is actually shaping the replies. Solution pending.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
 
 ## Character cards

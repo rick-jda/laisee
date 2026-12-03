@@ -181,6 +181,9 @@ export function ScenePanel() {
         <h2>Author's note</h2>
         <textarea
           rows={3}
+          // A green border while a saved note goes into the prompt; plain when empty.
+          className={story.authorNote.trim() ? "in-effect" : undefined}
+          title={story.authorNote.trim() ? "In effect: sent with every reply" : undefined}
           value={note}
           maxLength={LIMITS.authorNote}
           placeholder="A nudge for the next replies, e.g. &quot;The storm is getting worse.&quot;"

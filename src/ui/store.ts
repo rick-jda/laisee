@@ -36,6 +36,20 @@ const THOUGHTS_PLACE = "thoughtsPlace";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const SCENE_PANE = "scenePaneOpen";
 const TONE_MOOD_BAR = "toneMoodShown";
+const BACKDROP_ON = "backdropOn";
+const BACKDROP_STRENGTH = "backdropStrength";
+const BUBBLE_OPACITY = "bubbleOpacity";
+
+/** How strongly the location picture shows behind the chat (its opacity over the page colour), by default. */
+export const DEFAULT_BACKDROP_STRENGTH = 0.5;
+/** How solid message bubbles are while a picture is behind them, by default. */
+export const DEFAULT_BUBBLE_OPACITY = 0.8;
+
+/** A stored fraction from 0 to 1, or the fallback when missing or unreadable. */
+function readFraction(raw: string | null, fallback: number): number {
+  const n = raw === null ? NaN : Number(raw);
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+}
 const IMAGE_URL = "imageServerUrl";
 const IMAGE_STYLE = "imageStyle";
 
@@ -127,7 +141,11 @@ interface State {
   /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
-  setLayout(patch: { scenePaneOpen?: boolean; toneMoodShown?: boolean }): Promise<void>;
+  /** The current location's picture behind the chat (on by default), how strongly it shows, and how solid bubbles are over it. */
+  backdropOn: boolean;
+  backdropStrength: number;
+  bubbleOpacity: number;
+  setLayout(patch: { scenePaneOpen?: boolean; toneMoodShown?: boolean; backdropOn?: boolean; backdropStrength?: number; bubbleOpacity?: number }): Promise<void>;
   /** Picture making (Draw Things): the server's address and the style added to every picture. */
   imageServerUrl: string;
   imageStyle: string;
@@ -723,6 +741,9 @@ export const useStore = create<State>((set, get) => {
     thoughtsPlace: "composer",
     scenePaneOpen: true,
     toneMoodShown: true,
+    backdropOn: true,
+    backdropStrength: DEFAULT_BACKDROP_STRENGTH,
+    bubbleOpacity: DEFAULT_BUBBLE_OPACITY,
     imageServerUrl: DEFAULT_IMAGE_URL,
     imageStyle: DEFAULT_IMAGE_STYLE,
     busy: null,
@@ -735,7 +756,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -751,6 +772,9 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(TONE_MOOD_BAR),
           repo.getSetting(IMAGE_URL),
           repo.getSetting(IMAGE_STYLE),
+          repo.getSetting(BACKDROP_ON),
+          repo.getSetting(BACKDROP_STRENGTH),
+          repo.getSetting(BUBBLE_OPACITY),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -762,6 +786,9 @@ export const useStore = create<State>((set, get) => {
           campaign: readCampaign(campaign),
           scenePaneOpen: scenePane !== "0",
           toneMoodShown: toneMoodBar !== "0",
+          backdropOn: backdropOn !== "0",
+          backdropStrength: readFraction(backdropStrength, DEFAULT_BACKDROP_STRENGTH),
+          bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
         });
@@ -961,6 +988,9 @@ export const useStore = create<State>((set, get) => {
       const repo = await getRepo();
       if (patch.scenePaneOpen !== undefined) await repo.setSetting(SCENE_PANE, patch.scenePaneOpen ? "1" : "0");
       if (patch.toneMoodShown !== undefined) await repo.setSetting(TONE_MOOD_BAR, patch.toneMoodShown ? "1" : "0");
+      if (patch.backdropOn !== undefined) await repo.setSetting(BACKDROP_ON, patch.backdropOn ? "1" : "0");
+      if (patch.backdropStrength !== undefined) await repo.setSetting(BACKDROP_STRENGTH, String(patch.backdropStrength));
+      if (patch.bubbleOpacity !== undefined) await repo.setSetting(BUBBLE_OPACITY, String(patch.bubbleOpacity));
     },
 
     async exportStory(format) {

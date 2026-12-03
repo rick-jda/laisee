@@ -2,8 +2,8 @@ import { useMemo, useState } from "react";
 import type { ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
 import { findExpression, usableExpressions } from "../../core/expressions";
-import { locationPicture, MAIN_PICK } from "../../core/locationImages";
-import { rawMessageText } from "../../db/repo";
+import { MAIN_PICK } from "../../core/locationImages";
+import { useLocationPicture } from "../locationPicture";
 import { isNarrator } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
 import { Avatar } from "./Avatar";
@@ -354,14 +354,9 @@ function ChronicleItem({ entry, recalled }: { entry: ChronicleEntry; recalled: b
  * core/locationImages). The menu under it picks one by hand.
  */
 function LocationPicture({ card }: { card: NarrativeCard }) {
-  const messages = useStore((s) => s.messages);
-  const look = useStore((s) => s.sceneLook);
   const { pickLocationPicture, setView } = useStore.getState();
   const variants = usableExpressions(card);
-  const pic = useMemo(
-    () => locationPicture(card, messages.map((m) => ({ createdAt: m.createdAt, raw: rawMessageText(m) })), look),
-    [card, messages, look],
-  );
+  const pic = useLocationPicture(card)!;
   const edit = () => setView({ name: "expressions", id: card.id, location: true });
   if (!card.avatar && !variants.length) {
     return (

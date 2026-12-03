@@ -133,7 +133,10 @@ describe("builder prompt", () => {
   it("lists the current cards so the player's edits are what the builder sees", () => {
     const system = builderSystemPrompt([{ id: "a", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] }]);
     expect(system).toContain("[main_character] Wren\npersonality: Dry.\nKeeper.");
-    expect(system).toContain("Shall I write this card?");
+    // Lacy greets once (in the opening message) and acts on clear requests without re-confirming.
+    expect(system).toContain("never introduce yourself");
+    expect(system).toContain("write it right away");
+    expect(system).not.toContain("Shall I write this card?");
     expect(system.startsWith("You are Lacy")).toBe(true);
     expect(system).toContain("one card at a time");
     expect(system).toContain("a card missing from this list was deleted");

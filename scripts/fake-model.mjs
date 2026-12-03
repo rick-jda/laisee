@@ -4,6 +4,7 @@
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LAISEE sent.
 // It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
+// Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -65,7 +66,10 @@ function answerFor(body) {
   const text = story[turn % story.length];
   // With Character's Thoughts on, every other reply "forgets" the block, so the fallback gets tried too.
   const withThoughts = system.includes("## Inner thoughts") && turn % 2 === 0;
-  return withThoughts ? `${text}\n\n${thoughts[turn++ % thoughts.length]}` : (turn++, text);
+  // With expressions on the character, start with one of the listed names, taking turns.
+  const faces = /chosen from this list: (.*?)\. Use exactly/.exec(system)?.[1]?.split(", ") ?? [];
+  const face = faces.length ? `<laisee-face>${faces[turn % faces.length]}</laisee-face>\n` : "";
+  return withThoughts ? `${face}${text}\n\n${thoughts[turn++ % thoughts.length]}` : (turn++, `${face}${text}`);
 }
 
 createServer((req, res) => {

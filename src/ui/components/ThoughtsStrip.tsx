@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { isAside, splitReply } from "../../core/thoughts";
@@ -60,7 +61,7 @@ export function ThoughtsStrip() {
           <span className="chev" aria-hidden>
             {collapsed ? "▸" : "▾"}
           </span>
-          {ownCharacter && character ? <Avatar src={character.avatar} name={character.name} size={18} /> : <span className="thoughts-icon" aria-hidden>{aside ? "✦" : "💭"}</span>}
+          {ownCharacter && character ? <Avatar src={portraitFor(character, last ? rawMessageText(last) : "")} name={character.name} size={18} /> : <span className="thoughts-icon" aria-hidden>{aside ? "✦" : "💭"}</span>}
           <span className="tm-label">{label}</span>
         </button>
         {thought?.mood && !collapsed && !hidden && (

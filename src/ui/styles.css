@@ -443,3 +443,11 @@ button.card-chip:hover { border-color: var(--accent); }
 .page-subtitle { margin: 2px 6px 0; font-size: 13px; max-width: 640px; }
 .start-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
 .start-choice button { white-space: normal; line-height: 1.25; padding: 8px 10px; }
+
+/* Expressions in the character editor */
+.expression-grid { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
+.expression-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.expression-tile input { width: 100%; text-align: center; font-size: 13px; padding: 4px 6px; }
+.expression-tile input.invalid { border-color: var(--danger); }
+.expression-tile .remove { position: absolute; top: -4px; right: 4px; padding: 2px 6px; font-size: 12px; }
+.field-note.warn { color: var(--danger); text-align: center; font-size: 11.5px; }

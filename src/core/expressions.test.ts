@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import {
+  expressionNameFromFile,
+  findExpression,
+  parseExpressions,
+  portraitFor,
+  stripFace,
+  usableExpressions,
+  withFace,
+} from "./expressions";
+import { NARRATOR_ID } from "./narrator";
+import { historyForPrompt, splitReply, visibleText, withThought } from "./thoughts";
+
+const mira = {
+  id: "c1",
+  avatar: "data:main",
+  expressions: [
+    { name: "Smug", image: "data:smug" },
+    { name: "very angry", image: "data:angry" },
+    { name: "smug", image: "data:second-smug" },
+    { name: "", image: "data:nameless" },
+    { name: "blank", image: "" },
+  ],
+};
+
+describe("stripFace", () => {
+  it("takes the tag out and returns the name", () => {
+    expect(stripFace("<laisee-face>smug</laisee-face>\nYou're late.")).toEqual({ text: "You're late.", face: "smug" });
+  });
+
+  it("reads a tag the model forgot to close at the end of its line", () => {
+    expect(stripFace("<laisee-face>smug\nYou're late.")).toEqual({ text: "You're late.", face: "smug" });
+  });
+
+  it("hides a tag that is still streaming in", () => {
+    expect(stripFace("<laisee-fa").text).toBe("");
+    expect(stripFace("<laisee-face>sm").text).toBe("");
+    expect(stripFace("<laisee-face>smug</laisee-f").text).toBe("");
+  });
+
+  it("strips every tag but keeps the first name", () => {
+    expect(stripFace("<laisee-face>smug</laisee-face>Hi. <laisee-face>sad</laisee-face>Bye.")).toEqual({ text: "Hi. Bye.", face: "smug" });
+  });
+
+  it("leaves text without a tag alone", () => {
+    expect(stripFace("A <b>bold</b> move.")).toEqual({ text: "A <b>bold</b> move.", face: "" });
+  });
+});
+
+describe("picking a portrait", () => {
+  it("matches names without caring about case, spaces or punctuation", () => {
+    expect(findExpression(mira, "SMUG.")?.image).toBe("data:smug");
+    expect(findExpression(mira, "very_angry")?.image).toBe("data:angry");
+  });
+
+  it("uses the first of two expressions with the same name, and skips unnamed or empty ones", () => {
+    expect(usableExpressions(mira).map((e) => e.image)).toEqual(["data:smug", "data:angry"]);
+  });
+
+  it("falls back to the main portrait for a missing or unknown expression", () => {
+    expect(portraitFor(mira, "<laisee-face>smug</laisee-face>Hi")).toBe("data:smug");
+    expect(portraitFor(mira, "<laisee-face>sleepy</laisee-face>Hi")).toBe("data:main");
+    expect(portraitFor(mira, "Hi")).toBe("data:main");
+    expect(portraitFor({ ...mira, avatar: "" }, "Hi")).toBe("");
+    expect(portraitFor({ id: "c2", avatar: "data:only" }, "<laisee-face>smug</laisee-face>Hi")).toBe("data:only");
+  });
+
+  it("gives the Narrator no expressions", () => {
+    expect(usableExpressions({ ...mira, id: NARRATOR_ID })).toEqual([]);
+  });
+});
+
+describe("expression helpers", () => {
+  it("names an expression after its file, dropping the character's name", () => {
+    expect(expressionNameFromFile("angry.png")).toBe("angry");
+    expect(expressionNameFromFile("Mira_Blushing-Hard.webp", "Mira")).toBe("blushing hard");
+  });
+
+  it("reads stored lists and ignores junk", () => {
+    expect(parseExpressions('[{"name":"smug","image":"data:x"},{"name":3},null]')).toEqual([{ name: "smug", image: "data:x" }]);
+    expect(parseExpressions("not json")).toEqual([]);
+    expect(parseExpressions('{"name":"smug"}')).toEqual([]);
+  });
+
+  it("keeps the expression when thoughts or edits rewrite a reply", () => {
+    const raw = "<laisee-face>smug</laisee-face>\nYou're late.";
+    const t = { who: "", mood: "Calm", text: "He looks tired." };
+    const withT = withThought(raw, t);
+    expect(splitReply(withT)).toEqual({ text: "You're late.", thought: t, face: "smug" });
+    expect(splitReply(withFace("You're early.", "sad")).face).toBe("sad");
+    expect(visibleText(withT)).toBe("You're late.");
+  });
+
+  it("keeps tags in the prompt history only when asked", () => {
+    const history = [
+      { role: "assistant", content: "<laisee-face>smug</laisee-face>\nHi." },
+      { role: "user", content: "Hello." },
+    ];
+    expect(historyForPrompt(history, false)[0]!.content).toBe("Hi.");
+    expect(historyForPrompt(history, false, true)[0]!.content).toBe("<laisee-face>smug</laisee-face>\nHi.");
+  });
+});

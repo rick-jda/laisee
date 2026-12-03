@@ -1,6 +1,7 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
+import { parseExpressions } from "../core/expressions";
 import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, narratorCharacter } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
@@ -274,15 +275,15 @@ export class Repo {
     await this.db.execute(
       `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
          example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
-         tags, avatar, source_data, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+         tags, avatar, expressions, source_data, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
          personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
          alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
          system_prompt = excluded.system_prompt, post_history_instructions = excluded.post_history_instructions,
          creator_notes = excluded.creator_notes, creator = excluded.creator,
          character_version = excluded.character_version, tags = excluded.tags, avatar = excluded.avatar,
-         source_data = excluded.source_data, updated_at = excluded.updated_at`,
+         expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at`,
       [
         c.id,
         c.name,
@@ -299,6 +300,7 @@ export class Repo {
         c.characterVersion,
         JSON.stringify(c.tags),
         c.avatar,
+        JSON.stringify(c.expressions ?? []),
         JSON.stringify(c.sourceData),
         t,
       ],
@@ -488,6 +490,7 @@ interface CharacterRow {
   character_version: string;
   tags: string;
   avatar: string;
+  expressions: string;
   source_data: string;
 }
 
@@ -586,6 +589,7 @@ const toCharacter = (r: CharacterRow): Character => ({
   characterVersion: r.character_version,
   tags: jsonList(r.tags),
   avatar: r.avatar,
+  expressions: parseExpressions(r.expressions),
   sourceData: jsonObject(r.source_data),
 });
 

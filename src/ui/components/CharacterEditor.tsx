@@ -7,6 +7,7 @@ import { newId } from "../../db/repo";
 import { getRepo, saveFile } from "../../platform";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
+import { ExpressionsField } from "./ExpressionsField";
 import { LimitedField } from "./LimitedField";
 
 const blank = (): Character => ({
@@ -25,6 +26,7 @@ const blank = (): Character => ({
   characterVersion: "",
   tags: [],
   avatar: "",
+  expressions: [],
   sourceData: {},
 });
 
@@ -44,7 +46,8 @@ export function CharacterEditor({ id }: { id: string | null }) {
     }
     const tags = tagText.split(",").map((t) => t.trim()).filter(Boolean);
     const alternateGreetings = c.alternateGreetings.filter((g) => g.trim());
-    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings });
+    const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: e.name.trim() })).filter((e) => e.image);
+    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions });
     setNotice(`Saved ${c.name.trim()}.`);
     return true;
   };
@@ -126,6 +129,10 @@ export function CharacterEditor({ id }: { id: string | null }) {
             </label>
           </div>
         </div>
+
+        {!isNarrator(c.id) && (
+          <ExpressionsField value={c.expressions ?? []} characterName={c.name} onChange={(expressions) => update({ expressions })} />
+        )}
 
         <LimitedField label="Description" limit="character.description" rows={8} value={c.description} onChange={(v) => update({ description: v })} hint="Who they are, how they look, what they want. Use {{char}} and {{user}} for names." />
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => update({ personality: v })} />

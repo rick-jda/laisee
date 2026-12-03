@@ -1,5 +1,6 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
+import { EXPRESSION_REMINDER, expressionInstruction, usableExpressions } from "./expressions";
 import { matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
@@ -160,14 +161,19 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
 
-  // 12. Character's Thoughts, last in the system message so it's fresh in the model's mind.
+  // 12. Expressions and Character's Thoughts, last in the system message so they're fresh in the model's mind.
+  const faces = usableExpressions(ch);
+  const expressionText = faces.length ? fill(expressionInstruction(faces.map((e) => e.name))) : "";
+  const expressionTokens = expressionText ? count(expressionText) : 0;
   const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS })) : "";
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;
 
   // 11. Post-history instructions and author's note travel with the last player message.
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, input.thoughts ? THOUGHTS_REMINDER : ""].map(fill).filter(Boolean);
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? THOUGHTS_REMINDER : ""]
+    .map(fill)
+    .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
-  const noteTokens = (noteText ? count(noteText) : 0) + thoughtsTokens;
+  const noteTokens = (noteText ? count(noteText) : 0) + expressionTokens + thoughtsTokens;
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
@@ -175,7 +181,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const examples = exampleText ? fill(`## Example dialogue\n${exampleText}`) : "";
   const exampleTokens = examples ? count(examples) : 0;
   // Thoughts and reasoning come out of every reply but the latest, whose thoughts stay when they're on.
-  const history = historyForPrompt(input.history, Boolean(input.thoughts))
+  const history = historyForPrompt(input.history, Boolean(input.thoughts), faces.length > 0)
     .map((m, i) => ({ role: m.role, content: fill(m.content), turn: i + 1 }))
     .filter((m) => m.content);
 
@@ -204,11 +210,15 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   }
   const historyTokens = kept.reduce((n, m) => n + count(m.content), 0);
   sections.push({ name: `Chat history (${kept.length} of ${history.length} messages)`, tokens: historyTokens });
+  if (expressionText) {
+    blocks.push(expressionText);
+    sections.push({ name: "Expression", tokens: expressionTokens });
+  }
   if (thoughtsText) {
     blocks.push(thoughtsText);
     sections.push({ name: "Inner thoughts", tokens: thoughtsTokens });
   }
-  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - thoughtsTokens });
+  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens });
 
   const turns = shapeTurns(blocks.join("\n\n"), kept, noteText);
   return {

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
-import { messageText } from "../../db/repo";
+import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { PromptInspector } from "./PromptInspector";
@@ -63,6 +64,9 @@ export function ChatView() {
   };
 
   const charName = character?.name ?? "Character";
+  // The header shows the expression from the character's latest reply.
+  const lastReply = [...messages].reverse().find((m) => m.role === "assistant");
+  const headerPortrait = portraitFor(character, lastReply ? rawMessageText(lastReply) : "");
   const userName = persona?.name ?? "You";
 
   return (
@@ -70,7 +74,7 @@ export function ChatView() {
       <section className="chat">
         <header className="chat-header">
           <div className="title-wrap">
-            {character && <Avatar src={character.avatar} name={character.name} size={32} />}
+            {character && <Avatar src={headerPortrait} name={character.name} size={32} />}
             <input
               key={`${story.id}:${story.title}`}
               className="title-input"
@@ -126,7 +130,7 @@ export function ChatView() {
               return (
                 <article key={m.id} className={`msg ${m.role}`}>
                   <div className="who">
-                    {!isUser && character && <Avatar src={character.avatar} name={charName} size={20} />}
+                    {!isUser && character && <Avatar src={portraitFor(character, rawMessageText(m))} name={charName} size={20} />}
                     {isUser ? userName : charName}
                   </div>
                   {isEditing ? (

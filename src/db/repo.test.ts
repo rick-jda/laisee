@@ -62,4 +62,17 @@ describe("Repo", () => {
     expect(await repo.listStories()).toEqual([]);
     expect(await repo.listMessages(story.id)).toEqual([]);
   });
+  it("stores a character's expressions", async () => {
+    const repo = repoWithClock();
+    const base = {
+      id: "c1", name: "Mira", description: "", personality: "", scenario: "", firstMessage: "", alternateGreetings: [],
+      exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "", creator: "", characterVersion: "",
+      tags: [], avatar: "", sourceData: {},
+    };
+    await repo.saveCharacter(base);
+    expect((await repo.getCharacter("c1"))!.expressions).toEqual([]);
+    const expressions = [{ name: "smug", image: "data:image/png;base64,AAAA" }];
+    await repo.saveCharacter({ ...base, expressions });
+    expect((await repo.getCharacter("c1"))!.expressions).toEqual(expressions);
+  });
 });

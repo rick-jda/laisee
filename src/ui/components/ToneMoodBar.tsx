@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor, type MoodTarget } from "../../core/mood";
+import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor } from "../../core/mood";
 import { storyCharacter } from "../../core/narrator";
-import { latestThought, type Thought } from "../../core/thoughts";
+import { latestThought } from "../../core/thoughts";
 import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 
@@ -92,33 +92,8 @@ export function ToneMoodBar() {
           </select>
         )}
       </span>
-      {target && <MoodReadout target={target} mood={mood} detected={detectedMood(target, thought)} />}
     </div>
   );
-}
-
-/**
- * "Mira's mood: Happy". On Auto it shows the mood the model gave with its latest
- * thoughts, when it gave one for this character, and plain "Auto" otherwise.
- */
-function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: string; detected: string }) {
-  const title = mood
-    ? `Set by you for ${target.name}.`
-    : detected
-      ? `Picked by the model with ${target.name}'s latest thoughts. Choose a mood to set it yourself.`
-      : `${target.name}'s mood is up to the model.`;
-  return (
-    <span className={`mood-readout ${mood ? "" : detected ? "detected" : "muted"}`} aria-live="polite" title={title}>
-      {target.name}'s mood: {mood || detected || "Auto"}
-    </span>
-  );
-}
-
-/** The mood the model gave this character with its latest thoughts, if any. */
-function detectedMood(target: MoodTarget, thought: Thought | null): string {
-  if (!thought?.mood) return "";
-  if (thought.who) return sameName(target.name, thought.who) ? thought.mood : "";
-  return target.kind === "character" ? thought.mood : "";
 }
 
 /** "Mira" matches "Mira" and "Captain Mira Vell" matches "Mira". */

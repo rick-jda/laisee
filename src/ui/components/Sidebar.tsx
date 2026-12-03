@@ -14,7 +14,7 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="brand">LMRP</div>
+      <div className="brand">LAISEE</div>
       <button
         className={`quick-start ${view.name === "campaign" ? "active" : ""}`}
         onClick={() => setView({ name: "campaign" })}

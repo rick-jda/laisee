@@ -1,6 +1,6 @@
-# LMRP
+# LAISEE
 
-Local-first roleplay with language models that run on your own computer. LMRP is a desktop app for chatbot roleplayers: one character, narrative cards for premise, lore and locations, and a chronicle that remembers what happened. Your stories never leave your machine.
+**Local AI Story Engine and Environment.** Local-first roleplay with language models that run on your own computer. LAISEE is a desktop app for chatbot roleplayers: one character, narrative cards for premise, lore and locations, and a chronicle that remembers what happened. Your stories never leave your machine.
 
 > **Status:** early development. You can import character cards, write narrative cards (premise, location, lore, NPC, item, rule, custom), attach them to a story and chat with a local model. The chronicle, scene tracking, swipes and message editing come next. See `future_features.md` for what's planned later.
 
@@ -15,15 +15,15 @@ Any of these, running on the same computer:
 | [KoboldCpp](https://github.com/LostRuins/koboldcpp) | `http://127.0.0.1:5001/v1` |
 | [llama.cpp server](https://github.com/ggml-org/llama.cpp) | `http://127.0.0.1:8080/v1` |
 
-LMRP finds them automatically on first launch. It refuses any address that isn't on this computer.
+LAISEE finds them automatically on first launch. It refuses any address that isn't on this computer.
 
-If the server was started with an API key (for example `--api-key` on llama.cpp, KoboldCpp or vLLM, LM Studio's "Require API key", or a proxy in front of Ollama), enter it under **API key** in the connection settings. LMRP sends it as a `Bearer` token on every request and keeps it in the system keychain, not in `lmrp.db`.
+If the server was started with an API key (for example `--api-key` on llama.cpp, KoboldCpp or vLLM, LM Studio's "Require API key", or a proxy in front of Ollama), enter it under **API key** in the connection settings. LAISEE sends it as a `Bearer` token on every request and keeps it in the system keychain, not in `laisee.db`.
 
 ## Privacy and safety
 
 - No accounts, no telemetry, no network calls except to the model server on this computer.
 - The app can only read and write its own data folder. It has no file system or shell access.
-- Your stories live in one SQLite file, `lmrp.db`, in the app's data folder.
+- Your stories live in one SQLite file, `laisee.db`, in the app's data folder.
 - Server API keys live in the system keychain (Keychain on macOS, Credential Manager on Windows), never in the database, exports or logs.
 
 ## Development
@@ -73,7 +73,11 @@ brew install node                                                # once: Node 22
 scripts/install-mac-dev.sh --local                               # pull, build and install
 ```
 
-The script checks for these and tells you what's missing. The app is ad-hoc signed (not notarized), and your stories in `~/Library/Application Support/app.lmrp.desktop` are kept across reinstalls.
+The script checks for these and tells you what's missing. The app is ad-hoc signed (not notarized), and your stories in `~/Library/Application Support/app.laisee.desktop` are kept across reinstalls.
+
+## Coming from LMRP
+
+LAISEE used to be called LMRP. The first time LAISEE opens, it copies your stories from the old data folder (`app.lmrp.desktop`) into its own, and moves each saved API key over the first time that connection is used. The old folder is left in place as a backup; delete it yourself once you're happy everything came across. On a Mac, Keychain may ask once whether LAISEE can read a key the old app saved: choose **Always Allow**.
 
 ## License
 

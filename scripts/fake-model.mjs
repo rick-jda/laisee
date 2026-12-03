@@ -1,8 +1,8 @@
-// A stand-in model server for trying LMRP without a real model.
+// A stand-in model server for trying LAISEE without a real model.
 // It speaks the OpenAI-style API and Ollama's own /api/chat, and streams a canned reply.
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
-// Set FAKE_MODEL_LOG=path to save each request's body there, to check what LMRP sent.
-// It also answers LMRP's background requests (chronicle notes, <<term>> cards and character's thoughts)
+// Set FAKE_MODEL_LOG=path to save each request's body there, to check what LAISEE sent.
+// It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
@@ -16,8 +16,8 @@ const story = [
 ];
 let turn = 0;
 const thoughts = [
-  "<lmrp-inner>\nmood: Nervous\nthoughts: They didn't see the letter under the till. Keep smiling, Mira.\n</lmrp-inner>",
-  "<lmrp-inner>\nmood: Scared\nthoughts: If the captain recognises me, it's over.\n</lmrp-inner>",
+  "<laisee-inner>\nmood: Nervous\nthoughts: They didn't see the letter under the till. Keep smiling, Mira.\n</laisee-inner>",
+  "<laisee-inner>\nmood: Scared\nthoughts: If the captain recognises me, it's over.\n</laisee-inner>",
 ];
 
 const chronicle = JSON.stringify({
@@ -29,11 +29,11 @@ const quiet = JSON.stringify({ entries: [{ summary: "Mira told the player they w
 // Quick Campaign Creator: proposes cards, and writes them once the player says yes.
 const campaignCards = {
   first:
-    "<lmrp-card>\ntype: premise\ntitle: The Lantern Coast\ncontent:\nA cozy mystery in Gullhaven, a fishing village where the lighthouse has started blinking a pattern no one taught it. Gentle and curious in tone, with warm neighbours and small secrets.\n</lmrp-card>\n\n" +
-    "<lmrp-card>\ntype: location\ntitle: The Drowned Bell\nkeywords: Drowned Bell, tavern\ncontent:\nGullhaven's harbour tavern: low beams, a peat fire, and a ship's bell over the door that rings by itself before storms.\n</lmrp-card>",
+    "<laisee-card>\ntype: premise\ntitle: The Lantern Coast\ncontent:\nA cozy mystery in Gullhaven, a fishing village where the lighthouse has started blinking a pattern no one taught it. Gentle and curious in tone, with warm neighbours and small secrets.\n</laisee-card>\n\n" +
+    "<laisee-card>\ntype: location\ntitle: The Drowned Bell\nkeywords: Drowned Bell, tavern\ncontent:\nGullhaven's harbour tavern: low beams, a peat fire, and a ship's bell over the door that rings by itself before storms.\n</laisee-card>",
   second:
-    "<lmrp-card>\ntype: npc\ntitle: Odile Marsh\nkeywords: Odile, keeper\ncontent:\nThe lighthouse keeper, seventy and sharp. She swears she hasn't touched the lamp's shutters in a week.\n</lmrp-card>\n\n" +
-    "<lmrp-card>\ntype: opening\ncontent:\nRain taps the windows of the Drowned Bell. You've just set down your bag when the bell over the door rings, though no one has come in. Across the room, an old woman in an oilskin coat looks straight at you. \"You saw it too, didn't you,\" she says. \"The light.\"\n</lmrp-card>",
+    "<laisee-card>\ntype: npc\ntitle: Odile Marsh\nkeywords: Odile, keeper\ncontent:\nThe lighthouse keeper, seventy and sharp. She swears she hasn't touched the lamp's shutters in a week.\n</laisee-card>\n\n" +
+    "<laisee-card>\ntype: opening\ncontent:\nRain taps the windows of the Drowned Bell. You've just set down your bag when the bell over the door rings, though no one has come in. Across the room, an old woman in an oilskin coat looks straight at you. \"You saw it too, didn't you,\" she says. \"The light.\"\n</laisee-card>",
 };
 
 function campaignAnswer(req) {
@@ -101,7 +101,7 @@ createServer((req, res) => {
         }
       }, 40);
     });
-    // Stop if LMRP hangs up (the Stop button). Not req "close": that fires once the body is read.
+    // Stop if LAISEE hangs up (the Stop button). Not req "close": that fires once the body is read.
     res.on("close", () => clearInterval(timer));
     return;
   }

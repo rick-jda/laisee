@@ -1,5 +1,5 @@
 [package]
-name = "lmrp"
+name = "laisee"
 version = "0.1.0"
 description = "Local-first roleplay with local language models"
 license = "AGPL-3.0-or-later"
@@ -7,7 +7,7 @@ edition = "2021"
 rust-version = "1.77.2"
 
 [lib]
-name = "lmrp_lib"
+name = "laisee_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

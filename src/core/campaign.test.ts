@@ -6,14 +6,14 @@ const id = () => `id${++n}`;
 
 const reply = `Lovely. Here it is:
 
-<lmrp-card>
+<laisee-card>
 type: location
 title: The Drowned Bell
 keywords: Drowned Bell, tavern
 content:
 A low harbour tavern.
 Its bell rings before storms.
-</lmrp-card>
+</laisee-card>
 
 Next, shall we write the opening scene?`;
 
@@ -30,11 +30,11 @@ describe("splitCampaignReply", () => {
   it("hides a card that is still streaming in", () => {
     const partial = reply.slice(0, reply.indexOf("Its bell"));
     expect(splitCampaignReply(partial)).toEqual({ text: "Lovely. Here it is:", cards: [], writing: true });
-    expect(splitCampaignReply("Here it is: <lmrp-ca").text).toBe("Here it is:");
+    expect(splitCampaignReply("Here it is: <laisee-ca").text).toBe("Here it is:");
   });
 
   it("drops code fences a model puts around the block, and reasoning", () => {
-    const fenced = "<think>plan</think>Done!\n```\n<lmrp-card>\ntype: rule\ntitle: Voice\ncontent: Second person.\n</lmrp-card>\n```";
+    const fenced = "<think>plan</think>Done!\n```\n<laisee-card>\ntype: rule\ntitle: Voice\ncontent: Second person.\n</laisee-card>\n```";
     const { text, cards } = splitCampaignReply(fenced);
     expect(text).toBe("Done!");
     expect(cards[0]).toMatchObject({ kind: "rule", title: "Voice", content: "Second person." });
@@ -152,9 +152,9 @@ describe("builder prompt", () => {
 });
 
 describe("cards written as a code block", () => {
-  const fenced = "Here's the card.\n\n```lmrp-card\ntype: npc\ntitle: Odile\nkeywords: Odile\ncontent:\nThe lighthouse keeper.\n```\n\nShall we add a location next?";
+  const fenced = "Here's the card.\n\n```laisee-card\ntype: npc\ntitle: Odile\nkeywords: Odile\ncontent:\nThe lighthouse keeper.\n```\n\nShall we add a location next?";
 
-  it("reads a block labelled lmrp-card as a card", () => {
+  it("reads a block labelled laisee-card as a card", () => {
     const { text, cards, writing } = splitCampaignReply(fenced);
     expect(text).toBe("Here's the card.\n\nShall we add a location next?");
     expect(writing).toBe(false);
@@ -163,16 +163,16 @@ describe("cards written as a code block", () => {
 
   it("hides the block while it streams in", () => {
     expect(splitCampaignReply(fenced.slice(0, fenced.indexOf("content:")))).toEqual({ text: "Here's the card.", cards: [], writing: true });
-    expect(splitCampaignReply("Here's the card.\n\n```lmrp-ca").text).toBe("Here's the card.");
+    expect(splitCampaignReply("Here's the card.\n\n```laisee-ca").text).toBe("Here's the card.");
   });
 
   it("leaves a labelled block that isn't a card in the chat", () => {
-    const odd = "Like this:\n```lmrp-card\nA tavern by the sea.\n```";
+    const odd = "Like this:\n```laisee-card\nA tavern by the sea.\n```";
     expect(splitCampaignReply(odd)).toEqual({ text: odd, cards: [], writing: false });
   });
 
   it("still hides an open tag card when an earlier ordinary block is closed", () => {
-    const r = splitCampaignReply("Ideas:\n```\n- a\n```\nWriting it now.\n<lmrp-card>\ntype: lore");
+    const r = splitCampaignReply("Ideas:\n```\n- a\n```\nWriting it now.\n<laisee-card>\ntype: lore");
     expect(r.writing).toBe(true);
     expect(r.text).toBe("Ideas:\n```\n- a\n```\nWriting it now.");
   });
@@ -209,5 +209,18 @@ describe("main character and side characters", () => {
     const system = builderSystemPrompt([wren]);
     expect(system).toContain("- main_character:");
     expect(system).toContain("[main_character] Wren");
+  });
+});
+
+describe("drafts saved before the rename to LAISEE", () => {
+  it("still reads cards in the old tag", () => {
+    const r = splitCampaignReply("Done.\n<lmrp-card>\ntype: rule\ntitle: Voice\ncontent: Second person.\n</lmrp-card>");
+    expect(r.text).toBe("Done.");
+    expect(r.cards.map((c) => c.title)).toEqual(["Voice"]);
+  });
+
+  it("still reads a block labelled with the old tag", () => {
+    const r = splitCampaignReply("Here.\n\n```lmrp-card\ntype: npc\ntitle: Odile\ncontent:\nThe keeper.\n```");
+    expect(r.cards.map((c) => c.title)).toEqual(["Odile"]);
   });
 });

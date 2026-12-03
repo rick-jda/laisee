@@ -6,7 +6,7 @@ import { rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 
-const COLLAPSED = "lmrp.thoughtsCollapsed";
+const COLLAPSED = "laisee.thoughtsCollapsed";
 
 /**
  * Character's Thoughts: a slim strip above the chat with the inner thoughts

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Everything the LMRP window may do. HTTP only to this computer; files only where the player picks a place in a Save dialog; no shell.",
+  "description": "Everything the LAISEE window may do. HTTP only to this computer; files only where the player picks a place in a Save dialog; no shell.",
   "windows": ["main"],
   "permissions": [
     "core:default",

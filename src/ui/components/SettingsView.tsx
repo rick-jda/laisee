@@ -115,7 +115,7 @@ export function SettingsView() {
         {firstRun && <Welcome found={!!detected?.length} connected={profiles.length > 0} />}
         <div className="card">
           <h2>Find a model server</h2>
-          <p className="muted">LMRP looks for model servers running on this computer. Nothing is sent anywhere else.</p>
+          <p className="muted">LAISEE looks for model servers running on this computer. Nothing is sent anywhere else.</p>
           <button className="primary" onClick={() => void runDetect()}>
             Auto-detect
           </button>
@@ -369,9 +369,9 @@ function Welcome({ found, connected }: { found: boolean; connected: boolean }) {
   const { addStarter, setView } = useStore.getState();
   return (
     <div className="card welcome">
-      <h2>Welcome to LMRP</h2>
+      <h2>Welcome to LAISEE</h2>
       <p className="muted">
-        LMRP plays stories with an AI model that runs on your own computer. Nothing you write leaves this machine.
+        LAISEE plays stories with an AI model that runs on your own computer. Nothing you write leaves this machine.
       </p>
       <ol>
         <li>
@@ -385,7 +385,7 @@ function Welcome({ found, connected }: { found: boolean; connected: boolean }) {
               terminal and download a model:
               <Command text="ollama pull mistral-nemo" note="12B, good for roleplay with 16 GB of memory or more" />
               <Command text="ollama pull llama3.2" note="3B, for smaller machines" />
-              <span className="muted small">LMRP checks again every few seconds.</span>
+              <span className="muted small">LAISEE checks again every few seconds.</span>
             </span>
           )}
         </li>

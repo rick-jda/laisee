@@ -9,13 +9,16 @@ import type { Character } from "./cards/types";
  * The player can edit it but not delete it, and can reset it to these defaults.
  */
 
-/** Fixed id, so the app can always find the Narrator however it was renamed. */
+/**
+ * Fixed id, so the app can always find the Narrator however it was renamed.
+ * It dates from before the app was called LAISEE; stories refer to it, so it stays.
+ */
 export const NARRATOR_ID = "lmrp-narrator";
 
 export const NARRATOR_SYSTEM_PROMPT =
   "You are the narrator of an interactive story. {{user}} is the main character and the player decides everything {{user}} says, thinks and does; never write those for them. Describe the world, what {{user}} sees and hears, and how it reacts to them. Voice every other person {{user}} meets: give each one a name, a manner of speaking and wants of their own, and let them come and go as the story moves on. Narrate in second person, present tense, unless the story's rules say otherwise. Keep each reply to a few paragraphs and end at a point where {{user}} can act.";
 
-// A quill on an open page, drawn for LMRP.
+// A quill on an open page, drawn for LAISEE.
 const AVATAR =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
@@ -37,8 +40,8 @@ export function narratorCharacter(): Character {
     systemPrompt: NARRATOR_SYSTEM_PROMPT,
     postHistoryInstructions: "",
     creatorNotes:
-      "Built into LMRP. Use it for stories that centre on your own character, with people met along the way instead of one main companion. You can edit it, and reset it to the original from its page, but not delete it.",
-    creator: "LMRP",
+      "Built into LAISEE. Use it for stories that centre on your own character, with people met along the way instead of one main companion. You can edit it, and reset it to the original from its page, but not delete it.",
+    creator: "LAISEE",
     characterVersion: "1.0",
     tags: ["narrator"],
     avatar: AVATAR,

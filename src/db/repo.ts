@@ -50,7 +50,7 @@ export function rawMessageText(m: Message): string {
 
 export const newId = (): string => crypto.randomUUID();
 
-/** Data access for LMRP. Every method is one or two small queries. */
+/** Data access for LAISEE. Every method is one or two small queries. */
 export class Repo {
   constructor(
     private readonly db: Db,

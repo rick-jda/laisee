@@ -21,7 +21,7 @@ export interface StoryExportInput {
   persona: Persona | null;
 }
 
-export const STORY_EXPORT_FORMAT = "lmrp-story";
+export const STORY_EXPORT_FORMAT = "laisee-story";
 export const STORY_EXPORT_VERSION = 1;
 
 /** A readable transcript: who said what, plus the chronicle at the end. */

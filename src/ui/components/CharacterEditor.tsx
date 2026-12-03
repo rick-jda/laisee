@@ -159,7 +159,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
 
         <details className="advanced">
           <summary>Advanced</summary>
-          <LimitedField label="System prompt" limit="character.systemPrompt" rows={4} value={c.systemPrompt} onChange={(v) => update({ systemPrompt: v })} hint="Replaces LMRP's default system prompt for this character." />
+          <LimitedField label="System prompt" limit="character.systemPrompt" rows={4} value={c.systemPrompt} onChange={(v) => update({ systemPrompt: v })} hint="Replaces LAISEE's default system prompt for this character." />
           <LimitedField label="Post-history instructions" limit="character.postHistoryInstructions" rows={3} value={c.postHistoryInstructions} onChange={(v) => update({ postHistoryInstructions: v })} hint="Sent right after the latest message, where models pay the most attention." />
           <label className="stack">
             Creator notes <span className="muted small">(never sent to the model)</span>

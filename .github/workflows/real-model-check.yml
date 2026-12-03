@@ -3,7 +3,7 @@ name: Real model check
 # Plays the starter story against a small real model (Ollama on a GitHub
 # machine) and saves a report, so prompt and chronicle changes are checked
 # against an actual model, not only the fake one. Runs on request, and on
-# pull requests that change how LMRP talks to models.
+# pull requests that change how LAISEE talks to models.
 on:
   workflow_dispatch:
     inputs:

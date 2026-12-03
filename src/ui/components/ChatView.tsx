@@ -7,6 +7,7 @@ import { useStore } from "../store";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
 import { ChatRail, ContextMeter } from "./ChatRail";
+import { ChevronIcon, MoreIcon, SlidersIcon } from "./Icons";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
@@ -25,10 +26,11 @@ export function ChatView() {
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
   const thoughtsOn = useStore((s) => s.thoughtsOn);
   const thoughtsPlace = useStore((s) => s.thoughtsPlace);
-  const { setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const showScene = useStore((s) => s.scenePaneOpen);
+  const showToneMood = useStore((s) => s.toneMoodShown);
+  const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
-  const [showScene, setShowScene] = useState(true);
   const [inspecting, setInspecting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -83,10 +85,12 @@ export function ChatView() {
   const bigRight = !!persona?.avatar || !!persona?.expressions?.length;
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const personaMood = persona ? (story.moods[persona.id] ?? "") : "";
+  // Hidden switchers still shape replies, so the toggle shows a green dot while anything is set.
+  const toneMoodSet = !!story.tone.trim() || Object.values(story.moods).some((m) => !!m?.trim());
   const columns = `${bigLeft ? `${PORTRAIT + 12}px` : "0px"} minmax(0, 1fr) ${bigRight ? `${PORTRAIT + 12}px` : "0px"}`;
 
   return (
-    <div className={`story ${showScene ? "with-scene" : ""}`}>
+    <div className={`story ${showScene ? "with-scene" : "scene-hidden"}`}>
       <section className="chat">
         <header className="chat-header">
           <div className="title-wrap">
@@ -104,21 +108,35 @@ export function ChatView() {
           </div>
           <div className="actions">
             <ContextMeter memory={memory} onOpen={() => setInspecting(true)} />
-            <ExportMenu />
-            <button onClick={() => setInspecting(true)}>Inspect prompt</button>
-            <button
-              className={thoughtsOn ? "on" : ""}
-              onClick={() => void setThoughts({ on: !thoughtsOn })}
-              aria-pressed={thoughtsOn}
-              title="Character's Thoughts: show what the character is thinking after each reply. Adds a short instruction to the prompt."
-            >
-              Thoughts
-            </button>
-            <button className={showScene ? "on" : ""} onClick={() => setShowScene((v) => !v)} aria-pressed={showScene}>
-              Scene
-            </button>
+            <div className="btn-pair" role="group" aria-label="Thoughts and tone">
+              <button
+                className={thoughtsOn ? "on" : ""}
+                onClick={() => void setThoughts({ on: !thoughtsOn })}
+                aria-pressed={thoughtsOn}
+                title="Character's Thoughts: show what the character is thinking after each reply. Adds a short instruction to the prompt."
+              >
+                Thoughts
+              </button>
+              <button
+                className={`icon-btn ${showToneMood ? "on" : ""}`}
+                onClick={() => void setLayout({ toneMoodShown: !showToneMood })}
+                aria-pressed={showToneMood}
+                aria-label={showToneMood ? "Hide tone and mood" : "Show tone and mood"}
+                title={
+                  showToneMood
+                    ? "Hide the Tone and Mood switchers. Whatever they're set to keeps working."
+                    : toneMoodSet
+                      ? "Show the Tone and Mood switchers. A tone or mood is set and shaping replies."
+                      : "Show the Tone and Mood switchers"
+                }
+              >
+                <SlidersIcon />
+                {!showToneMood && toneMoodSet && <span className="in-effect-dot" aria-hidden="true" />}
+              </button>
+            </div>
+            <MoreMenu onInspect={() => setInspecting(true)} />
           </div>
-          <ToneMoodBar />
+          {showToneMood && <ToneMoodBar />}
         </header>
         {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
@@ -264,7 +282,15 @@ export function ChatView() {
           )}
         </footer>
       </section>
-      {showScene && <ScenePanel />}
+      {showScene ? (
+        <ScenePanel onHide={() => void setLayout({ scenePaneOpen: false })} />
+      ) : (
+        <div className="scene-rail">
+          <button className="icon-btn pane-toggle" onClick={() => void setLayout({ scenePaneOpen: true })} aria-label="Show the Scene pane" title="Show the Scene pane">
+            <ChevronIcon dir="left" />
+          </button>
+        </div>
+      )}
       {inspecting && <PromptInspector onClose={() => setInspecting(false)} />}
     </div>
   );
@@ -285,7 +311,8 @@ function DeleteButton({ onDelete, disabled }: { onDelete: () => void; disabled: 
   );
 }
 
-function ExportMenu() {
+/** The "⋮" menu: less-used story actions (inspecting the prompt, exporting). */
+function MoreMenu({ onInspect }: { onInspect: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const { exportStory } = useStore.getState();
@@ -294,26 +321,45 @@ function ExportMenu() {
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
-  const pick = (format: "md" | "json") => {
+  const run = (action: () => void) => {
     setOpen(false);
-    void exportStory(format);
+    action();
   };
   return (
     <div className="menu" ref={ref}>
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu">
-        Export
+      <button
+        className={`icon-btn more-btn ${open ? "on" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="More actions"
+        title={open ? undefined : "More: inspect prompt, export"}
+      >
+        <MoreIcon />
       </button>
       {open && (
         <div className="menu-items" role="menu">
-          <button role="menuitem" onClick={() => pick("md")}>
-            Transcript (Markdown)
+          <button role="menuitem" onClick={() => run(onInspect)}>
+            Inspect prompt
+            <span className="muted">Exactly what the model is sent</span>
+          </button>
+          <div className="menu-sep" role="separator" />
+          <button role="menuitem" onClick={() => run(() => void exportStory("md"))}>
+            Export transcript (Markdown)
             <span className="muted">Easy to read or share</span>
           </button>
-          <button role="menuitem" onClick={() => pick("json")}>
-            Full backup (JSON)
+          <button role="menuitem" onClick={() => run(() => void exportStory("json"))}>
+            Export full backup (JSON)
             <span className="muted">Every version, the chronicle and cards</span>
           </button>
         </div>

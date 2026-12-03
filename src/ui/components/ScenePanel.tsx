@@ -5,11 +5,12 @@ import { findExpression } from "../../core/expressions";
 import { isNarrator } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
 import { Avatar } from "./Avatar";
+import { ChevronIcon } from "./Icons";
 import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
 import { useStore } from "../store";
 
 /** The story's scene: who's playing, where, which cards shape replies, and how much room they take. */
-export function ScenePanel() {
+export function ScenePanel({ onHide }: { onHide: () => void }) {
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
   const cards = useStore((s) => s.cards);
   const personas = useStore((s) => s.personas);
@@ -64,6 +65,12 @@ export function ScenePanel() {
 
   return (
     <aside className="scene" aria-label="Scene">
+      <div className="scene-head">
+        <button className="icon-btn pane-toggle" onClick={onHide} aria-label="Hide the Scene pane" title="Hide the Scene pane">
+          <ChevronIcon dir="right" />
+        </button>
+        <span className="scene-title">Scene</span>
+      </div>
       <section>
         <h2>Playing as</h2>
         <select

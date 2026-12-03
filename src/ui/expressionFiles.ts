@@ -62,6 +62,17 @@ export async function imageFromFile(file: File): Promise<string> {
 }
 
 /**
+ * One image file as a main portrait. Kept at full size, as the character and
+ * persona editors keep it, because card export writes it out as the card's picture.
+ */
+export async function portraitFromFile(file: File): Promise<string> {
+  const type = file.type || imageType(file.name);
+  if (!/^image\/(png|jpeg|webp)$/.test(type)) throw new Error(`${file.name} isn't a PNG, JPEG or WebP image.`);
+  if (file.size > MAX_BYTES) throw new Error(`${file.name} is over 8 MB. Pick a smaller one.`);
+  return bytesToDataUrl(new Uint8Array(await file.arrayBuffer()), type);
+}
+
+/**
  * Swaps any zip for the images inside it, named after their files. Mac zips'
  * hidden __MACOSX copies are left out.
  */

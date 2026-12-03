@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { Expression } from "../../core/cards/types";
 import { EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
-import { addImageFiles, imageFromFile } from "../expressionFiles";
+import { addImageFiles, imageFromFile, portraitFromFile } from "../expressionFiles";
 import { useStore } from "../store";
 
 /**
@@ -25,6 +25,8 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   const addInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceAt = useRef<number>(-1);
+  const portraitInput = useRef<HTMLInputElement>(null);
+  const [portraitOver, setPortraitOver] = useState(false);
 
   if (!character) {
     return (
@@ -68,6 +70,22 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     try {
       const image = await imageFromFile(file);
       await persist(list.map((e, i) => (i === index ? { ...e, image } : e)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** Sets (or with no image, clears) the main portrait, saved at once like the expressions. */
+  const setPortrait = async (avatar: string) => {
+    if (ownPersona) await savePersona({ ...ownPersona, avatar });
+    else if (ownCharacter) await saveCharacter({ ...ownCharacter, avatar });
+  };
+
+  const replacePortrait = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await setPortrait(await portraitFromFile(file));
+      setNotice("Main portrait changed.");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -127,6 +145,16 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
         }}
       />
       <input
+        ref={portraitInput}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(e) => {
+          void replacePortrait(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
         ref={replaceInput}
         type="file"
         hidden
@@ -157,11 +185,41 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
         </button>
 
         <ul className="expressions-list">
-          <li className="expression-card main">
-            <div className="expression-img">{character.avatar ? <img src={character.avatar} alt="" /> : <span className="muted small">No portrait</span>}</div>
+          <li
+            className={`expression-card main ${portraitOver ? "over" : ""}`}
+            onDragOver={(ev) => {
+              ev.preventDefault();
+              if (!portraitOver) setPortraitOver(true);
+            }}
+            onDragLeave={(ev) => {
+              if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPortraitOver(false);
+            }}
+            onDrop={(ev) => {
+              // One image dropped here becomes the main portrait; anything else goes to the page.
+              setPortraitOver(false);
+              const files = Array.from(ev.dataTransfer.files);
+              if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
+              ev.preventDefault();
+              ev.stopPropagation();
+              setDragging(false);
+              void replacePortrait(files[0]);
+            }}
+          >
+            <button
+              className="expression-img"
+              title={character.avatar ? "Replace the main portrait (or drop an image on it)" : "Choose a main portrait (or drop an image on it)"}
+              onClick={() => portraitInput.current?.click()}
+            >
+              {character.avatar ? <img src={character.avatar} alt="Main portrait" /> : <span className="expression-empty">+ Add portrait</span>}
+            </button>
             <div className="expression-info">
               <strong>Main portrait</strong>
-              <span className="field-note">Shows when no keyword matches. Change it in the {persona ? "persona" : "character"} editor.</span>
+              <span className="field-note">Shows when no keyword matches. Click the picture or drop an image on it to change it.</span>
+              {character.avatar ? (
+                <button className="ghost small-btn remove" onClick={() => void setPortrait("")} aria-label="Remove the main portrait">
+                  Remove
+                </button>
+              ) : null}
             </div>
           </li>
           {list.map((e, i) => {

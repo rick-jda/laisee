@@ -427,3 +427,17 @@ button.card-chip:hover { border-color: var(--accent); }
 .center { text-align: center; }
 .messages button.link { color: var(--accent); text-decoration: underline; }
 .builder-block { margin: 8px 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 0.95em; }
+
+/* Quick start: the sidebar's first and brightest button */
+.quick-start {
+  text-align: left;
+  font-weight: 600;
+  color: #fff;
+  border: none;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, #7a4fd6 0%, #c2410c 100%);
+  box-shadow: 0 2px 8px rgb(122 79 214 / 0.3);
+}
+.quick-start:hover:not(:disabled) { filter: brightness(1.08); }
+.quick-start.active { outline: 2px solid var(--text); outline-offset: 2px; }
+.page-subtitle { margin: 2px 6px 0; font-size: 13px; max-width: 640px; }

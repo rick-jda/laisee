@@ -15,6 +15,14 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="brand">LMRP</div>
+      <button
+        className={`quick-start ${view.name === "campaign" ? "active" : ""}`}
+        onClick={() => setView({ name: "campaign" })}
+        title="Build a story's character, cards and opening scene by chatting with the model"
+      >
+        ✦ Quick start
+      </button>
+      <div className="section-label">Library</div>
       <nav className="nav" aria-label="Library">
         <button
           className={view.name === "characters" || view.name === "character" ? "active" : ""}
@@ -24,13 +32,6 @@ export function Sidebar() {
         </button>
         <button className={view.name === "cards" ? "active" : ""} onClick={() => setView({ name: "cards" })}>
           Narrative cards
-        </button>
-        <button
-          className={view.name === "campaign" ? "active" : ""}
-          onClick={() => setView({ name: "campaign" })}
-          title="Build a story's character, cards and opening scene by chatting with the model"
-        >
-          Quick campaign
         </button>
       </nav>
       <div className="section-label section-head">

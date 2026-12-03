@@ -63,7 +63,9 @@ export function ThoughtsStrip() {
           {ownCharacter && character ? <Avatar src={character.avatar} name={character.name} size={18} /> : <span className="thoughts-icon" aria-hidden>{aside ? "✦" : "💭"}</span>}
           <span className="tm-label">{label}</span>
         </button>
-        {thought?.mood && !collapsed && !hidden && <span className="thoughts-mood">{thought.mood}</span>}
+        {thought?.mood && !collapsed && !hidden && (
+          <span className="thoughts-mood">{aside ? "Mood" : `${who || "Their"}'s mood`}: {thought.mood}</span>
+        )}
         <span className="thoughts-tools">
           <button
             className={`small-btn ${spoiler ? "on" : ""}`}

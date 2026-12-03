@@ -69,22 +69,30 @@ export interface PersonaSummary {
 }
 
 /**
- * Tidies the model's summary: strips fences, a heading or a "Name:" lead-in,
- * turns {{char}} into {{user}}, and cuts at a sentence if it ran over (saying so).
+ * Tidies a model-written summary of a card: strips fences, a heading or a
+ * "Name:" lead-in, and cuts at a sentence if it ran well over (saying so).
+ * Shared by the persona and NPC summarizers.
  */
-export function cleanPersona(text: string, name: string, target = PERSONA_TARGET): PersonaSummary {
+export function tidySummary(text: string, name: string, target: number): { text: string; cut: boolean } {
   let t = text
     .trim()
     .replace(/^```\w*\n?|```$/g, "")
     .trim();
-  t = t.replace(/^(#+\s*)?(persona|description|summary)\s*:?\s*\n/i, "").trim();
+  t = t.replace(/^(#+\s*)?(persona|description|summary|npc)\s*:?\s*\n/i, "").trim();
   const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (escaped) t = t.replace(new RegExp(`^(#+\\s*)?[*_]*${escaped}[*_]*\\s*:[*_]*[ \\t]*\\n?`, "i"), "").trim();
-  t = asUser(t);
   // A small overrun is fine; a long one gets cut, and the caller says so.
-  const max = Math.round(target * 1.25);
-  const short = shortenAtSentence(t, max);
-  return { description: short, how: "model", cut: short !== t };
+  const short = shortenAtSentence(t, Math.round(target * 1.25));
+  return { text: short, cut: short !== t };
+}
+
+/**
+ * Tidies the model's persona summary (see tidySummary) and turns {{char}} into
+ * {{user}}, since the player now plays the character.
+ */
+export function cleanPersona(text: string, name: string, target = PERSONA_TARGET): PersonaSummary {
+  const tidy = tidySummary(asUser(text), name, target);
+  return { description: tidy.text, how: "model", cut: tidy.cut };
 }
 
 /** The persona text with no model: the description as it is, cut at a sentence if it's too long. */

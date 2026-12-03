@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import type { ChronicleEntry } from "../../core/chronicle";
-import { CARD_TYPE_INFO, CARD_TYPES } from "../../core/cards/types";
+import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
+import { findExpression } from "../../core/expressions";
+import { isNarrator } from "../../core/narrator";
+import { npcLooks } from "../../core/npcLink";
+import { Avatar } from "./Avatar";
 import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
 import { useStore } from "../store";
 
@@ -18,13 +22,31 @@ export function ScenePanel() {
   const chronicleEvery = useStore((s) => s.chronicleEvery);
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
-  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery } = useStore.getState();
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, attachAsNpc } = useStore.getState();
+  const [linking, setLinking] = useState<string | null>(null);
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
 
   const attached = new Set(storyCardIds);
   const locations = cards.filter((c) => c.type === "location" && attached.has(c.id));
   const attachedCards = cards.filter((c) => attached.has(c.id));
+  // Characters and personas that can join as NPCs: not the story's own character, not who you're playing.
+  const castCharacters = characters.filter((c) => !isNarrator(c.id) && c.id !== story.characterId);
+  const castPersonas = personas.filter((p) => p.id !== story.personaId);
+  const linkedCard = (kind: "character" | "persona", id: string) => cards.find((c) => c.link?.kind === kind && c.link.id === id);
+  const toggleCast = async (kind: "character" | "persona", id: string, on: boolean) => {
+    const card = linkedCard(kind, id);
+    if (!on) {
+      if (card) await setStoryCard(card.id, false);
+      return;
+    }
+    setLinking(id);
+    try {
+      await attachAsNpc(kind, id);
+    } finally {
+      setLinking(null);
+    }
+  };
 
   // Everything sent no matter what the chat says: the "always" part of the prompt.
   const meter = useMemo(() => {
@@ -96,13 +118,14 @@ export function ScenePanel() {
         </div>
         {picking ? (
           <div className="picker">
-            {cards.length === 0 && (
+            {cards.length === 0 && castCharacters.length === 0 && castPersonas.length === 0 && (
               <button className="link small" onClick={() => setView({ name: "cards" })}>
                 No cards yet. Make some in Narrative cards.
               </button>
             )}
             {CARD_TYPES.map((type) => {
-              const ofType = cards.filter((c) => c.type === type);
+              // Linked NPCs are listed under the character or persona they come from.
+              const ofType = cards.filter((c) => c.type === type && !c.link);
               if (!ofType.length) return null;
               return (
                 <fieldset key={type}>
@@ -116,17 +139,37 @@ export function ScenePanel() {
                 </fieldset>
               );
             })}
+            {castCharacters.length > 0 && (
+              <CastFieldset
+                legend="Characters, as NPCs"
+                people={castCharacters.map((c) => ({ id: c.id, name: c.name }))}
+                isOn={(id) => attached.has(linkedCard("character", id)?.id ?? "")}
+                linking={linking}
+                onToggle={(id, on) => void toggleCast("character", id, on)}
+              />
+            )}
+            {castPersonas.length > 0 && (
+              <CastFieldset
+                legend="Personas, as NPCs"
+                people={castPersonas.map((p) => ({ id: p.id, name: p.name || "Unnamed" }))}
+                isOn={(id) => attached.has(linkedCard("persona", id)?.id ?? "")}
+                linking={linking}
+                onToggle={(id, on) => void toggleCast("persona", id, on)}
+              />
+            )}
           </div>
         ) : attachedCards.length === 0 ? (
-          <p className="muted small">None yet. Attach a premise, rules, lore or locations.</p>
+          <p className="muted small">None yet. Attach a premise, rules, lore, locations, or characters from other stories as NPCs.</p>
         ) : (
           <ul className="attached">
             {attachedCards.map((c) => (
               <li key={c.id}>
                 <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
+                {c.type === "npc" && <NpcPortrait card={c} mood={story.moods[c.id] ?? ""} />}
                 <button className="link" onClick={() => setView({ name: "cards", id: c.id })}>
                   {c.title}
                 </button>
+                {c.link && <span className="muted small" title={`Follows ${c.title}'s ${c.link.kind === "character" ? "character card" : "persona"}`}>linked</span>}
                 {c.activation === "off" && <span className="muted small">off</span>}
               </li>
             ))}
@@ -209,6 +252,38 @@ export function ScenePanel() {
       )}
     </aside>
   );
+}
+
+/** A list of characters or personas to tick on and off as NPCs in the story. */
+function CastFieldset(props: {
+  legend: string;
+  people: { id: string; name: string }[];
+  isOn: (id: string) => boolean;
+  linking: string | null;
+  onToggle: (id: string, on: boolean) => void;
+}) {
+  return (
+    <fieldset>
+      <legend>{props.legend}</legend>
+      {props.people.map((p) => (
+        <label key={p.id} className="check">
+          <input type="checkbox" checked={props.isOn(p.id)} disabled={props.linking !== null} onChange={(e) => props.onToggle(p.id, e.target.checked)} />
+          {p.name}
+          {props.linking === p.id && <span className="muted small busy"> trimming…</span>}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** An NPC's portrait, from its linked card or its own, showing the expression its mood picks. */
+function NpcPortrait({ card, mood }: { card: NarrativeCard; mood: string }) {
+  const characters = useStore((s) => s.characters);
+  const personas = useStore((s) => s.personas);
+  const looks = npcLooks(card, characters, personas);
+  if (!looks.avatar && !looks.expressions.length) return null;
+  const src = findExpression(looks, mood)?.image || looks.avatar || looks.expressions[0]?.image || "";
+  return <Avatar src={src} name={card.title} size={20} />;
 }
 
 function ChronicleItem({ entry, recalled }: { entry: ChronicleEntry; recalled: boolean }) {

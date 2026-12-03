@@ -5,6 +5,7 @@ import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
+import { NPC_TARGET, cleanNpc, cutNpc, isStale, linkedNpcCard, linkedSource, npcNeedsSummary, npcSourceFromCharacter, npcSourceFromPersona, npcTurns, separateCopy, type NpcSource, type NpcSummary } from "../core/npcLink";
 import { PERSONA_TARGET, cleanPersona, cutPersona, needsSummary, personaTurns, type PersonaSource, type PersonaSummary } from "../core/persona";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
@@ -124,6 +125,16 @@ interface State {
   summarizePersona(src: PersonaSource): Promise<PersonaSummary>;
   deletePersona(id: string): Promise<void>;
   setDefaultPersona(id: string): Promise<void>;
+  /**
+   * Attaches a character card or persona to the open story as an NPC, trimmed
+   * to fit and linked to the original (see core/npcLink). A source already
+   * linked reuses its card.
+   */
+  attachAsNpc(kind: "character" | "persona", id: string): Promise<void>;
+  /** Makes the linked NPC's text again for every linked card whose source changed (or only that source's). */
+  refreshLinkedNpcs(sourceId?: string): Promise<void>;
+  /** Swaps a linked NPC for a separate copy in the open story (or makes one, outside a story). Returns the copy. */
+  copyLinkedNpc(cardId: string): Promise<NarrativeCard | null>;
 
   /** Starts a story with a character, or with just the Narrator when none is given. */
   newStory(characterId?: string | null): Promise<void>;
@@ -340,6 +351,30 @@ export const useStore = create<State>((set, get) => {
     if (!thought || get().activeStoryId !== story.id || !now || rawMessageText(now) !== raw) return;
     const updated = await (await getRepo()).setMessageText(now, withThought(raw, thought));
     set({ messages: get().messages.map((m) => (m.id === now.id ? updated : m)) });
+  }
+
+  /** Shortens a character card or persona into an NPC's text with the model, or cuts it without one. */
+  async function summarizeNpc(src: NpcSource): Promise<NpcSummary> {
+    if (!npcNeedsSummary(src)) return cutNpc(src);
+    set({ busy: `Trimming ${src.name} into an NPC card…` });
+    try {
+      const text = stripReasoning(await backgroundCall(npcTurns(src), Math.ceil(NPC_TARGET / 2), 0.3)).trim();
+      if (text) return cleanNpc(text, src);
+    } catch {
+      // Fall through to the cut.
+    } finally {
+      set({ busy: null });
+    }
+    return cutNpc(src);
+  }
+
+  /** Before a character or persona is deleted, its linked NPCs become separate copies, so stories keep them. */
+  async function unlinkFrom(sourceId: string) {
+    const { cards, characters, personas } = get();
+    const repo = await getRepo();
+    for (const card of cards.filter((c) => c.link?.id === sourceId)) {
+      await repo.saveCard({ ...separateCopy(card, linkedSource(card, characters, personas), card.id) });
+    }
   }
 
   async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
@@ -807,10 +842,12 @@ export const useStore = create<State>((set, get) => {
     async saveCharacter(c) {
       await (await getRepo()).saveCharacter(c);
       await refresh.library();
+      void get().refreshLinkedNpcs(c.id);
     },
 
     async deleteCharacter(id) {
       if (isNarrator(id)) return;
+      await unlinkFrom(id);
       await (await getRepo()).deleteCharacter(id);
       await Promise.all([refresh.library(), refresh.stories()]);
     },
@@ -831,6 +868,7 @@ export const useStore = create<State>((set, get) => {
       await repo.savePersona(p);
       await refresh.library();
       if (!get().defaultPersonaId) await get().setDefaultPersona(p.id);
+      void get().refreshLinkedNpcs(p.id);
     },
 
     async summarizePersona(src) {
@@ -849,6 +887,7 @@ export const useStore = create<State>((set, get) => {
 
     async deletePersona(id) {
       const repo = await getRepo();
+      await unlinkFrom(id);
       await repo.deletePersona(id);
       await Promise.all([refresh.library(), refresh.stories()]);
       if (get().defaultPersonaId === id) {
@@ -856,6 +895,77 @@ export const useStore = create<State>((set, get) => {
         set({ defaultPersonaId: next });
         await repo.setSetting(DEFAULT_PERSONA, next ?? "");
       }
+    },
+
+    async attachAsNpc(kind, id) {
+      const story = activeStory();
+      if (!story) return;
+      const { characters, personas, cards } = get();
+      const raw = kind === "character" ? characters.find((c) => c.id === id) : personas.find((p) => p.id === id);
+      if (!raw) return;
+      const src = kind === "character" ? npcSourceFromCharacter(raw as Character) : npcSourceFromPersona(raw as Persona);
+      const existing = cards.find((c) => c.link?.kind === kind && c.link.id === id);
+      let card = existing;
+      let how: NpcSummary["how"] | "linked" = "linked";
+      if (!existing || isStale(existing, src)) {
+        const summary = await summarizeNpc(src);
+        how = summary.how;
+        card = linkedNpcCard(src, summary, newId(), existing);
+        await (await getRepo()).saveCard(card);
+        await refresh.library();
+      }
+      if (get().activeStoryId !== story.id) return;
+      await get().setStoryCard(card!.id, true);
+      const note =
+        how === "model"
+          ? ` The model trimmed their card to fit.`
+          : how === "cut"
+            ? ` No model answered, so their card was cut at a sentence to fit.`
+            : "";
+      set({
+        notice: {
+          text: `Added ${src.name} to this story as an NPC, sent when their name comes up.${note} Edits to ${src.name}'s ${kind === "character" ? "character card" : "persona"} carry over.`,
+          actions: [{ label: "Open NPC card", run: () => get().setView({ name: "cards", id: card!.id }) }],
+        },
+      });
+    },
+
+    async refreshLinkedNpcs(sourceId) {
+      const { characters, personas } = get();
+      for (const card of get().cards) {
+        if (!card.link || (sourceId && card.link.id !== sourceId)) continue;
+        const src = linkedSource(card, characters, personas);
+        if (!src || !isStale(card, src)) continue;
+        const summary = await summarizeNpc(src);
+        // The card may have been copied or deleted meanwhile.
+        const now = get().cards.find((c) => c.id === card.id);
+        if (!now?.link) continue;
+        await (await getRepo()).saveCard(linkedNpcCard(src, summary, now.id, now));
+        await refresh.library();
+      }
+    },
+
+    async copyLinkedNpc(cardId) {
+      const { cards, characters, personas, storyCardIds } = get();
+      const card = cards.find((c) => c.id === cardId);
+      if (!card?.link) return null;
+      const copy = separateCopy(card, linkedSource(card, characters, personas), newId());
+      const repo = await getRepo();
+      await repo.saveCard(copy);
+      await refresh.library();
+      const story = activeStory();
+      if (story && storyCardIds.includes(cardId)) {
+        await get().setStoryCard(copy.id, true);
+        await get().setStoryCard(cardId, false);
+        // A mood the player set follows the NPC to its copy.
+        const mood = story.moods[cardId];
+        if (mood) {
+          const moods = { ...story.moods, [copy.id]: mood };
+          delete moods[cardId];
+          await get().updateStory({ moods });
+        }
+      }
+      return copy;
     },
 
     async setDefaultPersona(id) {

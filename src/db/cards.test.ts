@@ -163,3 +163,19 @@ describe("swipes and chronicle", () => {
     expect((await r.listCards())[0]!.draft).toBeUndefined();
   });
 });
+
+describe("linked NPC cards", () => {
+  it("stores a card's link, portrait and expressions, and reads plain cards without them", async () => {
+    const r = repo();
+    const link = { kind: "character" as const, id: "c1", basis: "abc" };
+    const expressions = [{ name: "angry", image: "data:image/png;base64,BBB" }];
+    await r.saveCard({ id: "n1", type: "npc", title: "Mira", content: "Keeps the light.", activation: "keyword", keywords: ["Mira"], priority: 0, link });
+    await r.saveCard({ id: "n2", type: "npc", title: "Copy", content: "x", activation: "keyword", keywords: [], priority: 0, avatar: "data:image/png;base64,AAA", expressions });
+    await r.saveCard({ id: "l1", type: "lore", title: "Guild", content: "x", activation: "keyword", keywords: [], priority: 0 });
+    const cards = await r.listCards();
+    expect(cards.find((c) => c.id === "n1")).toMatchObject({ link });
+    expect(cards.find((c) => c.id === "n2")).toMatchObject({ avatar: "data:image/png;base64,AAA", expressions });
+    const plain = cards.find((c) => c.id === "l1")!;
+    expect("link" in plain || "avatar" in plain || "expressions" in plain).toBe(false);
+  });
+});

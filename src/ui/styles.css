@@ -535,3 +535,9 @@ button.card-chip:hover { border-color: var(--accent); }
 .context-advice button.link { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
 .context-meter.warn { border-color: var(--warn); }
 .context-meter.warn .meter-text { color: var(--warn); }
+
+/* Linked NPCs: the note in the card editor, and portraits kept on a copy. */
+.linked-note { flex-wrap: wrap; justify-content: flex-start; }
+.linked-note > span:nth-child(2) { flex: 1 1 220px; }
+.npc-looks { align-items: center; margin-bottom: 12px; }
+.attached .avatar { flex: none; }

@@ -32,6 +32,8 @@ const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const CAMPAIGN_DRAFT = "campaignDraft";
+const SCENE_PANE = "scenePaneOpen";
+const TONE_MOOD_BAR = "toneMoodShown";
 
 const emptyCampaign = (): CampaignDraft => ({ messages: [{ role: "assistant", content: GREETING }], cards: [] });
 
@@ -118,6 +120,10 @@ interface State {
   thoughtsSpoiler: boolean;
   thoughtsPlace: ThoughtsPlace;
   setThoughts(patch: { on?: boolean; spoiler?: boolean; place?: ThoughtsPlace }): Promise<void>;
+  /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
+  scenePaneOpen: boolean;
+  toneMoodShown: boolean;
+  setLayout(patch: { scenePaneOpen?: boolean; toneMoodShown?: boolean }): Promise<void>;
   /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
   exportStory(format: "md" | "json"): Promise<void>;
   saveCharacter(c: Character): Promise<void>;
@@ -668,6 +674,8 @@ export const useStore = create<State>((set, get) => {
     thoughtsOn: false,
     thoughtsSpoiler: false,
     thoughtsPlace: "composer",
+    scenePaneOpen: true,
+    toneMoodShown: true,
     busy: null,
     chronicleNote: null,
     error: null,
@@ -678,7 +686,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -690,6 +698,8 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(THOUGHTS_SPOILER),
           repo.getSetting(THOUGHTS_PLACE),
           repo.getSetting(CAMPAIGN_DRAFT),
+          repo.getSetting(SCENE_PANE),
+          repo.getSetting(TONE_MOOD_BAR),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -699,6 +709,8 @@ export const useStore = create<State>((set, get) => {
           thoughtsSpoiler: thoughtsSpoiler === "1",
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
+          scenePaneOpen: scenePane !== "0",
+          toneMoodShown: toneMoodBar !== "0",
         });
         applyAppearance(get().theme, get().textSize);
         await repo.ensureNarrator();
@@ -828,6 +840,14 @@ export const useStore = create<State>((set, get) => {
         ...(patch.spoiler !== undefined ? { thoughtsSpoiler: patch.spoiler } : {}),
         ...(patch.place !== undefined ? { thoughtsPlace: patch.place } : {}),
       });
+    },
+
+    async setLayout(patch) {
+      // Show the change at once; saving it is only so it sticks next time.
+      set(patch);
+      const repo = await getRepo();
+      if (patch.scenePaneOpen !== undefined) await repo.setSetting(SCENE_PANE, patch.scenePaneOpen ? "1" : "0");
+      if (patch.toneMoodShown !== undefined) await repo.setSetting(TONE_MOOD_BAR, patch.toneMoodShown ? "1" : "0");
     },
 
     async exportStory(format) {

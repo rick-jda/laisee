@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   actionText,
+  cleanAlso,
   personaPortraitFor,
   expressionKeyword,
   expressionNameFromFile,
@@ -64,6 +65,7 @@ describe("picking a portrait", () => {
     expect(portraitFor(mira, "<laisee-face>smug</laisee-face>Hi")).toBe("data:smug");
     expect(portraitFor(mira, "<laisee-face>sleepy</laisee-face>Hi")).toBe("data:main");
     expect(portraitFor(mira, "Hi")).toBe("data:main");
+    expect(portraitFor(mira, "<laisee-face>none</laisee-face>Hi")).toBe("data:main");
     expect(portraitFor({ ...mira, avatar: "" }, "Hi")).toBe("");
     expect(portraitFor({ id: "c2", avatar: "data:only" }, "<laisee-face>smug</laisee-face>Hi")).toBe("data:only");
   });
@@ -103,6 +105,46 @@ describe("keywords and moods", () => {
     expect(findExpression(kit, "veryangry")?.image).toBe("data:veryangry");
   });
 
+  it("matches \"also matches\" words, after real keywords", () => {
+    const c = {
+      id: "a",
+      expressions: [
+        { name: "happy", image: "data:happy", also: ["Amused", "glad"] },
+        { name: "amusedsmirk", image: "data:smirk" },
+        { name: "sad", image: "data:sad", also: ["happy"] },
+      ],
+    };
+    expect(findExpression(c, "Amused")?.image).toBe("data:happy");
+    expect(findExpression(c, "rather glad")?.image).toBe("data:happy");
+    // A real keyword beats another picture's "also matches" word.
+    expect(findExpression(c, "happy")?.image).toBe("data:happy");
+    expect(findExpression(c, "amused smirk")?.image).toBe("data:smirk");
+  });
+
+  it("falls back to a word of the same mood family, never another family", () => {
+    const c = {
+      id: "f",
+      expressions: [
+        { name: "happy", image: "data:happy" },
+        { name: "slightlyhappy", image: "data:slightlyhappy" },
+        { name: "sad", image: "data:sad" },
+      ],
+    };
+    expect(findExpression(c, "Amused")?.image).toBe("data:happy");
+    expect(findExpression(c, "slightly amused")?.image).toBe("data:slightlyhappy");
+    expect(findExpression(c, "Shocked, grinning")?.image).toBe("data:happy");
+    expect(findExpression(c, "tearful")?.image).toBe("data:sad");
+    expect(findExpression(c, "Furious")).toBeNull();
+    expect(findExpression(c, "sits down")).toBeNull();
+    // An exact keyword anywhere in the mood beats a family match earlier in it.
+    expect(findExpression(c, "amused, sad")?.image).toBe("data:sad");
+  });
+
+  it("cleans \"also matches\" text into keywords", () => {
+    expect(cleanAlso("Amused, glad ,, Very Glad; happy", "happy")).toEqual(["amused", "glad", "veryglad"]);
+    expect(cleanAlso(["a", "A", ""])).toEqual(["a"]);
+  });
+
   it("tells adjectives apart and never joins words across phrases", () => {
     const moods = {
       id: "m",
@@ -119,7 +161,8 @@ describe("keywords and moods", () => {
     expect(pick("a little angry")).toBe("data:angry");
     expect(pick("Calm. Very, angry")).toBe("data:angry");
     expect(pick("very; angry")).toBe("data:angry");
-    expect(pick("Furious, very")).toBeUndefined();
+    // No keyword, but "furious" is in the angry family.
+    expect(pick("Furious, very")).toBe("data:angry");
     // Each *action* is its own phrase: emphasis on "very" doesn't join a later action.
     expect(pick(actionText("I'm *very* tired. *angry glare*"))).toBe("data:angry");
     expect(pick(actionText("*frowns, slightly angry*"))).toBe("data:slightly");

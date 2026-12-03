@@ -503,8 +503,11 @@ button.card-chip:hover { border-color: var(--accent); }
 .expressions-drop span { font-size: 13px; color: var(--muted); max-width: 60ch; }
 .expressions-drop.over { border-color: var(--accent); }
 .expressions-list { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
-.expression-card { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.expression-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .expression-card.main { border-style: dashed; }
+.expression-main, .expression-card.main { display: flex; flex-direction: row; gap: 12px; }
+.expression-also { gap: 4px; }
+.expression-also input { width: 100%; }
 .expression-img { flex: none; width: 88px; height: 88px; padding: 0; border: none; border-radius: 10px; overflow: hidden; background: var(--border); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .expression-card.main.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 .expression-empty { font-size: 12px; color: var(--muted); text-align: center; padding: 0 6px; }

@@ -1,6 +1,6 @@
 import { base64ToUtf8, bytesToDataUrl, dataUrlToBytes, isPng, readTextChunks, utf8ToBase64, writeTextChunks } from "./png";
 import type { Character, Expression, NarrativeCard } from "./types";
-import { expressionKeyword } from "../expressions";
+import { cleanAlso, expressionKeyword } from "../expressions";
 import { imageType, isZip, readZip } from "./zip";
 
 /**
@@ -136,7 +136,8 @@ function withExpressions(result: ImportedCharacter, local: (uri: string) => stri
       kept.push(a);
       continue;
     }
-    expressions.push({ name, image });
+    const also = cleanAlso(Array.isArray(a.laisee_also) ? a.laisee_also.map(str) : [], name);
+    expressions.push(also.length ? { name, image, also } : { name, image });
   }
   if (assets.length) result.character.sourceData = { ...result.character.sourceData, assets: kept };
   result.character.expressions = expressions;
@@ -248,7 +249,12 @@ export function toCardV3(character: Character, lore: NarrativeCard[], uriFor: (e
   const expressions = (character.expressions ?? []).filter((e) => expressionKeyword(e.name) && e.image.startsWith("data:"));
   data.assets = [
     { type: "icon", uri: "ccdefault:", name: "main", ext: "png" },
-    ...expressions.map((e, i) => ({ type: "emotion", uri: uriFor(e, i), name: expressionKeyword(e.name), ext: extOf(e.image) })),
+    ...expressions.map((e, i) => {
+      const name = expressionKeyword(e.name);
+      const also = cleanAlso(e.also ?? [], name);
+      // Other apps ignore the extra field; LAISEE reads it back on import.
+      return { type: "emotion", uri: uriFor(e, i), name, ext: extOf(e.image), ...(also.length ? { laisee_also: also } : {}) };
+    }),
     ...others,
   ];
   if (!Array.isArray(data.group_only_greetings)) data.group_only_greetings = [];

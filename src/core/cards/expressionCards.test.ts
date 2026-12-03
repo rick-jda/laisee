@@ -159,6 +159,14 @@ describe("exporting expressions", () => {
     expect(back.character.expressions).toEqual(mira.expressions);
   });
 
+  it("keeps \"also matches\" words through export and import", () => {
+    const withAlso: Character = { ...mira, expressions: [{ name: "smug", image: PNG_URL, also: ["smirking", "cocky"] }] };
+    const card = toCardV3(withAlso, []) as { data: { assets: Record<string, unknown>[] } };
+    expect(card.data.assets[1]).toMatchObject({ name: "smug", laisee_also: ["smirking", "cocky"] });
+    expect(importCharacterFile(new TextEncoder().encode(JSON.stringify(card))).character.expressions).toEqual(withAlso.expressions);
+    expect(importCharacterFile(exportCharacterPng(withAlso, [])).character.expressions).toEqual(withAlso.expressions);
+  });
+
   it("leaves the V2 chunk alone when there are no expressions", () => {
     const png = exportCharacterPng({ ...mira, expressions: [] }, []);
     expect([...readTextChunks(png).keys()]).toEqual(["chara"]);

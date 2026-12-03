@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { Expression } from "../../core/cards/types";
-import { EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
+import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
 import { addImageFiles, imageFromFile, portraitFromFile } from "../expressionFiles";
 import { useStore } from "../store";
 
@@ -19,6 +19,8 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   const [list, setList] = useState<Expression[]>(() => character?.expressions ?? []);
   // Keywords as typed, until the field loses focus and the engine tidies them.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
+  // "Also matches" words as typed, comma-separated, until the field loses focus.
+  const [alsoDrafts, setAlsoDrafts] = useState<Record<number, string>>({});
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [trial, setTrial] = useState("Angry and miserable");
@@ -40,9 +42,16 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   }
 
   const persist = async (next: Expression[]) => {
-    const tidy = next.map((e) => ({ name: expressionKeyword(e.name), image: e.image })).filter((e) => e.image);
+    const tidy = next
+      .map((e) => {
+        const name = expressionKeyword(e.name);
+        const also = cleanAlso(e.also ?? [], name);
+        return also.length ? { name, image: e.image, also } : { name, image: e.image };
+      })
+      .filter((e) => e.image);
     setList(tidy);
     setDrafts({});
+    setAlsoDrafts({});
     if (ownPersona) await savePersona({ ...ownPersona, expressions: tidy });
     else if (ownCharacter) await saveCharacter({ ...ownCharacter, expressions: tidy });
   };
@@ -95,6 +104,12 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   const commitKeyword = (i: number) => {
     if (drafts[i] === undefined) return;
     void persist(list.map((e, j) => (j === i ? { ...e, name: drafts[i]! } : e)));
+  };
+
+  const alsoAt = (i: number) => alsoDrafts[i] ?? (list[i]!.also ?? []).join(", ");
+  const commitAlso = (i: number) => {
+    if (alsoDrafts[i] === undefined) return;
+    void persist(list.map((e, j) => (j === i ? { ...e, also: cleanAlso(alsoDrafts[i]!) } : e)));
   };
 
   const counts = new Map<string, number>();
@@ -241,47 +256,62 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
                   void replaceImage(i, files[0]);
                 }}
               >
-                <button
-                  className="expression-img"
-                  title="Replace this picture (or drop an image on it)"
-                  onClick={() => {
-                    replaceAt.current = i;
-                    replaceInput.current?.click();
-                  }}
-                >
-                  <img src={e.image} alt={key || "expression"} />
-                </button>
-                <div className="expression-info">
-                  <label className="stack">
-                    <span className="small muted">Keyword</span>
-                    <input
-                      value={typed}
-                      maxLength={EXPRESSION_NAME_LIMIT * 2}
-                      placeholder="angry"
-                      className={problem ? "invalid" : ""}
-                      onChange={(ev) => setDrafts({ ...drafts, [i]: ev.target.value })}
-                      onBlur={() => commitKeyword(i)}
-                      onKeyDown={(ev) => {
-                        if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
-                      }}
-                    />
-                  </label>
-                  {problem ? (
-                    <span className="field-note warn">{problem}</span>
-                  ) : (
-                    <span className="field-note">
-                      {typed !== key ? (
-                        <>
-                          Saved as <code>{key}</code>.{" "}
-                        </>
-                      ) : null}
-                      File name <code>{key}.{extOf(e.image)}</code>
-                    </span>
-                  )}
-                  <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || "expression"}`}>
-                    Remove
+                <div className="expression-main">
+                  <button
+                    className="expression-img"
+                    title="Replace this picture (or drop an image on it)"
+                    onClick={() => {
+                      replaceAt.current = i;
+                      replaceInput.current?.click();
+                    }}
+                  >
+                    <img src={e.image} alt={key || "expression"} />
                   </button>
+                  <div className="expression-info">
+                    <label className="stack">
+                      <span className="small muted">Keyword</span>
+                      <input
+                        value={typed}
+                        maxLength={EXPRESSION_NAME_LIMIT * 2}
+                        placeholder="angry"
+                        className={problem ? "invalid" : ""}
+                        onChange={(ev) => setDrafts({ ...drafts, [i]: ev.target.value })}
+                        onBlur={() => commitKeyword(i)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+                        }}
+                      />
+                    </label>
+                    {problem ? (
+                      <span className="field-note warn">{problem}</span>
+                    ) : (
+                      <span className="field-note">
+                        {typed !== key ? (
+                          <>
+                            Saved as <code>{key}</code>.{" "}
+                          </>
+                        ) : null}
+                        File name <code>{key}.{extOf(e.image)}</code>
+                      </span>
+                    )}
+                    <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || "expression"}`}>
+                      Remove
+                    </button>
+                  </div>
                 </div>
+                <label className="stack expression-also">
+                  <span className="small muted">Also matches</span>
+                  <input
+                    value={alsoAt(i)}
+                    placeholder={ALSO_EXAMPLES[key] ?? "other words, comma separated"}
+                    onChange={(ev) => setAlsoDrafts({ ...alsoDrafts, [i]: ev.target.value })}
+                    onBlur={() => commitAlso(i)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+                    }}
+                    aria-label={`Other words that show ${key || "this expression"}`}
+                  />
+                </label>
               </li>
             );
           })}
@@ -294,7 +324,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
             <ol>
               <li>
                 On your latest message: the mood you set for {character.name} in the chat header (Mood, then pick {character.name}), if one of its words is a
-                keyword.
+                keyword or an "also matches" word.
               </li>
               <li>
                 Otherwise, a keyword in the actions you write between asterisks: <code>*grins*</code> shows <code>grins</code>. Words outside asterisks don't
@@ -304,13 +334,21 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
             </ol>
           ) : (
             <ol>
-              <li>The mood you set or type for {character.name} in the chat header, if one of its words is a keyword.</li>
-              <li>Otherwise, the expression the model names at the start of each reply. It is told the keywords above.</li>
+              <li>The mood you set or type for {character.name} in the chat header, if one of its words is a keyword or an "also matches" word.</li>
+              <li>
+                Otherwise, the expression the model names at the start of each reply. It is told the keywords above, and to answer <code>none</code> when none
+                of them is close.
+              </li>
               <li>Otherwise, the main portrait.</li>
             </ol>
           )}
           <p className="muted small">
             Words are read left to right and the first keyword found wins, so "Angry and miserable" shows <code>angry</code> even when <code>miserable</code> exists too. Words only join within a phrase, so "Calm. Very, angry" shows <code>angry</code>, not <code>veryangry</code>.
+          </p>
+          <p className="muted small">
+            When nothing matches, a close word is tried: "amused" shows <code>happy</code>, and "slightly amused" shows <code>slightlyhappy</code> if you have
+            it. Only words of the same kind count, so "angry" never shows <code>happy</code>; with no close picture, the main portrait shows. Add your own
+            words under any picture in "Also matches".
           </p>
           <label className="stack expressions-try">
             <span>Try a mood</span>
@@ -333,6 +371,16 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     </section>
   );
 }
+
+/** Hints for the "Also matches" field of common keywords. */
+const ALSO_EXAMPLES: Record<string, string> = {
+  happy: "amused, glad, cheerful",
+  sad: "gloomy, tearful",
+  angry: "furious, annoyed",
+  smug: "smirking, cocky",
+  surprised: "shocked, startled",
+  scared: "afraid, nervous",
+};
 
 function extOf(dataUrl: string): string {
   const t = /^data:image\/([a-z0-9.+-]+)/i.exec(dataUrl)?.[1]?.toLowerCase() ?? "png";

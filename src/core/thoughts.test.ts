@@ -148,3 +148,20 @@ describe("replies saved before the rename to LAISEE", () => {
     expect(out[0]).toBe("Hi.\n\n<laisee-inner>\nmood: Wary\nthoughts: Who is this?\n</laisee-inner>");
   });
 });
+
+describe("cut-off thoughts", () => {
+  it("marks a block that never closed, and keeps the words out of the chat", () => {
+    const raw = "The barkeep slams the mug down.\n\n<laisee-inner>\nwho: Barkeep\nmood: Angry\nthoughts: Not on my watch. I won't let some shadowy figure";
+    const { text, thought } = splitReply(raw);
+    expect(text).toBe("The barkeep slams the mug down.");
+    expect(thought).toEqual({ who: "Barkeep", mood: "Angry", text: "Not on my watch. I won't let some shadowy figure", cut: true });
+  });
+
+  it("doesn't mark a finished block, and replacing a cut one closes it", () => {
+    const done = "Hi.\n\n<laisee-inner>\nmood: Calm\nthoughts: Fine.\n</laisee-inner>";
+    expect(splitReply(done).thought?.cut).toBeUndefined();
+    const cut = "Hi.\n\n<laisee-inner>\nmood: Calm\nthoughts: Half a";
+    const fixed = withThought(cut, { who: "", mood: "Calm", text: "Half a thought, now whole." });
+    expect(splitReply(fixed)).toEqual({ text: "Hi.", thought: { who: "", mood: "Calm", text: "Half a thought, now whole." }, face: "" });
+  });
+});

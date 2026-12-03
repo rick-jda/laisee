@@ -93,6 +93,7 @@ export function ThoughtsStrip() {
             ) : (
               <p className="thoughts-text" onClick={spoiler ? () => setRevealed(false) : undefined} title={spoiler ? "Tap to hide again" : undefined}>
                 {fillMacros(thought.text, names)}
+                {thought.cut && "…"}
               </p>
             )
           ) : (

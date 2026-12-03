@@ -16,7 +16,7 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { withFace } from "../core/expressions";
-import { parseThoughtsAnswer, splitReply, stripReasoning, thoughtsTurns, withThought } from "../core/thoughts";
+import { parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought } from "../core/thoughts";
 import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
@@ -224,7 +224,9 @@ export const useStore = create<State>((set, get) => {
       set({ messages: get().messages.map((m) => (m.id === target.id ? shown(join(added)) : m)) });
     };
     try {
-      for await (const piece of streamChat(profile, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
+      // With thoughts on, leave room for the block after a full-length reply.
+      const room = { ...profile, maxTokens: profile.maxTokens + (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0) };
+      for await (const piece of streamChat(room, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
         added += piece;
         // Repaint at most once per frame while tokens pour in.
         if (!pending) {
@@ -293,15 +295,17 @@ export const useStore = create<State>((set, get) => {
   }
 
   /**
-   * Small models sometimes leave the thoughts block off. Ask once more, briefly,
-   * for just the thoughts on the reply, and tuck them onto it.
+   * Small models sometimes leave the thoughts block off, and a long reply can
+   * run out of room partway through it. Ask once more, briefly, for just the
+   * thoughts on the reply, and tuck them onto it in place of any cut-off ones.
    */
   async function fillMissingThought(playerText: string) {
     const story = activeStory();
     const target = get().messages.at(-1);
     if (!story || !target || target.role !== "assistant") return;
     const raw = rawMessageText(target);
-    if (splitReply(raw).thought) return;
+    const existing = splitReply(raw).thought;
+    if (existing && !existing.cut) return;
     const { characters, personas } = get();
     const character = storyCharacter(story.characterId, characters);
     set({ busy: `Reading ${isNarrator(character?.id) ? "the scene" : (character?.name ?? "the character")}'s thoughts…` });
@@ -315,7 +319,7 @@ export const useStore = create<State>((set, get) => {
           reply: splitReply(raw).text,
           moods: DEFAULT_MOODS,
         }),
-        200,
+        300,
         0.7,
       ),
     );
@@ -925,7 +929,7 @@ export const useStore = create<State>((set, get) => {
         moods: story.moods,
         thoughts: get().thoughtsOn,
         contextSize: profile.contextSize,
-        maxTokens: profile.maxTokens,
+        maxTokens: profile.maxTokens + (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0),
         chronicle,
       });
     },

@@ -134,6 +134,7 @@ describe("builder prompt", () => {
     const system = builderSystemPrompt([{ id: "a", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] }]);
     expect(system).toContain("[main_character] Wren\npersonality: Dry.\nKeeper.");
     expect(system).toContain("Shall I write this card?");
+    expect(system.startsWith("You are Lacy")).toBe(true);
     expect(system).toContain("one card at a time");
     expect(system).toContain("a card missing from this list was deleted");
   });

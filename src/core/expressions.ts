@@ -1,4 +1,5 @@
 import type { Character, Expression } from "./cards/types";
+import { moodRelatives } from "./moodFamilies";
 import { isNarrator } from "./narrator";
 
 /**
@@ -9,10 +10,13 @@ import { isNarrator } from "./narrator";
  *   <laisee-face>smug</laisee-face>
  *
  * which the app strips from the chat and uses to pick the portrait shown
- * beside that reply. A missing or unknown name shows the main portrait.
+ * beside that reply. When none is close the model writes "none"; that, or a
+ * missing or unknown name, shows the main portrait.
  *
- * Each expression has a keyword: lower case, words joined ("veryangry").
- * A mood picks an expression when one of its words is a keyword, so
+ * Each expression has a keyword: lower case, words joined ("veryangry"),
+ * plus optional "also matches" words. A mood picks an expression when one of
+ * its words is one of those (or, failing that, a near-synonym; see
+ * findExpression), so
  * "Angry and miserable" picks "angry"; the first match wins. The mood the
  * player sets in the chat header goes first, then the model's tag. The mood
  * that Character's Thoughts reports is not used, and expressions work whether
@@ -23,6 +27,8 @@ import { isNarrator } from "./narrator";
  */
 
 export const FACE_TAG = "laisee-face";
+/** What the model writes when no expression fits; it shows the main portrait. */
+export const NO_FACE = "none";
 /** Most expressions one character can have. */
 export const MAX_EXPRESSIONS = 40;
 /** Longest expression name, in characters. */
@@ -99,7 +105,10 @@ export function parseExpressions(json: string | null | undefined): Expression[] 
     if (!Array.isArray(v)) return [];
     return v
       .filter((e): e is Expression => !!e && typeof e === "object" && typeof (e as Expression).name === "string" && typeof (e as Expression).image === "string")
-      .map((e) => ({ name: e.name, image: e.image }));
+      .map((e) => {
+        const also = Array.isArray(e.also) ? e.also.filter((a): a is string => typeof a === "string") : [];
+        return also.length ? { name: e.name, image: e.image, also } : { name: e.name, image: e.image };
+      });
   } catch {
     return [];
   }
@@ -114,27 +123,55 @@ export function usableExpressions(character: Pick<Character, "id" | "expressions
     const key = expressionKeyword(e.name);
     if (!key || !e.image || seen.has(key)) continue;
     seen.add(key);
-    out.push({ name: key, image: e.image });
+    const also = cleanAlso(e.also ?? [], key);
+    out.push(also.length ? { name: key, image: e.image, also } : { name: key, image: e.image });
   }
   return out;
 }
 
+/** Most "also matches" words one expression can have. */
+export const MAX_ALSO = 12;
+
 /**
- * The expression a mood triggers. The mood is read phrase by phrase, a phrase
- * ending at a comma, full stop, semicolon or similar. Within a phrase the
- * whole phrase matches first ("very angry" → "veryangry"); otherwise its
- * words are read left to right, and the first word (or run of words) that is
- * a keyword wins, so "Angry and miserable" triggers "angry" even when
- * "miserable" exists too. Words never join across phrases, so "Calm. Very,
- * angry" triggers "angry", not "veryangry". Null when nothing matches.
+ * An expression's "also matches" words, as the engine keeps them: each one a
+ * keyword, no blanks, no repeats, not the expression's own keyword.
+ * Accepts a list or the comma-separated text typed in the editor.
+ */
+export function cleanAlso(words: string[] | string, ownKeyword = ""): string[] {
+  const list = typeof words === "string" ? words.split(/[,;\n]+/) : words;
+  const out: string[] = [];
+  for (const w of list) {
+    const k = expressionKeyword(w);
+    if (k && k !== ownKeyword && !out.includes(k)) out.push(k);
+  }
+  return out.slice(0, MAX_ALSO);
+}
+
+/**
+ * The expression a mood triggers, or null when nothing matches.
+ *
+ * The mood is read phrase by phrase, a phrase ending at a comma, full stop,
+ * semicolon or similar; words never join across phrases, so "Calm. Very,
+ * angry" triggers "angry", not "veryangry". In order:
+ *
+ * 1. A keyword or "also matches" word. Within a phrase the whole phrase is
+ *    tried first ("very angry" → "veryangry"), then its words left to right,
+ *    each with the longest run of words starting there. The first hit wins,
+ *    so "Angry and miserable" triggers "angry" even when "miserable" exists.
+ * 2. Only when nothing matched: a word from the same mood family (see
+ *    moodFamilies.ts), keeping the words before it, so "slightly amused"
+ *    tries "slightlyhappy", then "happy". "Angry" never maps to "happy".
  */
 export function findExpression(character: Pick<Character, "id" | "expressions"> | null | undefined, mood: string): Expression | null {
   const list = usableExpressions(character);
   if (!list.length || !mood.trim()) return null;
-  const byKey = new Map(list.map((e) => [e.name, e]));
-  for (const phrase of moodPhrases(mood)) {
-    const words = moodWords(phrase);
-    if (!words.length) continue;
+  const byKey = new Map<string, Expression>();
+  for (const e of list) if (!byKey.has(e.name)) byKey.set(e.name, e);
+  for (const e of list) for (const a of e.also ?? []) if (!byKey.has(a)) byKey.set(a, e);
+  const phrases = moodPhrases(mood)
+    .map(moodWords)
+    .filter((w) => w.length);
+  for (const words of phrases) {
     const whole = byKey.get(expressionKeyword(words.join("")));
     if (whole) return whole;
     for (let i = 0; i < words.length; i++) {
@@ -142,6 +179,17 @@ export function findExpression(character: Pick<Character, "id" | "expressions"> 
       for (let j = words.length; j > i; j--) {
         const hit = byKey.get(words.slice(i, j).join(""));
         if (hit) return hit;
+      }
+    }
+  }
+  for (const words of phrases) {
+    for (let i = 0; i < words.length; i++) {
+      for (const relative of moodRelatives(words[i]!)) {
+        // The longest run of words before it, so "slightly amused" finds "slightlyhappy" before "happy".
+        for (let k = 0; k <= i; k++) {
+          const hit = byKey.get(words.slice(k, i).join("") + relative);
+          if (hit) return hit;
+        }
       }
     }
   }
@@ -170,7 +218,9 @@ export function portraitFor(
   playerMood = "",
 ): string {
   if (!character) return "";
-  const face = raw ? stripFace(raw).face : "";
+  const named = raw ? stripFace(raw).face : "";
+  // "none" means the model found no close expression, so the main portrait shows.
+  const face = expressionKeyword(named) === NO_FACE ? "" : named;
   return (findExpression(character, playerMood) ?? findExpression(character, face))?.image || character.avatar;
 }
 
@@ -180,7 +230,7 @@ export function expressionInstruction(names: string[]): string {
     "## Expression",
     `Start every reply with a hidden tag naming {{char}}'s facial expression at that moment, chosen from this list: ${names.join(", ")}. Use exactly this format on its own line:`,
     faceTag(names[0] ?? "neutral"),
-    "Pick the one that fits best. {{user}} never sees the tag, so never mention it in the story.",
+    `Pick the one that fits best. If none of them is close to how {{char}} looks right now, write ${faceTag(NO_FACE)} instead of forcing a poor match. {{user}} never sees the tag, so never mention it in the story.`,
   ].join("\n");
 }
 

@@ -300,6 +300,7 @@ describe("character's thoughts", () => {
     const sys = systemOf(withFaces);
     expect(sys).toContain("## Expression");
     expect(sys).toContain("smug, angry");
+    expect(sys).toContain("write <laisee-face>none</laisee-face> instead");
     expect(withFaces.turns.find((t) => t.role === "assistant")!.content).toBe("<laisee-face>smug</laisee-face>\nYou're late.");
     expect(withFaces.turns.at(-1)!.content).toContain("Start your reply with the <laisee-face> tag.");
     expect(withFaces.sections.map((s) => s.name)).toContain("Expression");

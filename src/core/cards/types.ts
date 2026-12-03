@@ -86,6 +86,8 @@ export interface Expression {
   name: string;
   /** The image as a data: URL. */
   image: string;
+  /** More keywords that show this picture, such as "amused" and "glad" for "happy". */
+  also?: string[];
 }
 
 export interface Persona {

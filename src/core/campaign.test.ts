@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builderSystemPrompt, builderTurns, campaignPlan, mergeCards, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
+import { PLAY_AS_LIMIT, builderSystemPrompt, builderTurns, campaignPlan, playAsPlan, mergeCards, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
 
 let n = 0;
 const id = () => `id${++n}`;
@@ -223,5 +223,42 @@ describe("drafts saved before the rename to LAISEE", () => {
   it("still reads a block labelled with the old tag", () => {
     const r = splitCampaignReply("Here.\n\n```lmrp-card\ntype: npc\ntitle: Odile\ncontent:\nThe keeper.\n```");
     expect(r.cards.map((c) => c.title)).toEqual(["Odile"]);
+  });
+});
+
+describe("playing as the main character", () => {
+  const base: CampaignCard[] = [
+    { id: "c", kind: "character", title: "Wren", content: "{{char}} keeps the lighthouse.", personality: "Dry.", keywords: [] },
+    { id: "l", kind: "location", title: "Lamp room", content: "Where {{char}} sleeps.", personality: "", keywords: [] },
+    { id: "o", kind: "opening", title: "Opening scene", content: "{{char}} wakes to a knock.", personality: "", keywords: [] },
+  ];
+
+  it("turns the main character into the player's persona, with the Narrator's cards pointing at the player", () => {
+    const plan = playAsPlan(base)!;
+    expect(plan.title).toBe("Playing as Wren");
+    expect(plan.persona).toEqual({ name: "Wren", description: "{{user}} keeps the lighthouse." });
+    expect(plan.shortened).toBe(false);
+    expect(plan.cards[0]!.content).toBe("Where {{user}} sleeps.");
+    expect(plan.opening).toBe("{{user}} wakes to a knock.");
+    expect(plan.startIndex).toBe(0);
+  });
+
+  it("keeps only a short description, cut at a sentence", () => {
+    const long = Array.from({ length: 40 }, (_, i) => `Sentence number ${i} about Wren.`).join(" ");
+    const plan = playAsPlan([{ ...base[0]!, content: long }])!;
+    expect(plan.shortened).toBe(true);
+    expect(plan.persona.description.length).toBeLessThanOrEqual(PLAY_AS_LIMIT);
+    expect(plan.persona.description.endsWith(".")).toBe(true);
+  });
+
+  it("needs a main character", () => {
+    expect(playAsPlan(base.slice(1))).toBeNull();
+  });
+
+  it("has Lacy explain both ways to start and warn about the context window", () => {
+    const system = builderSystemPrompt(base);
+    expect(system).toContain('"Play as <name>"');
+    expect(system).toContain("context window");
+    expect(system).toContain("speak and act for them");
   });
 });

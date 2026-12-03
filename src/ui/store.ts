@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { isAbort, listModels, streamChat } from "../core/adapters";
 import { isLocalUrl } from "../core/backends";
 import { importCharacterFile } from "../core/cards/characterCard";
-import { builderTurns, campaignPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
+import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
@@ -146,8 +146,12 @@ interface State {
   deleteCampaignCard(id: string): Promise<void>;
   /** Clears the chat and cards and starts over. */
   resetCampaign(): Promise<void>;
-  /** Saves the character, cards and opening scene, and opens the new story. */
-  createCampaign(): Promise<void>;
+  /**
+   * Saves the character, cards and opening scene, and opens the new story.
+   * "talk" (the default) has the model play the main character; "play" makes
+   * the main character the player's own persona, with the Narrator telling the story.
+   */
+  createCampaign(mode?: "talk" | "play"): Promise<void>;
 }
 
 let abort: AbortController | null = null;
@@ -555,6 +559,25 @@ export const useStore = create<State>((set, get) => {
       const names = cards.map((c) => c.title).join(", ");
       set({ notice: { text: `Added to the campaign: ${names}.` } });
     }
+  }
+
+  /** A Narrator story with the campaign's cards attached, starting in its first location with the opening scene. */
+  async function narratorStory(
+    plan: { title: string; cards: Omit<NarrativeCard, "id">[]; opening: string; startIndex: number | null },
+    personaId: string | null,
+  ): Promise<string> {
+    const repo = await getRepo();
+    const story = await repo.createStory(plan.title, { characterId: NARRATOR_ID, personaId });
+    let start: string | null = null;
+    for (const [i, c] of plan.cards.entries()) {
+      const id = newId();
+      await repo.saveCard({ ...c, id });
+      await repo.setStoryCard(story.id, id, true);
+      if (i === plan.startIndex) start = id;
+    }
+    if (start) await repo.updateStory(story.id, { currentLocationId: start });
+    if (plan.opening) await repo.addMessage(story.id, "assistant", plan.opening, null);
+    return story.id;
   }
 
   return {
@@ -1026,13 +1049,30 @@ export const useStore = create<State>((set, get) => {
       await saveCampaign();
     },
 
-    async createCampaign() {
+    async createCampaign(mode = "talk") {
       const plan = campaignPlan(get().campaign.cards);
       if (!plan.cards.length && !plan.character && !plan.opening) return;
       if (get().campaignStreaming) get().campaignStop();
       const repo = await getRepo();
       const personaId = get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null;
+      const play = mode === "play" ? playAsPlan(get().campaign.cards) : null;
       let storyId: string;
+      if (play) {
+        // The main character becomes the player's own persona; the Narrator tells the story.
+        const persona = { id: newId(), ...play.persona };
+        await repo.savePersona(persona);
+        storyId = await narratorStory(play, persona.id);
+        await Promise.all([refresh.library(), refresh.stories()]);
+        set({ campaign: emptyCampaign() });
+        await saveCampaign();
+        await get().openStory(storyId);
+        set({
+          notice: {
+            text: `Created "${play.title}". You're playing as ${persona.name}, and the Narrator tells the story.${play.shortened ? ` ${persona.name}'s description was shortened to fit a persona; edit it in Settings.` : ""}`,
+          },
+        });
+        return;
+      }
       if (plan.character) {
         // The character owns the cards, like an imported card's lorebook: every
         // story started with it gets them, starts in its first location, and
@@ -1040,17 +1080,7 @@ export const useStore = create<State>((set, get) => {
         const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
         storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId })).id;
       } else {
-        const story = await repo.createStory(plan.title, { characterId: NARRATOR_ID, personaId });
-        storyId = story.id;
-        let start: string | null = null;
-        for (const [i, c] of plan.cards.entries()) {
-          const id = newId();
-          await repo.saveCard({ ...c, id });
-          await repo.setStoryCard(story.id, id, true);
-          if (i === plan.startIndex) start = id;
-        }
-        if (start) await repo.updateStory(story.id, { currentLocationId: start });
-        if (plan.opening) await repo.addMessage(story.id, "assistant", plan.opening, null);
+        storyId = await narratorStory(plan, personaId);
       }
       await Promise.all([refresh.library(), refresh.stories()]);
       set({ campaign: emptyCampaign() });

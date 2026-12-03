@@ -47,6 +47,7 @@ export type View =
   | { name: "settings" }
   | { name: "characters" }
   | { name: "character"; id: string | null }
+  | { name: "expressions"; id: string }
   | { name: "cards"; id?: string | null }
   | { name: "campaign" };
 

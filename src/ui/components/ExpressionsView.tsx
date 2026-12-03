@@ -1,0 +1,256 @@
+import { useRef, useState, type DragEvent } from "react";
+import type { Expression } from "../../core/cards/types";
+import { EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
+import { addImageFiles, imageFromFile } from "../expressionFiles";
+import { useStore } from "../store";
+
+/**
+ * One screen for all of a character's expressions: drop or pick images (or a
+ * zip of them), set each one's keyword, replace or remove images, and try a
+ * mood to see which expression it would show. Every change saves at once.
+ */
+export function ExpressionsView({ id }: { id: string }) {
+  const character = useStore((s) => s.characters.find((c) => c.id === id));
+  const { saveCharacter, setView, setNotice, setError } = useStore.getState();
+  const [list, setList] = useState<Expression[]>(() => character?.expressions ?? []);
+  // Keywords as typed, until the field loses focus and the engine tidies them.
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [trial, setTrial] = useState("Angry and miserable");
+  const addInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replaceAt = useRef<number>(-1);
+
+  if (!character) {
+    return (
+      <section className="page">
+        <div className="page-body narrow">
+          <p className="muted">This character no longer exists.</p>
+          <button onClick={() => setView({ name: "characters" })}>Back to characters</button>
+        </div>
+      </section>
+    );
+  }
+
+  const persist = async (next: Expression[]) => {
+    const tidy = next.map((e) => ({ name: expressionKeyword(e.name), image: e.image })).filter((e) => e.image);
+    setList(tidy);
+    setDrafts({});
+    await saveCharacter({ ...character, expressions: tidy });
+  };
+
+  const addFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      const r = await addImageFiles(list, files, character.name);
+      if (r.added || r.replaced.length) {
+        await persist(r.next);
+        const parts = [r.added ? `Added ${r.added} expression${r.added === 1 ? "" : "s"}` : "", r.replaced.length ? `replaced ${r.replaced.join(", ")}` : ""].filter(Boolean);
+        setNotice(`${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase()));
+      }
+      if (r.problems.length) setError(r.problems.join(" "));
+    } catch (err) {
+      setError(`Couldn't add those files: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const replaceImage = async (index: number, file: File | undefined) => {
+    if (!file || !list[index]) return;
+    try {
+      const image = await imageFromFile(file);
+      await persist(list.map((e, i) => (i === index ? { ...e, image } : e)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const keywordAt = (i: number) => drafts[i] ?? list[i]!.name;
+  const commitKeyword = (i: number) => {
+    if (drafts[i] === undefined) return;
+    void persist(list.map((e, j) => (j === i ? { ...e, name: drafts[i]! } : e)));
+  };
+
+  const counts = new Map<string, number>();
+  list.forEach((_, i) => {
+    const k = expressionKeyword(keywordAt(i));
+    if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+  });
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    void addFiles(Array.from(e.dataTransfer.files));
+  };
+
+  const hit = trial.trim() ? findExpression({ ...character, expressions: list }, trial) : null;
+
+  return (
+    <section
+      className={`page expressions-page ${dragging ? "dragging" : ""}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!dragging) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={onDrop}
+    >
+      <header className="page-header">
+        <button className="ghost" onClick={() => setView({ name: "character", id })}>
+          ← {character.name}
+        </button>
+        <div className="actions">
+          <button className="primary" onClick={() => addInput.current?.click()} disabled={busy || list.length >= MAX_EXPRESSIONS}>
+            {busy ? "Adding…" : "Add images"}
+          </button>
+        </div>
+      </header>
+      <input
+        ref={addInput}
+        type="file"
+        multiple
+        hidden
+        accept="image/png,image/jpeg,image/webp,image/gif,.zip,application/zip"
+        onChange={(e) => {
+          void addFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={replaceInput}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(e) => {
+          void replaceImage(replaceAt.current, e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+
+      <div className="page-body">
+        <h1 className="expressions-title">{character.name}'s expressions</h1>
+        <p className="muted expressions-intro">
+          Each picture has a keyword. When a mood contains that word, the picture shows beside {character.name}'s reply, in the chat header and in the
+          Thoughts strip. Keywords are always lower case with words joined, so "Very Angry" becomes <code>veryangry</code>.
+        </p>
+
+        <button className={`expressions-drop ${dragging ? "over" : ""}`} onClick={() => addInput.current?.click()} disabled={busy}>
+          <strong>Drop images or a zip here</strong>
+          <span>or click to choose files. Each file's name becomes its keyword: <code>angry.png</code> → <code>angry</code>. A file with an existing keyword replaces that picture.</span>
+        </button>
+
+        <ul className="expressions-list">
+          <li className="expression-card main">
+            <div className="expression-img">{character.avatar ? <img src={character.avatar} alt="" /> : <span className="muted small">No portrait</span>}</div>
+            <div className="expression-info">
+              <strong>Main portrait</strong>
+              <span className="field-note">Shows when no keyword matches. Change it in the character editor.</span>
+            </div>
+          </li>
+          {list.map((e, i) => {
+            const typed = keywordAt(i);
+            const key = expressionKeyword(typed);
+            const problem = !key ? "Needs a keyword" : (counts.get(key) ?? 0) > 1 ? "Used twice: the first one wins" : "";
+            return (
+              <li
+                key={i}
+                className="expression-card"
+                onDragOver={(ev) => ev.preventDefault()}
+                onDrop={(ev) => {
+                  // One image dropped on a card replaces its picture; anything else goes to the page.
+                  const files = Array.from(ev.dataTransfer.files);
+                  if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  setDragging(false);
+                  void replaceImage(i, files[0]);
+                }}
+              >
+                <button
+                  className="expression-img"
+                  title="Replace this picture (or drop an image on it)"
+                  onClick={() => {
+                    replaceAt.current = i;
+                    replaceInput.current?.click();
+                  }}
+                >
+                  <img src={e.image} alt={key || "expression"} />
+                </button>
+                <div className="expression-info">
+                  <label className="stack">
+                    <span className="small muted">Keyword</span>
+                    <input
+                      value={typed}
+                      maxLength={EXPRESSION_NAME_LIMIT * 2}
+                      placeholder="angry"
+                      className={problem ? "invalid" : ""}
+                      onChange={(ev) => setDrafts({ ...drafts, [i]: ev.target.value })}
+                      onBlur={() => commitKeyword(i)}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+                      }}
+                    />
+                  </label>
+                  {problem ? (
+                    <span className="field-note warn">{problem}</span>
+                  ) : (
+                    <span className="field-note">
+                      {typed !== key ? (
+                        <>
+                          Saved as <code>{key}</code>.{" "}
+                        </>
+                      ) : null}
+                      File name <code>{key}.{extOf(e.image)}</code>
+                    </span>
+                  )}
+                  <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || "expression"}`}>
+                    Remove
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {list.length === 0 && <p className="muted">No expressions yet. {character.name} always shows the main portrait.</p>}
+
+        <div className="expressions-help">
+          <h2>How a picture is chosen</h2>
+          <ol>
+            <li>The mood you set or type for {character.name} in the chat header, if one of its words is a keyword.</li>
+            <li>Otherwise, the expression the model names at the start of each reply. It is told the keywords above.</li>
+            <li>Otherwise, the main portrait.</li>
+          </ol>
+          <p className="muted small">
+            Words are read left to right and the first keyword found wins, so "Angry and miserable" shows <code>angry</code> even when <code>miserable</code> exists too.
+          </p>
+          <label className="stack expressions-try">
+            <span>Try a mood</span>
+            <input value={trial} onChange={(e) => setTrial(e.target.value)} placeholder="Angry and miserable" />
+          </label>
+          <div className="expressions-try-result">
+            {hit ? (
+              <>
+                <img src={hit.image} alt="" />
+                <span>
+                  Shows <code>{hit.name}</code>
+                </span>
+              </>
+            ) : (
+              <span className="muted">{trial.trim() ? "No keyword in that mood, so the main portrait shows." : "Type a mood to see which picture it picks."}</span>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function extOf(dataUrl: string): string {
+  const t = /^data:image\/([a-z0-9.+-]+)/i.exec(dataUrl)?.[1]?.toLowerCase() ?? "png";
+  return t === "jpeg" ? "jpg" : t.replace(/\+.*$/, "");
+}

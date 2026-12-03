@@ -444,10 +444,32 @@ button.card-chip:hover { border-color: var(--accent); }
 .start-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
 .start-choice button { white-space: normal; line-height: 1.25; padding: 8px 10px; }
 
-/* Expressions in the character editor */
-.expression-grid { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
-.expression-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.expression-tile input { width: 100%; text-align: center; font-size: 13px; padding: 4px 6px; }
-.expression-tile input.invalid { border-color: var(--danger); }
-.expression-tile .remove { position: absolute; top: -4px; right: 4px; padding: 2px 6px; font-size: 12px; }
-.field-note.warn { color: var(--danger); text-align: center; font-size: 11.5px; }
+/* Expressions: summary in the character editor */
+.expressions-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.expressions-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid var(--border); border-radius: 999px; font-size: 12.5px; background: var(--panel, transparent); }
+.expressions-chip img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
+
+/* Expressions screen */
+.expressions-page.dragging .expressions-drop { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.expressions-title { margin: 0 0 6px; font-size: 22px; }
+.expressions-intro { margin: 0 0 16px; max-width: 70ch; line-height: 1.5; }
+.expressions-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding: 22px 16px; border: 2px dashed var(--border); border-radius: var(--radius); background: none; color: inherit; text-align: center; cursor: pointer; }
+.expressions-drop span { font-size: 13px; color: var(--muted); max-width: 60ch; }
+.expressions-drop.over { border-color: var(--accent); }
+.expressions-list { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.expression-card { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.expression-card.main { border-style: dashed; }
+.expression-img { flex: none; width: 88px; height: 88px; padding: 0; border: none; border-radius: 10px; overflow: hidden; background: var(--border); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.expression-card.main .expression-img { cursor: default; }
+.expression-img img { width: 100%; height: 100%; object-fit: cover; }
+.expression-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.expression-info input { width: 100%; font-family: var(--mono, ui-monospace, monospace); }
+.expression-info input.invalid { border-color: var(--danger); }
+.expression-info .remove { align-self: flex-start; width: auto; margin-top: auto; padding-left: 0; color: var(--danger); }
+.field-note.warn { color: var(--danger); }
+.expressions-help { max-width: 70ch; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.expressions-help h2 { margin: 0 0 8px; font-size: 15px; }
+.expressions-help ol { margin: 0 0 8px; padding-left: 20px; line-height: 1.6; }
+.expressions-try { margin-top: 12px; }
+.expressions-try-result { display: flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 44px; }
+.expressions-try-result img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }

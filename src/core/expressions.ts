@@ -11,9 +11,12 @@ import { isNarrator } from "./narrator";
  * which the app strips from the chat and uses to pick the portrait shown
  * beside that reply. A missing or unknown name shows the main portrait.
  *
- * This is deliberately separate from the mood switcher and the mood that
- * Character's Thoughts reports: expressions work whether thoughts are on or
- * off, and the names are whatever the character's images are called.
+ * Each expression has a keyword: lower case, words joined ("veryangry").
+ * A mood picks an expression when one of its words is a keyword, so
+ * "Angry and miserable" picks "angry"; the first match wins. The mood the
+ * player sets in the chat header goes first, then the model's tag. The mood
+ * that Character's Thoughts reports is not used, and expressions work whether
+ * thoughts are on or off.
  *
  * The tag stays in the stored reply, so every version (swipe) of a reply
  * keeps its own expression and a JSON backup keeps them all.
@@ -63,22 +66,30 @@ export function withFace(raw: string, face: string): string {
   return face ? `${faceTag(face)}\n${text}` : text;
 }
 
-/** Lower case, single spaces, no punctuation: how names are compared. */
-export function normalizeExpressionName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[\s_-]+/g, " ")
-    .replace(/[^\p{L}\p{N} ]/gu, "")
-    .replace(/ +/g, " ")
-    .trim();
+/**
+ * An expression's keyword, as the engine uses it everywhere (matching, the
+ * prompt, file names on export): lower case, letters and digits only, words
+ * joined. "Very Angry!" → "veryangry".
+ */
+export function expressionKeyword(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, EXPRESSION_NAME_LIMIT);
 }
 
-/** A tidy expression name from an image's file name: "Mira_Angry.png" → "angry" when the character is Mira. */
+/** The words of a mood, each as a keyword: "Angry and miserable" → ["angry", "and", "miserable"]. */
+function moodWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+/** A keyword from an image's file name: "Mira_Angry.png" → "angry" when the character is Mira. */
 export function expressionNameFromFile(fileName: string, characterName = ""): string {
-  const who = normalizeExpressionName(characterName);
-  let name = normalizeExpressionName(fileName.replace(/\.[a-z0-9]+$/i, ""));
-  if (who && name.startsWith(`${who} `)) name = name.slice(who.length + 1);
-  return name.slice(0, EXPRESSION_NAME_LIMIT).trim();
+  const words = moodWords(fileName.replace(/\.[a-z0-9]+$/i, ""));
+  const who = moodWords(characterName);
+  // Drop the character's name from the front: "mira_angry", "mira-angry".
+  if (who.length && words.length > who.length && who.every((w, i) => words[i] === w)) words.splice(0, who.length);
+  return expressionKeyword(words.join(""));
 }
 
 /** Reads a stored expression list, ignoring anything malformed. */
@@ -94,36 +105,58 @@ export function parseExpressions(json: string | null | undefined): Expression[] 
   }
 }
 
-/** The expressions the model can pick from: named, with an image, first of each name. The Narrator has none. */
+/** The expressions the model can pick from: with a keyword and an image, first of each keyword. The Narrator has none. */
 export function usableExpressions(character: Pick<Character, "id" | "expressions"> | null | undefined): Expression[] {
   if (!character || isNarrator(character.id)) return [];
   const seen = new Set<string>();
   const out: Expression[] = [];
   for (const e of character.expressions ?? []) {
-    const key = normalizeExpressionName(e.name);
+    const key = expressionKeyword(e.name);
     if (!key || !e.image || seen.has(key)) continue;
     seen.add(key);
-    out.push(e);
+    out.push({ name: key, image: e.image });
   }
   return out;
 }
 
-/** The expression with this name, or null when the character has none by that name. */
-export function findExpression(character: Pick<Character, "id" | "expressions"> | null | undefined, face: string): Expression | null {
-  const key = normalizeExpressionName(face);
-  if (!key) return null;
-  return usableExpressions(character).find((e) => normalizeExpressionName(e.name) === key) ?? null;
+/**
+ * The expression a mood triggers. The whole mood matches first ("very angry"
+ * → "veryangry"); otherwise the words are read left to right, and the first
+ * word (or run of words) that is a keyword wins, so "Angry and miserable"
+ * triggers "angry" even when "miserable" exists too. Null when nothing matches.
+ */
+export function findExpression(character: Pick<Character, "id" | "expressions"> | null | undefined, mood: string): Expression | null {
+  const list = usableExpressions(character);
+  if (!list.length || !mood.trim()) return null;
+  const byKey = new Map(list.map((e) => [e.name, e]));
+  const words = moodWords(mood);
+  const whole = byKey.get(expressionKeyword(words.join("")));
+  if (whole) return whole;
+  for (let i = 0; i < words.length; i++) {
+    // The longest run starting here, so "very angry" beats "very" when both exist.
+    for (let j = words.length; j > i; j--) {
+      const hit = byKey.get(words.slice(i, j).join(""));
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 
 /**
- * The portrait for one of the character's replies: the expression it named,
- * or the main portrait when it named none or one the character doesn't have.
- * Empty when the character has no portrait at all.
+ * The portrait for one of the character's replies. In order: the mood the
+ * player typed or picked in the chat header (only where `playerMood` is
+ * passed, which is for the character's current look), then the expression
+ * the reply's tag names, then the main portrait. Empty when the character has
+ * no portrait at all.
  */
-export function portraitFor(character: Pick<Character, "id" | "avatar" | "expressions"> | null | undefined, raw: string | null | undefined): string {
+export function portraitFor(
+  character: Pick<Character, "id" | "avatar" | "expressions"> | null | undefined,
+  raw: string | null | undefined,
+  playerMood = "",
+): string {
   if (!character) return "";
   const face = raw ? stripFace(raw).face : "";
-  return findExpression(character, face)?.image || character.avatar;
+  return (findExpression(character, playerMood) ?? findExpression(character, face))?.image || character.avatar;
 }
 
 /** What the system prompt asks for when the character has expressions. */

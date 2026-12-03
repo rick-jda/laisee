@@ -192,7 +192,8 @@ export function parseCardBlock(body: string): Omit<CampaignCard, "id"> | null {
   };
 }
 
-const sameCard = (a: Pick<CampaignCard, "kind" | "title">, b: Pick<CampaignCard, "kind" | "title">) =>
+/** Whether two cards are the same card: same type and title, or the one premise, main character or opening. */
+export const sameCard = (a: Pick<CampaignCard, "kind" | "title">, b: Pick<CampaignCard, "kind" | "title">) =>
   a.kind === b.kind && (SINGLE.includes(a.kind) || a.title.trim().toLowerCase() === b.title.trim().toLowerCase());
 
 /**
@@ -228,6 +229,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "",
     "How to work:",
     "- Keep your replies short and warm. Ask at most two questions at a time.",
+    "- Build the campaign one card at a time: suggest one card, get the player's yes, write it, then move on to the next. Never hold cards back to write them all at the end.",
     "- Before you suggest a card, say in one sentence what you understood the player wants, so they can correct you.",
     "- When the player is unsure, offer three or four concrete ideas (names, places, twists) as a short list to pick from.",
     "- Rewrite the player's ideas into prompt-ready cards: plain statements of fact in present tense, no headings, no preamble. Keep the player's ideas and fill the gaps with details that fit.",
@@ -249,7 +251,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character or a side character. When it has those, tell the player they can press Create campaign.",
   ];
   if (cards.length) {
-    lines.push("", "Cards written so far (the player may have edited them since; these versions are current):");
+    lines.push("", "Cards written so far (the player may have edited or deleted some since; these versions are current, and a card missing from this list was deleted, so don't write it again unless the player asks):");
     for (const c of cards) {
       const extra = c.kind === "character" && c.personality ? `\npersonality: ${c.personality}` : "";
       lines.push(`[${c.kind}] ${c.title}${extra}\n${c.content}`);

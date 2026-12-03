@@ -134,6 +134,8 @@ describe("builder prompt", () => {
     const system = builderSystemPrompt([{ id: "a", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] }]);
     expect(system).toContain("[character] Wren\npersonality: Dry.\nKeeper.");
     expect(system).toContain("Shall I write this card?");
+    expect(system).toContain("one card at a time");
+    expect(system).toContain("a card missing from this list was deleted");
   });
 
   it("drops the oldest chat when the context runs short, and never opens with the builder", () => {

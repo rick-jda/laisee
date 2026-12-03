@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, campaignPlan, missingParts, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
+import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, campaignPlan, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
@@ -92,7 +92,7 @@ export function CampaignView() {
                   {(cards.length > 0 || (live && writing)) && (
                     <div className="written">
                       {cards.map((c, k) => (
-                        <CardChip key={k} kind={c.kind} title={c.title} />
+                        <CardChip key={k} kind={c.kind} title={c.title} onOpen={(id) => setOpenId(id)} />
                       ))}
                       {live && writing && <span className="muted small busy">Writing a card…</span>}
                     </div>
@@ -178,11 +178,22 @@ function BuilderText({ text }: { text: string }) {
   );
 }
 
-function CardChip({ kind, title }: { kind: CampaignKind; title: string }) {
-  return (
-    <span className="card-chip">
+/** A card the builder wrote; opens it in the side pane if it's still in the campaign. */
+function CardChip({ kind, title, onOpen }: { kind: CampaignKind; title: string; onOpen: (id: string) => void }) {
+  const card = useStore((s) => s.campaign.cards.find((c) => sameCard(c, { kind, title })));
+  const label = (
+    <>
       <span className={`type-badge ${kind}`}>{KIND_INFO[kind].label}</span>
       {title !== KIND_INFO[kind].label && title}
+    </>
+  );
+  return card ? (
+    <button className="card-chip" title="Open in the side pane" onClick={() => onOpen(card.id)}>
+      {label}
+    </button>
+  ) : (
+    <span className="card-chip removed" title="Deleted from the campaign">
+      {label}
     </span>
   );
 }
@@ -247,13 +258,16 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
           <ul className="campaign-cards">
             {ordered.map((c) => (
               <li key={c.id} className={openId === c.id ? "open" : ""}>
-                <button className="card-row" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+                <div className="card-row">
                   <span className={`type-badge ${c.kind}`}>{KIND_INFO[c.kind].label}</span>
-                  <span className="card-title">{c.title || "Untitled"}</span>
-                  <span className="chev" aria-hidden>
-                    {openId === c.id ? "▾" : "▸"}
+                  <span className="card-title" title={c.title}>
+                    {c.title !== KIND_INFO[c.kind].label ? c.title || "Untitled" : ""}
                   </span>
-                </button>
+                  <button className="small-btn" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+                    {openId === c.id ? "Close" : "Edit"}
+                  </button>
+                  <DeleteCardButton id={c.id} title={c.title} />
+                </div>
                 {openId === c.id ? (
                   <CampaignCardEditor key={c.id} card={c} onClose={() => setOpenId(null)} />
                 ) : (
@@ -283,10 +297,9 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
 
 /** Edits one card in place. Changes are kept when a field loses focus, so the builder sees them on the next message. */
 function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: () => void }) {
-  const { saveCampaignCard, deleteCampaignCard } = useStore.getState();
+  const { saveCampaignCard } = useStore.getState();
   const [c, setC] = useState(card);
   const [keywords, setKeywords] = useState(card.keywords.join(", "));
-  const [armed, setArmed] = useState(false);
   // A newer version from the builder replaces what's open.
   useEffect(() => {
     setC(card);
@@ -324,17 +337,30 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
         </label>
       )}
       <div className="row">
-        <button onClick={onClose}>Done</button>
-        {armed ? (
-          <button className="danger" onClick={() => void deleteCampaignCard(c.id)} onBlur={() => setArmed(false)} autoFocus>
-            Remove for good
-          </button>
-        ) : (
-          <button className="danger" onClick={() => setArmed(true)}>
-            Remove
-          </button>
-        )}
+        <button className="primary" onClick={onClose}>
+          Done
+        </button>
       </div>
     </div>
+  );
+}
+
+/** Deletes on the second click, so a stray click can't lose a card. */
+function DeleteCardButton({ id, title }: { id: string; title: string }) {
+  const { deleteCampaignCard } = useStore.getState();
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return armed ? (
+    <button className="small-btn danger" onClick={() => void deleteCampaignCard(id)} onBlur={() => setArmed(false)} autoFocus>
+      Delete?
+    </button>
+  ) : (
+    <button className="small-btn danger" aria-label={`Delete ${title || "card"}`} onClick={() => setArmed(true)}>
+      Delete
+    </button>
   );
 }

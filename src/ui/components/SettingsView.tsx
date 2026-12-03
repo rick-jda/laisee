@@ -3,10 +3,6 @@ import { backendLabel, KNOWN_BACKENDS } from "../../core/backends";
 import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
-import { LimitedField } from "./LimitedField";
-import type { Persona } from "../../core/cards/types";
-import { isNarrator } from "../../core/narrator";
-import { PERSONA_TARGET } from "../../core/persona";
 import { useStore, type TextSize, type Theme } from "../store";
 
 const blank = (): ConnectionProfile => ({
@@ -291,161 +287,30 @@ export function SettingsView() {
   );
 }
 
-/** The player's own characters. The default one is used for new stories. */
+/**
+ * The player's personas live in the Library with the narrative cards; this
+ * points there and shows which one new stories start with.
+ */
 function PersonasCard() {
   const personas = useStore((s) => s.personas);
   const defaultPersonaId = useStore((s) => s.defaultPersonaId);
-  const characters = useStore((s) => s.characters);
-  const cards = useStore((s) => s.cards);
-  const { savePersona, deletePersona, setDefaultPersona, setNotice, summarizePersona } = useStore.getState();
-  const [editing, setEditing] = useState<Persona | null>(null);
-  /** Where the persona being edited came from, when it was made from a character card. */
-  const [madeFrom, setMadeFrom] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [sourceKey, setSourceKey] = useState("");
-  const [working, setWorking] = useState(false);
-
-  const mains = characters.filter((c) => !isNarrator(c.id));
-  const npcs = cards.filter((c) => c.type === "npc");
-  const edit = (p: Persona | null, note: string | null = null) => {
-    setEditing(p);
-    setMadeFrom(note);
-  };
-
-  /** "Create persona from character card": the model shortens the card; the card itself is left as it is. */
-  async function fromCard() {
-    const [kind, id] = sourceKey.split(":");
-    const main = kind === "character" ? mains.find((c) => c.id === id) : undefined;
-    const npc = kind === "npc" ? npcs.find((c) => c.id === id) : undefined;
-    const src = main
-      ? { name: main.name, description: main.description, personality: main.personality }
-      : npc
-        ? { name: npc.title, description: npc.content }
-        : null;
-    if (!src) return;
-    setWorking(true);
-    try {
-      const summary = await summarizePersona(src);
-      const how =
-        summary.how === "model"
-          ? `Summarized from ${src.name}'s card${summary.cut ? ", then cut at a sentence because the summary ran long" : ""}.`
-          : summary.how === "cut"
-            ? `No model answered, so this is ${src.name}'s description cut at a sentence.`
-            : `Copied from ${src.name}'s card, which was already short.`;
-      edit({ id: newId(), name: src.name, description: summary.description }, `${how} The card itself is unchanged. Adjust anything you like before saving.`);
-      setPicking(false);
-    } finally {
-      setWorking(false);
-    }
-  }
-
+  const { setView } = useStore.getState();
+  const current = personas.find((p) => p.id === defaultPersonaId);
   return (
     <div className="card">
       <h2>Your personas</h2>
-      <p className="muted">Who you play as. The model sees the name and description.</p>
-      {personas.length > 0 && (
-        <ul className="profiles">
-          {personas.map((p) => (
-            <li key={p.id}>
-              <button className="link" onClick={() => edit(p)}>
-                {p.name}
-              </button>
-              {p.id === defaultPersonaId ? (
-                <span className="pill">Default</span>
-              ) : (
-                <button onClick={() => void setDefaultPersona(p.id)}>Make default</button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {editing ? (
-        <div className="persona-edit">
-          {madeFrom && <p className="muted">{madeFrom}</p>}
-          <label className="stack">
-            Name
-            <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-          </label>
-          <LimitedField
-            label="Description"
-            limit="persona"
-            rows={4}
-            value={editing.description}
-            onChange={(v) => setEditing({ ...editing, description: v })}
-          />
-          <div className="actions">
-            <button
-              className="primary"
-              disabled={!editing.name.trim()}
-              onClick={async () => {
-                await savePersona({ ...editing, name: editing.name.trim() });
-                setNotice(`Saved ${editing.name.trim()}.`);
-                edit(null);
-              }}
-            >
-              Save persona
-            </button>
-            <button onClick={() => edit(null)}>Cancel</button>
-            {personas.some((p) => p.id === editing.id) && (
-              <button
-                className="danger"
-                onClick={async () => {
-                  await deletePersona(editing.id);
-                  edit(null);
-                }}
-              >
-                Delete
-              </button>
-            )}
-          </div>
-        </div>
-      ) : picking ? (
-        <div className="persona-edit">
-          <label className="stack">
-            Character card
-            <select value={sourceKey} onChange={(e) => setSourceKey(e.target.value)} disabled={working}>
-              <option value="">Choose a main character or NPC…</option>
-              {mains.length > 0 && (
-                <optgroup label="Main characters">
-                  {mains.map((c) => (
-                    <option key={c.id} value={`character:${c.id}`}>
-                      {c.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {npcs.length > 0 && (
-                <optgroup label="NPCs">
-                  {npcs.map((c) => (
-                    <option key={c.id} value={`npc:${c.id}`}>
-                      {c.title}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-          <p className="muted">
-            The model shortens the card into a persona of about {PERSONA_TARGET} characters, since your persona is sent with every reply. You can
-            edit it before saving, and the card stays as it is.
-          </p>
-          <div className="actions">
-            <button className="primary" disabled={!sourceKey || working} onClick={() => void fromCard()}>
-              {working ? "Shortening…" : "Create persona"}
-            </button>
-            <button disabled={working} onClick={() => setPicking(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="actions">
-          <button onClick={() => edit({ id: newId(), name: "", description: "" })}>New persona</button>
-          <button disabled={!mains.length && !npcs.length} onClick={() => setPicking(true)}>
-            Create persona from character card
+      <p className="muted">
+        Personas, the characters you play, are made and edited in the Library under Narrative cards.{" "}
+        {current ? `New stories start with ${current.name}.` : "You don't have one yet."}
+      </p>
+      <div className="actions">
+        <button onClick={() => setView({ name: "cards", create: "persona" })}>New persona</button>
+        {personas.length > 0 && (
+          <button onClick={() => setView({ name: "cards", id: current?.id ?? personas[0]!.id })}>
+            Edit your personas
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

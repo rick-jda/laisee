@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, campaignPlan, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
+import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, SINGLE, campaignPlan, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
@@ -239,7 +239,7 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
         {plan.character ? (
           <>
             <div className="start-choice">
-              <button className="primary" disabled={creating || streaming} onClick={() => void create("talk")} title={`The model plays ${plan.character.name}; you play your own persona.`}>
+              <button className="primary" disabled={creating || streaming} onClick={() => void create("talk")} title={`The model plays ${plan.character.name}; you play ${plan.persona ? plan.persona.name : "your own persona"}.`}>
                 Start talking to {plan.character.name}
               </button>
               <button className="primary" disabled={creating || streaming} onClick={() => void create("play")} title={`${plan.character.name} becomes your own character; the Narrator tells the story.`}>
@@ -249,7 +249,7 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
             <p className="muted small">
               {creating
                 ? "Creating…"
-                : `Talk to ${plan.character.name}, played by the model, or play as ${plan.character.name} yourself with the Narrator telling the story. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.`}
+                : `Talk to ${plan.character.name}, played by the model${plan.persona ? `, as ${plan.persona.name}` : ""}, or play as ${plan.character.name} yourself with the Narrator telling the story. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.${plan.persona ? ` Either way, ${plan.persona.name} is saved to your personas.` : ""}`}
             </p>
           </>
         ) : (
@@ -259,7 +259,7 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
             </button>
             <p className="muted small">
               {ready
-                ? `Starts "${plan.title}", told by the Narrator${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}.`
+                ? `Starts "${plan.title}", told by the Narrator${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}${plan.persona ? `, and you play ${plan.persona.name}` : ""}.`
                 : "Cards you agree on in the chat appear here."}
             </p>
           </>
@@ -271,7 +271,7 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
           <h2>Cards</h2>
           <select className="small-select" aria-label="Add a card" value="" onChange={(e) => e.target.value && add(e.target.value as CampaignKind)}>
             <option value="">Add…</option>
-            {CAMPAIGN_KINDS.filter((k) => !(["character", "premise", "opening"] as CampaignKind[]).includes(k) || !cards.some((c) => c.kind === k)).map((k) => (
+            {CAMPAIGN_KINDS.filter((k) => !SINGLE.includes(k) || !cards.some((c) => c.kind === k)).map((k) => (
               <option key={k} value={k}>
                 {KIND_INFO[k].label}
               </option>
@@ -341,7 +341,7 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
     <div className="campaign-editor" onBlur={() => commit()}>
       {c.kind !== "opening" && (
         <label className="stack">
-          {c.kind === "character" ? "Name" : "Title"}
+          {c.kind === "character" || c.kind === "persona" ? "Name" : "Title"}
           <input value={c.title} onChange={(e) => setC({ ...c, title: e.target.value })} />
         </label>
       )}
@@ -349,7 +349,7 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => setC({ ...c, personality: v })} />
       )}
       <LimitedField
-        label={c.kind === "character" ? "Description" : c.kind === "opening" ? "First message" : "Content"}
+        label={c.kind === "character" || c.kind === "persona" ? "Description" : c.kind === "opening" ? "First message" : "Content"}
         limit={info.limit}
         rows={c.kind === "opening" ? 9 : 6}
         value={c.content}

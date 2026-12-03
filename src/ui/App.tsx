@@ -87,8 +87,9 @@ export function App() {
         {view.name === "expressions" && <ExpressionsView key={view.id} id={view.id} />}
         {view.name === "cards" && (
           <CardsView
-            key={view.attachTo ? `new-for-${view.attachTo}` : (view.id ?? "all")}
+            key={view.create ? `new-${view.create}` : view.attachTo ? `new-for-${view.attachTo}` : (view.id ?? "all")}
             initialId={view.id ?? null}
+            create={view.create}
             attachTo={view.attachTo ?? null}
           />
         )}

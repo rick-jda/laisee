@@ -36,13 +36,14 @@ const ANY_CARD_TAG = `(?:${CARD_TAG}|${LEGACY_CARD_TAG})`;
 
 /**
  * "character" is the story's main character (written main_character by the
- * builder), "opening" its first message.
+ * builder), "opening" its first message, and "persona" the player's own
+ * character, saved to the Library as a persona.
  */
-export type CampaignKind = "character" | "opening" | CardType;
-export const CAMPAIGN_KINDS: CampaignKind[] = ["character", "premise", "opening", "location", "npc", "lore", "item", "rule", "custom"];
+export type CampaignKind = "character" | "persona" | "opening" | CardType;
+export const CAMPAIGN_KINDS: CampaignKind[] = ["character", "persona", "premise", "opening", "location", "npc", "lore", "item", "rule", "custom"];
 
 /** Only one of each of these per campaign; writing another replaces it. */
-const SINGLE: CampaignKind[] = ["character", "premise", "opening"];
+export const SINGLE: CampaignKind[] = ["character", "persona", "premise", "opening"];
 
 export interface CampaignCard {
   id: string;
@@ -73,6 +74,11 @@ export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; h
     limit: "character.description",
     hint: "Who the story revolves around. Leave it out and the Narrator tells the story instead.",
   },
+  persona: {
+    label: "Your persona",
+    limit: "persona",
+    hint: `The character you play: who they are, how they look, what they want. Sent with every reply, so keep it short (about ${PERSONA_TARGET} characters).`,
+  },
   opening: { label: "Opening scene", limit: "character.firstMessage", hint: "The story's first message, written by the storyteller." },
   ...(Object.fromEntries(
     CARD_TYPES.map((t) => [t, { label: CARD_TYPE_INFO[t].label, limit: t, hint: CARD_TYPE_INFO[t].hint }]),
@@ -93,6 +99,13 @@ export const SEEDS = [
 const KIND_ALIASES: Record<string, CampaignKind> = {
   "main character": "character",
   protagonist: "character",
+  persona: "persona",
+  "user persona": "persona",
+  "player persona": "persona",
+  "player character": "persona",
+  "your character": "persona",
+  player: "persona",
+  user: "persona",
   opening: "opening",
   "opening scene": "opening",
   "first message": "opening",
@@ -258,6 +271,7 @@ export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], ma
 export function builderSystemPrompt(cards: CampaignCard[]): string {
   const kinds = [
     `- main_character: the story's main character. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters). The player decides at the end whether to talk to this character (the model plays them) or to play as them (they become the player's own character).`,
+    `- persona: the player's own character, the one they play. Optional: without one, the player plays their default persona. The title is their name; the content says who they are, how they look, their background and what they want, in third person, in about ${PERSONA_TARGET} characters at most. Leave out personality, speech and inner thoughts, because the player decides what their character says, thinks and does, and the persona is sent with every reply. Write {{user}} for them in other cards. It is saved to the player's personas, so they can reuse it.`,
     `- premise: the story's setup, genre and tone. One per campaign (up to ${LIMITS.premise}).`,
     `- opening: the opening scene, the story's first message. Written as the storyteller would write it, addressed to the player's character as "you", ending at a moment where the player can act (up to ${LIMITS["character.firstMessage"]}).`,
     `- location: a place the story can be in. The first location is where the story starts (up to ${LIMITS.location}).`,
@@ -292,8 +306,8 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "- keywords are words that bring the card into the story when they come up. Use the card's name and one or two other words people would use for it.",
     "- To change a card, write it again with the same type and title. The new version replaces the old one.",
     "- Inside cards, write {{char}} for the main character and {{user}} for the player's character.",
-    `- Once a main_character exists, explain the two ways to start, once: "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by having the model summarize the card into a short persona of about ${PLAY_AS_LIMIT} characters (looks, background and what they want, rather than personality and speech), which they can edit later in Settings.`,
-    "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character or a side character. When it has those, tell the player they can start: with the Create campaign button, or, once there is a main_character, with 'Start talking to <name>' or 'Play as <name>'.",
+    `- Once a main_character exists, explain the two ways to start, once: "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by having the model summarize the card into a short persona of about ${PLAY_AS_LIMIT} characters (looks, background and what they want, rather than personality and speech), which they can edit later under Narrative cards. If they'd rather play someone new, offer to write a short persona card instead.`,
+    "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character, a side character, or a persona for the player to play. When it has those, tell the player they can start: with the Create campaign button, or, once there is a main_character, with 'Start talking to <name>' or 'Play as <name>'.",
   ];
   if (cards.length) {
     lines.push("", "Cards written so far (the player may have edited or deleted some since; these versions are current, and a card missing from this list was deleted, so don't write it again unless the player asks):");
@@ -339,6 +353,8 @@ export interface CampaignPlan {
   opening: string;
   /** Index in `cards` of the location the story starts in. */
   startIndex: number | null;
+  /** The player's own character, from a persona card. */
+  persona: { name: string; description: string } | null;
 }
 
 /** Turns the campaign's cards into what gets saved: a character (if any), narrative cards and the opening. */
@@ -346,7 +362,10 @@ export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
   const main = cards.find((c) => c.kind === "character" && c.title.trim());
   const premise = cards.find((c) => c.kind === "premise");
   const opening = cards.find((c) => c.kind === "opening")?.content.trim() ?? "";
-  const narrative = cards.filter((c): c is CampaignCard & { kind: CardType } => c.kind !== "character" && c.kind !== "opening" && !!c.title.trim());
+  const persona = cards.find((c) => c.kind === "persona" && c.title.trim() && c.content.trim());
+  const narrative = cards.filter(
+    (c): c is CampaignCard & { kind: CardType } => c.kind !== "character" && c.kind !== "opening" && c.kind !== "persona" && !!c.title.trim(),
+  );
   let firstLocation = true;
   const out = narrative.map((c) => {
     const isStart = c.kind === "location" && firstLocation;
@@ -387,6 +406,7 @@ export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
     cards: out,
     opening,
     startIndex: startIndex >= 0 ? startIndex : null,
+    persona: persona ? { name: persona.title.trim(), description: asUser(persona.content.trim()) } : null,
   };
 }
 

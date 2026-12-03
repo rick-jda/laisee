@@ -5,6 +5,7 @@ import { importCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
+import { PERSONA_TARGET, cleanPersona, cutPersona, needsSummary, personaTurns, type PersonaSource, type PersonaSummary } from "../core/persona";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
@@ -105,6 +106,8 @@ interface State {
   saveCard(c: NarrativeCard): Promise<void>;
   deleteCard(id: string): Promise<void>;
   savePersona(p: Persona): Promise<void>;
+  /** Shortens a character into a persona description with the model ("Shorten to fit"), or cuts it at a sentence without one. The character is left unchanged. */
+  summarizePersona(src: PersonaSource): Promise<PersonaSummary>;
   deletePersona(id: string): Promise<void>;
   setDefaultPersona(id: string): Promise<void>;
 
@@ -794,6 +797,20 @@ export const useStore = create<State>((set, get) => {
       if (!get().defaultPersonaId) await get().setDefaultPersona(p.id);
     },
 
+    async summarizePersona(src) {
+      if (!needsSummary(src)) return cutPersona(src);
+      set({ busy: `Shortening ${src.name} into a persona…` });
+      try {
+        const text = stripReasoning(await backgroundCall(personaTurns(src), Math.ceil(PERSONA_TARGET / 2), 0.3)).trim();
+        if (text) return cleanPersona(text, src.name);
+      } catch {
+        // Fall through to the cut; the caller says it wasn't summarized.
+      } finally {
+        set({ busy: null });
+      }
+      return cutPersona(src);
+    },
+
     async deletePersona(id) {
       const repo = await getRepo();
       await repo.deletePersona(id);
@@ -1059,18 +1076,21 @@ export const useStore = create<State>((set, get) => {
       let storyId: string;
       if (play) {
         // The main character becomes the player's own persona; the Narrator tells the story.
-        const persona = { id: newId(), ...play.persona };
+        const summary = await get().summarizePersona(play.source);
+        const persona = { id: newId(), name: play.persona.name, description: summary.description };
         await repo.savePersona(persona);
         storyId = await narratorStory(play, persona.id);
         await Promise.all([refresh.library(), refresh.stories()]);
         set({ campaign: emptyCampaign() });
         await saveCampaign();
         await get().openStory(storyId);
-        set({
-          notice: {
-            text: `Created "${play.title}". You're playing as ${persona.name}, and the Narrator tells the story.${play.shortened ? ` ${persona.name}'s description was shortened to fit a persona; edit it in Settings.` : ""}`,
-          },
-        });
+        const how =
+          summary.how === "model"
+            ? ` ${persona.name}'s card was summarized into a short persona${summary.cut ? " (and cut at a sentence, as the summary ran long)" : ""}; review it in Settings.`
+            : summary.how === "cut"
+              ? ` No model answered, so ${persona.name}'s description was cut at a sentence to fit a persona; edit it in Settings.`
+              : "";
+        set({ notice: { text: `Created "${play.title}". You're playing as ${persona.name}, and the Narrator tells the story.${how}` } });
         return;
       }
       if (plan.character) {

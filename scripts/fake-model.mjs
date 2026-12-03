@@ -58,6 +58,10 @@ function answerFor(body) {
     return `${term} is a brass compass that points toward whatever its holder fears most. Mira keeps it behind the bar and won't say where she got it.`;
   }
   if (system.startsWith("You write the private inner thoughts")) return thoughts[0];
+  if (system.startsWith("You turn a roleplay character card")) {
+    const name = /Name: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "They";
+    return `${name} keeps the lighthouse on Gull Rock, a weathered woman in her forties with salt-grey hair and a heavy oilskin coat. She came to the coast after the wreck that took her brother, and she wants to learn who put out the light that night.`;
+  }
   const text = story[turn % story.length];
   // With Character's Thoughts on, every other reply "forgets" the block, so the fallback gets tried too.
   const withThoughts = system.includes("## Inner thoughts") && turn % 2 === 0;

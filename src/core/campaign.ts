@@ -3,6 +3,9 @@ import { LIMITS, type LimitKey } from "./limits";
 import { stripReasoning } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn } from "./types";
+import { PERSONA_TARGET, asUser, shortenAtSentence, type PersonaSource } from "./persona";
+
+export { shortenAtSentence };
 
 /**
  * Quick Campaign Creator: a chat with the model that turns the player's ideas
@@ -290,7 +293,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "- keywords are words that bring the card into the story when they come up. Use the card's name and one or two other words people would use for it.",
     "- To change a card, write it again with the same type and title. The new version replaces the old one.",
     "- Inside cards, write {{char}} for the main character and {{user}} for the player's character.",
-    `- Once a main_character exists, explain the two ways to start, once: "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by keeping only the name and a description of up to ${PLAY_AS_LIMIT} characters, and suggest keeping that description short: looks, background and what they want, rather than personality and speech.`,
+    `- Once a main_character exists, explain the two ways to start, once: "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by having the model summarize the card into a short persona of about ${PLAY_AS_LIMIT} characters (looks, background and what they want, rather than personality and speech), which they can edit later in Settings.`,
     "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character or a side character. When it has those, tell the player they can start: with the Create campaign button, or, once there is a main_character, with 'Start talking to <name>' or 'Play as <name>'.",
   ];
   if (cards.length) {
@@ -328,7 +331,7 @@ export function builderTurns(draft: CampaignDraft, contextSize: number, maxToken
 const KEYWORD_TYPES: CardType[] = ["lore", "npc", "item", "custom"];
 
 /** Most of a main character's description kept when the player plays as them. */
-export const PLAY_AS_LIMIT = 600;
+export const PLAY_AS_LIMIT = PERSONA_TARGET;
 
 export interface CampaignPlan {
   title: string;
@@ -394,21 +397,11 @@ export interface PlayAsPlan {
   persona: { name: string; description: string };
   /** True when the description was longer than PLAY_AS_LIMIT and was cut at a sentence. */
   shortened: boolean;
+  /** The main character in full, for the model to summarize into the persona. */
+  source: PersonaSource;
   cards: Omit<NarrativeCard, "id">[];
   opening: string;
   startIndex: number | null;
-}
-
-/** {{char}} meant the main character; once the player plays them, that's {{user}}. */
-const asUser = (text: string) => text.replace(/\{\{\s*char\s*\}\}/gi, "{{user}}");
-
-/** Shortens text to at most max characters, at the end of a sentence where there is one. */
-export function shortenAtSentence(text: string, max: number): string {
-  const t = text.trim();
-  if (t.length <= max) return t;
-  const cut = t.slice(0, max);
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "), cut.lastIndexOf(".\n"));
-  return end > max / 3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : max).trimEnd()}…`;
 }
 
 /**
@@ -427,6 +420,7 @@ export function playAsPlan(cards: CampaignCard[]): PlayAsPlan | null {
     title: premise ? plan.title : `Playing as ${plan.character.name}`,
     persona: { name: plan.character.name, description: short },
     shortened: short !== description.trim(),
+    source: { name: plan.character.name, description: plan.character.description, personality: plan.character.personality },
     cards: plan.cards.map((c) => ({ ...c, content: asUser(c.content) })),
     opening: asUser(plan.opening),
     startIndex: plan.startIndex,

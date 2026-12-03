@@ -4,7 +4,7 @@ import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
 import { parseLink } from "../core/npcLink";
 import { parseMoods, type MoodMap } from "../core/mood";
-import { NARRATOR_ID, narratorCharacter } from "../core/narrator";
+import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRATOR_SYSTEM_PROMPTS } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import { visibleText } from "../core/thoughts";
 import type { Db } from "./types";
@@ -325,8 +325,15 @@ export class Repo {
 
   /** Adds the built-in Narrator if the library doesn't have it yet. Edits to it are kept. */
   async ensureNarrator(): Promise<void> {
-    if (await this.getCharacter(NARRATOR_ID)) return;
-    await this.saveCharacter(narratorCharacter());
+    const existing = await this.getCharacter(NARRATOR_ID);
+    if (!existing) {
+      await this.saveCharacter(narratorCharacter());
+      return;
+    }
+    // An unedited Narrator picks up the newest built-in prompt; edits are left alone.
+    if (PREVIOUS_NARRATOR_SYSTEM_PROMPTS.includes(existing.systemPrompt)) {
+      await this.saveCharacter({ ...existing, systemPrompt: NARRATOR_SYSTEM_PROMPT });
+    }
   }
 
   /**

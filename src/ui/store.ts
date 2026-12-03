@@ -7,6 +7,7 @@ import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { NPC_TARGET, cleanNpc, cutNpc, isStale, linkedNpcCard, linkedSource, npcNeedsSummary, npcSourceFromCharacter, npcSourceFromPersona, npcTurns, separateCopy, type NpcSource, type NpcSummary } from "../core/npcLink";
 import { PERSONA_TARGET, cleanPersona, cutPersona, needsSummary, personaTurns, type PersonaSource, type PersonaSummary } from "../core/persona";
+import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
@@ -39,7 +40,6 @@ export type TextSize = "small" | "medium" | "large";
 /** Where Character's Thoughts sits: just above the prompt box (default) or under the story header. */
 export type ThoughtsPlace = "composer" | "top";
 
-const CONTINUE_CUE = "[Continue your last reply from exactly where it stopped. Don't repeat anything.]";
 
 /** A message across the top of the window, optionally with buttons. */
 export interface Notice {
@@ -234,11 +234,15 @@ export const useStore = create<State>((set, get) => {
         ? { ...target, swipes: [...target.swipes, text], activeSwipe: target.swipes.length }
         : { ...target, swipes: target.swipes.map((s, i) => (i === target.activeSwipe ? text : s)) };
     set({ messages: get().messages.map((m) => (m.id === target.id ? shown(base) : m)) });
-    // Swipe and continue rebuild the prompt as it was before this reply.
+    // Swipe and continue rebuild the prompt as it was before this reply. A reply that
+    // follows another reply (Continue on a finished one) is asked to move the scene on.
+    const all = get().messages;
+    const prev = all[all.findIndex((m) => m.id === target.id) - 1];
+    const cue = prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined;
     const prompt =
       mode === "continue"
-        ? get().previewPrompt(CONTINUE_CUE)!
-        : withoutMessage(target.id, () => get().previewPrompt()!);
+        ? get().previewPrompt(CONTINUE_FINISH_CUE)!
+        : withoutMessage(target.id, () => get().previewPrompt(cue)!);
 
     set({ streamingId: target.id, lastPrompt: prompt });
     abort = new AbortController();
@@ -1127,7 +1131,17 @@ export const useStore = create<State>((set, get) => {
     async continueReply() {
       const lastMsg = get().messages.at(-1);
       if (!lastMsg || lastMsg.role !== "assistant" || get().streamingId) return;
-      await generate(lastMsg, "continue");
+      // A reply cut off mid-sentence gets finished; a finished one gets a new
+      // reply that moves the scene forward.
+      if (looksCutOff(splitReply(rawMessageText(lastMsg)).text)) {
+        await generate(lastMsg, "continue");
+        return;
+      }
+      const reply = await (await getRepo()).addMessage(lastMsg.storyId, "assistant", "", lastMsg.id);
+      set({ messages: [...get().messages, reply], error: null });
+      const written = await generate(reply, "new");
+      await refresh.stories();
+      if (written) await afterReply("", written, []);
     },
 
     async swipe(messageId, direction) {

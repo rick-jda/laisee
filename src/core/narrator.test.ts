@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { memoryDb } from "../test/sqlite";
 import { Repo } from "../db/repo";
-import { NARRATOR_ID, narratorCharacter, narratorFirst, storyCharacter } from "./narrator";
+import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, PREVIOUS_NARRATOR_SYSTEM_PROMPTS, narratorCharacter, narratorFirst, storyCharacter } from "./narrator";
 import { buildPrompt } from "./promptBuilder";
 import { starterCharacter } from "./starter";
 
@@ -21,6 +21,19 @@ describe("Narrator", () => {
     const chars = await r.listCharacters();
     expect(chars.filter((c) => c.id === NARRATOR_ID)).toHaveLength(1);
     expect(chars.find((c) => c.id === NARRATOR_ID)?.name).toBe("Game Master");
+  });
+
+  it("picks up the new built-in prompt only if it was never edited", async () => {
+    const r = repo();
+    await r.ensureNarrator();
+    const n = await r.getCharacter(NARRATOR_ID);
+    await r.saveCharacter({ ...n!, systemPrompt: PREVIOUS_NARRATOR_SYSTEM_PROMPTS[0]! });
+    await r.ensureNarrator();
+    expect((await r.getCharacter(NARRATOR_ID))?.systemPrompt).toBe(NARRATOR_SYSTEM_PROMPT);
+
+    await r.saveCharacter({ ...n!, systemPrompt: "My own narrator." });
+    await r.ensureNarrator();
+    expect((await r.getCharacter(NARRATOR_ID))?.systemPrompt).toBe("My own narrator.");
   });
 
   it("can't be deleted", async () => {

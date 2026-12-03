@@ -6,6 +6,7 @@ import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
 import { DEFAULT_MOODS, moodLine, toneLine, type MoodMap } from "./mood";
 import { isNarrator } from "./narrator";
+import { PACING_INSTRUCTION } from "./pacing";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { historyForPrompt, THOUGHTS_REMINDER, thoughtsInstruction } from "./thoughts";
 import { estimateTokens } from "./tokens";
@@ -106,6 +107,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 
   // 1. System prompt
   add("System prompt", input.character?.systemPrompt.trim() ? input.character.systemPrompt : DEFAULT_SYSTEM_PROMPT);
+  // 1b. Pacing, whatever the card's own prompt says, so characters take initiative.
+  add("Pacing", PACING_INSTRUCTION);
   // 2. Rules and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");

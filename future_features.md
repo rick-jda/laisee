@@ -73,3 +73,7 @@ An iPhone and iPad build, still fully on-device.
 - **Background passes.** Chronicle updates every 3 replies by default, keyword scanning looks at the last 2 messages instead of 4, and scene tracking rides on the same pass.
 - **Importing desktop cards.** A card over the mobile limit is kept whole but flagged, with a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently.
 - **Sync.** Moving stories between Mac and iPhone via the JSON story export first; iCloud sync later.
+
+## Pacing switch
+
+A per-story pacing setting beside Tone (slow burn, steady, brisk) that adjusts how hard the always-on pacing line pushes the scene forward. Today every story gets the same "keep the story moving" line (`src/core/pacing.ts`).

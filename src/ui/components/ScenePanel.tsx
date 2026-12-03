@@ -83,9 +83,18 @@ export function ScenePanel() {
       <section>
         <div className="section-head">
           <h2>Cards in this story</h2>
-          <button className="small-btn" onClick={() => setPicking((v) => !v)}>
-            {picking ? "Done" : "Attach"}
-          </button>
+          <span className="row-tight">
+            <button className="small-btn" onClick={() => setPicking((v) => !v)}>
+              {picking ? "Done" : "Attach"}
+            </button>
+            <button
+              className="small-btn"
+              title="Make a new card and add it to this story"
+              onClick={() => setView({ name: "cards", attachTo: story.id })}
+            >
+              Create new
+            </button>
+          </span>
         </div>
         {picking ? (
           <div className="picker">

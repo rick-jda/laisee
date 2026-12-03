@@ -25,21 +25,26 @@ type Open = { kind: "card"; card: NarrativeCard } | { kind: "persona"; persona: 
  * The Library's cards: narrative cards and the player's own personas. Personas
  * live in their own table, but they're made and edited here like any other card.
  */
-export function CardsView({ initialId, create }: { initialId: string | null; create?: "persona" }) {
+export function CardsView({ initialId, create, attachTo = null }: { initialId: string | null; create?: "persona"; attachTo?: string | null }) {
   const cards = useStore((s) => s.cards);
   const personas = useStore((s) => s.personas);
   const defaultPersonaId = useStore((s) => s.defaultPersonaId);
+  const story = useStore((s) => (attachTo ? s.stories.find((x) => x.id === attachTo) : undefined));
   const [filter, setFilter] = useState<Filter>(() => (create === "persona" || personas.some((p) => p.id === initialId) ? "persona" : "all"));
   const [open, setOpen] = useState<Open>(() => {
     if (create === "persona") return { kind: "persona", persona: blankPersona() };
+    if (attachTo) return { kind: "card", card: blank("lore") };
     const card = cards.find((c) => c.id === initialId);
     if (card) return { kind: "card", card };
     const persona = personas.find((p) => p.id === initialId);
     return persona ? { kind: "persona", persona } : null;
   });
+  const openId = open?.kind === "card" ? open.card.id : open?.persona.id;
+  // Only the card opened from the story's chat goes back to it. Picking another card leaves that mode.
+  const [attachId, setAttachId] = useState<string | null>(() => (attachTo && open?.kind === "card" ? open.card.id : null));
+  const attaching = story && open?.kind === "card" && open.card.id === attachId ? story : null;
   const shown = filter === "all" ? cards : filter === "persona" ? [] : cards.filter((c) => c.type === filter);
   const shownPersonas = filter === "all" || filter === "persona" ? personas : [];
-  const openId = open?.kind === "card" ? open.card.id : open?.persona.id;
 
   return (
     <section className="page">
@@ -105,7 +110,15 @@ export function CardsView({ initialId, create }: { initialId: string | null; cre
         </div>
         <div className="edit-pane">
           {open?.kind === "card" ? (
-            <CardEditor key={open.card.id} card={open.card} onDone={(c) => setOpen(c ? { kind: "card", card: c } : null)} />
+            <CardEditor
+              key={open.card.id}
+              card={open.card}
+              attachTo={attaching ? { id: attaching.id, title: attaching.title } : null}
+              onDone={(c) => {
+                setOpen(c ? { kind: "card", card: c } : null);
+                if (c?.id !== attachId) setAttachId(null);
+              }}
+            />
           ) : open?.kind === "persona" ? (
             <PersonaEditor key={open.persona.id} persona={open.persona} onDone={(p) => setOpen(p ? { kind: "persona", persona: p } : null)} />
           ) : (
@@ -121,9 +134,18 @@ export function CardsView({ initialId, create }: { initialId: string | null; cre
   );
 }
 
-function CardEditor({ card, onDone }: { card: NarrativeCard; onDone: (c: NarrativeCard | null) => void }) {
+function CardEditor({
+  card,
+  onDone,
+  attachTo,
+}: {
+  card: NarrativeCard;
+  onDone: (c: NarrativeCard | null) => void;
+  /** The story this new card joins when saved. Saving then returns to that story's chat. */
+  attachTo: { id: string; title: string } | null;
+}) {
   const exists = useStore((s) => s.cards.some((c) => c.id === card.id));
-  const { saveCard, deleteCard, setNotice, setError } = useStore.getState();
+  const { saveCard, deleteCard, setNotice, setError, setView, setStoryCard } = useStore.getState();
   const [c, setC] = useState(card);
   const [keywordText, setKeywordText] = useState(card.keywords.join(", "));
   const [armed, setArmed] = useState(false);
@@ -138,12 +160,28 @@ function CardEditor({ card, onDone }: { card: NarrativeCard; onDone: (c: Narrati
     // Saving by hand means the player has checked it, so it's no longer a draft.
     const saved = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) };
     await saveCard(saved);
+    if (attachTo && useStore.getState().activeStoryId === attachTo.id) {
+      await setStoryCard(saved.id, true);
+      setNotice(`Saved ${saved.title} and added it to this story.`);
+      setView({ name: "chat" });
+      return;
+    }
     setNotice(`Saved ${saved.title}.`);
     onDone(saved);
   };
 
   return (
     <div className="card-editor">
+      {attachTo && (
+        <div className="attach-note small">
+          <span>
+            This card will be added to <strong>{attachTo.title || "your story"}</strong> when you save it.
+          </span>
+          <button className="small-btn" onClick={() => setView({ name: "chat" })}>
+            Back to story
+          </button>
+        </div>
+      )}
       <div className="form two">
         <label>
           Type

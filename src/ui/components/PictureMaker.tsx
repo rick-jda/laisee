@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { expressionKeyword } from "../../core/expressions";
-import { LOOK_LIMIT, PLACE_NEGATIVE, PLACE_VARIANT_STRENGTH, VARIANT_STRENGTH, placePrompt, portraitPrompt, randomSeed, type ImageLook } from "../../core/imageGen";
+import { LOOK_LIMIT, PLACE_NEGATIVE, PLACE_VARIANT_STRENGTH, SPRITE_NEGATIVE, VARIANT_STRENGTH, placePrompt, portraitPrompt, randomSeed, spritePrompt, type ImageLook } from "../../core/imageGen";
 import { useStore } from "../store";
 
 /** What a picture is for: the main portrait, or the expression with this keyword. */
@@ -27,7 +27,7 @@ export interface PictureMakerProps {
   onKeepMain(image: string): Promise<void>;
   onKeepExpression(name: string, image: string): Promise<void>;
   /** A character or persona (the default), or a place: a location card's main image and variants. */
-  subject?: "character" | "place";
+  subject?: "character" | "place" | "sprite";
 }
 
 /**
@@ -38,6 +38,7 @@ export interface PictureMakerProps {
  */
 export function PictureMaker(p: PictureMakerProps) {
   const place = p.subject === "place";
+  const sprite = p.subject === "sprite";
   const { getLook, saveLook, describeLook, drawPicture, stopPicture, setView, setError } = useStore.getState();
   const style = useStore((s) => s.imageStyle);
   const serverUrl = useStore((s) => s.imageServerUrl);
@@ -111,8 +112,12 @@ export function PictureMaker(p: PictureMakerProps) {
     setDrawing(target);
     try {
       const image = await drawPicture({
-        prompt: place ? placePrompt({ style, look: current.prompt, name: p.name, variant }) : portraitPrompt({ style, look: current.prompt, name: p.name, expression }),
-        negativePrompt: place ? PLACE_NEGATIVE : undefined,
+        prompt: place
+          ? placePrompt({ style, look: current.prompt, name: p.name, variant })
+          : sprite
+            ? spritePrompt({ style, look: current.prompt, name: p.name, expression })
+            : portraitPrompt({ style, look: current.prompt, name: p.name, expression }),
+        negativePrompt: place ? PLACE_NEGATIVE : sprite ? SPRITE_NEGATIVE : undefined,
         seed: useSeed,
         initImage: start,
         strength: place ? PLACE_VARIANT_STRENGTH : VARIANT_STRENGTH,
@@ -147,8 +152,8 @@ export function PictureMaker(p: PictureMakerProps) {
   };
 
   const newKey = expressionKeyword(newName);
-  const label = (t: PictureTarget) => (t.kind === "main" ? (place ? "main image" : "main portrait") : t.name);
-  const variantWord = place ? "variant" : "expression";
+  const label = (t: PictureTarget) => (t.kind === "main" ? (place ? "main image" : sprite ? "main sprite" : "main portrait") : t.name);
+  const variantWord = place ? "variant" : sprite ? "sprite" : "expression";
 
   return (
     <div className="card picture-maker" ref={panel}>
@@ -218,13 +223,19 @@ export function PictureMaker(p: PictureMakerProps) {
       {p.avatar ? (
         <label className="check">
           <input type="checkbox" checked={fromMain} onChange={(e) => setFromMain(e.target.checked)} />
-          {place ? "Start variants from the main image, so they look like the same place" : "Start expressions from the main portrait, so they look like the same person"}
+          {place
+            ? "Start variants from the main image, so they look like the same place"
+            : sprite
+              ? "Start sprites from the main sprite, so they look like the same person"
+              : "Start expressions from the main portrait, so they look like the same person"}
         </label>
       ) : (
         <p className="muted small">
           {place
             ? "Draw the main image first: variants start from it, so they look like the same place."
-            : "Draw the main portrait first: expressions start from it, so they look like the same person."}
+            : sprite
+              ? "Draw the main sprite first: the other sprites start from it, so they look like the same person."
+              : "Draw the main portrait first: expressions start from it, so they look like the same person."}
         </p>
       )}
 

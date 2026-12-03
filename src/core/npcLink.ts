@@ -27,14 +27,16 @@ export interface NpcSource {
   personality?: string;
   avatar?: string;
   expressions?: Expression[];
+  sprite?: string;
+  sprites?: Expression[];
 }
 
 export function npcSourceFromCharacter(c: Character): NpcSource {
-  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions };
+  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites };
 }
 
 export function npcSourceFromPersona(p: Persona): NpcSource {
-  return { kind: "persona", id: p.id, name: p.name, description: p.description, avatar: p.avatar, expressions: p.expressions };
+  return { kind: "persona", id: p.id, name: p.name, description: p.description, avatar: p.avatar, expressions: p.expressions, sprite: p.sprite, sprites: p.sprites };
 }
 
 /** The source of a linked card, looked up in the library; null when it was deleted or the card isn't linked. */
@@ -159,13 +161,27 @@ export function separateCopy(card: NarrativeCard, src: NpcSource | null, id: str
   const { link: _link, ...rest } = card;
   const avatar = src?.avatar || card.avatar;
   const expressions = src?.expressions?.length ? src.expressions : card.expressions;
-  return { ...rest, id, ...(avatar ? { avatar } : {}), ...(expressions?.length ? { expressions } : {}) };
+  const sprite = src?.sprite || card.sprite;
+  const sprites = src?.sprites?.length ? src.sprites : card.sprites;
+  return {
+    ...rest,
+    id,
+    ...(avatar ? { avatar } : {}),
+    ...(expressions?.length ? { expressions } : {}),
+    ...(sprite ? { sprite } : {}),
+    ...(sprites?.length ? { sprites } : {}),
+  };
 }
 
 /** The portrait and expressions an NPC card shows: its source's when linked, else its own. */
-export function npcLooks(card: NarrativeCard, characters: Character[], personas: Persona[]): { id: string; avatar: string; expressions: Expression[] } {
+export function npcLooks(
+  card: NarrativeCard,
+  characters: Character[],
+  personas: Persona[],
+): { id: string; avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[] } {
   const src = linkedSource(card, characters, personas);
-  return { id: card.id, avatar: (src ? src.avatar : card.avatar) ?? "", expressions: (src ? src.expressions : card.expressions) ?? [] };
+  const from = src ?? card;
+  return { id: card.id, avatar: from.avatar ?? "", expressions: from.expressions ?? [], sprite: from.sprite ?? "", sprites: from.sprites ?? [] };
 }
 
 /** Reads a stored link, ignoring anything malformed. */

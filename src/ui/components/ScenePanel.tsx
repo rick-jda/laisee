@@ -6,6 +6,8 @@ import { MAIN_PICK } from "../../core/locationImages";
 import { useLocationPicture } from "../locationPicture";
 import { isNarrator } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
+import { hasSprites } from "../../core/sprites";
+import { storyCharacter } from "../../core/narrator";
 import { Avatar } from "./Avatar";
 import { ChevronIcon } from "./Icons";
 import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
@@ -74,6 +76,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         </button>
         <span className="scene-title">Scene</span>
       </div>
+      <ViewSwitch />
       <section>
         <h2>Playing as</h2>
         <select
@@ -390,5 +393,51 @@ function LocationPicture({ card }: { card: NarrativeCard }) {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Chat or Visual Novel: how the story is shown. In the Visual Novel view a
+ * switch puts your own sprite on the stage too, and a note points to where
+ * sprites are added when the story's character has none.
+ */
+function ViewSwitch() {
+  const mode = useStore((s) => s.chatMode);
+  const showMe = useStore((s) => s.vnShowMe);
+  const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
+  const character = useStore((s) => storyCharacter(story.characterId, s.characters));
+  const persona = useStore((s) => s.personas.find((p) => p.id === story.personaId));
+  const { setLayout, setView } = useStore.getState();
+  const vn = mode === "vn";
+  return (
+    <section>
+      <h2>View</h2>
+      <div className="segmented" role="radiogroup" aria-label="How the story is shown">
+        <button role="radio" aria-checked={!vn} className={!vn ? "on" : ""} onClick={() => void setLayout({ chatMode: "chat" })}>
+          Chat
+        </button>
+        <button role="radio" aria-checked={vn} className={vn ? "on" : ""} onClick={() => void setLayout({ chatMode: "vn" })}>
+          Visual novel
+        </button>
+      </div>
+      {vn && (
+        <>
+          <label className="check small">
+            <input type="checkbox" checked={showMe} disabled={!persona} onChange={(e) => void setLayout({ vnShowMe: e.target.checked })} />
+            Show me on stage
+          </label>
+          {persona && showMe && !hasSprites(persona) && (
+            <button className="link small" onClick={() => setView({ name: "sprites", id: persona.id, persona: true })}>
+              Add sprites for {persona.name}
+            </button>
+          )}
+          {character && !isNarrator(character.id) && !hasSprites(character) && (
+            <button className="link small" onClick={() => setView({ name: "sprites", id: character.id })}>
+              Add sprites for {character.name}
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }

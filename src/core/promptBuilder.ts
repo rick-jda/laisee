@@ -1,6 +1,7 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
-import { EXPRESSION_REMINDER, expressionInstruction, usableExpressions } from "./expressions";
+import { EXPRESSION_REMINDER, expressionInstruction } from "./expressions";
+import { faceNames } from "./sprites";
 import { matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
@@ -180,8 +181,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   }
 
   // 12. Expressions and Character's Thoughts, last in the system message so they're fresh in the model's mind.
-  const faces = usableExpressions(ch);
-  const expressionText = faces.length ? fill(expressionInstruction(faces.map((e) => e.name))) : "";
+  // Sprites follow the same tag, so a character with only sprites is asked for it too.
+  const faces = faceNames(ch);
+  const expressionText = faces.length ? fill(expressionInstruction(faces)) : "";
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS })) : "";
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;

@@ -6,6 +6,8 @@ import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
+import { DeleteButton } from "./DeleteButton";
+import { VisualNovel } from "./VisualNovel";
 import { ChatRail, ContextMeter } from "./ChatRail";
 import { ChevronIcon, MoreIcon, SlidersIcon } from "./Icons";
 import { PromptInspector } from "./PromptInspector";
@@ -30,6 +32,7 @@ export function ChatView() {
   const thoughtsPlace = useStore((s) => s.thoughtsPlace);
   const showScene = useStore((s) => s.scenePaneOpen);
   const showToneMood = useStore((s) => s.toneMoodShown);
+  const vn = useStore((s) => s.chatMode === "vn");
   const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
@@ -46,7 +49,7 @@ export function ChatView() {
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, lastText, streamingId]);
+  }, [messages.length, lastText, streamingId, vn]);
 
   if (!story) {
     return (
@@ -96,7 +99,7 @@ export function ChatView() {
   const columns = `${bigLeft ? `${PORTRAIT + 12}px` : "0px"} minmax(0, 1fr) ${bigRight ? `${PORTRAIT + 12}px` : "0px"}`;
 
   return (
-    <div className={`story ${showScene ? "with-scene" : "scene-hidden"}`}>
+    <div className={`story ${showScene ? "with-scene" : "scene-hidden"} ${vn ? "vn-mode" : ""}`}>
       <section className="chat">
         <header className="chat-header">
           <div className="title-wrap">
@@ -146,6 +149,9 @@ export function ChatView() {
         </header>
         {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
+        {vn ? (
+          <VisualNovel />
+        ) : (
         <div
           className={`messages-wrap ${backdropOn && backdrop ? "with-backdrop" : ""}`}
           style={{ "--bubble-mix": `${Math.round(bubbleOpacity * 100)}%` } as CSSProperties}
@@ -272,6 +278,7 @@ export function ChatView() {
         </div>
         <ChatRail messages={messages} scroller={scrollerRef} memory={memory} names={{ user: userName, char: charName }} />
         </div>
+        )}
 
         {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" />}
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
@@ -303,21 +310,6 @@ export function ChatView() {
       )}
       {inspecting && <PromptInspector onClose={() => setInspecting(false)} />}
     </div>
-  );
-}
-
-/** Deletes on the second click, so a stray click can't lose a message. */
-function DeleteButton({ onDelete, disabled }: { onDelete: () => void; disabled: boolean }) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 3000);
-    return () => clearTimeout(t);
-  }, [armed]);
-  return (
-    <button className={`ghost ${armed ? "danger" : ""}`} disabled={disabled} onClick={() => (armed ? onDelete() : setArmed(true))}>
-      {armed ? "Really delete?" : "Delete"}
-    </button>
   );
 }
 

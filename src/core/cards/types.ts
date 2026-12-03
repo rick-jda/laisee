@@ -24,6 +24,9 @@ export interface NarrativeCard {
   avatar?: string;
   /** An NPC's own extra portraits, kept the same way. */
   expressions?: Expression[];
+  /** An NPC's own full-body sprite and sprite variants for the Visual Novel view, kept the same way. */
+  sprite?: string;
+  sprites?: Expression[];
 }
 
 /** The character card or persona a linked NPC follows. */
@@ -74,6 +77,13 @@ export interface Character {
    */
   expressions?: Expression[];
   /**
+   * Full-body picture for the Visual Novel view, as a data: URL, or empty.
+   * Optional so older data still loads.
+   */
+  sprite?: string;
+  /** Sprite variants, picked by the same keywords and moods as expressions (see core/sprites). */
+  sprites?: Expression[];
+  /**
    * The card's original data object, kept so export can return every field
    * LAISEE doesn't edit (extensions, V3 assets, and so on) unchanged.
    */
@@ -98,4 +108,7 @@ export interface Persona {
   avatar?: string;
   /** Extra portraits, picked by mood like a character's (see core/expressions). */
   expressions?: Expression[];
+  /** Full-body sprite and its variants for the Visual Novel view (see core/sprites). */
+  sprite?: string;
+  sprites?: Expression[];
 }

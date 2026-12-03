@@ -39,6 +39,12 @@ const TONE_MOOD_BAR = "toneMoodShown";
 const BACKDROP_ON = "backdropOn";
 const BACKDROP_STRENGTH = "backdropStrength";
 const BUBBLE_OPACITY = "bubbleOpacity";
+const CHAT_MODE = "chatMode";
+const VN_SHOW_ME = "vnShowMe";
+const VN_BOX_OPACITY = "vnBoxOpacity";
+
+/** How dark the Visual Novel text box is over the scene, by default. */
+export const DEFAULT_VN_BOX_OPACITY = 0.55;
 
 /** How strongly the location picture shows behind the chat (its opacity over the page colour), by default. */
 export const DEFAULT_BACKDROP_STRENGTH = 0.5;
@@ -59,6 +65,8 @@ export type Theme = "system" | "light" | "dark";
 export type TextSize = "small" | "medium" | "large";
 /** Where Character's Thoughts sits: just above the prompt box (default) or under the story header. */
 export type ThoughtsPlace = "composer" | "top";
+/** How a story is shown: chat bubbles, or one text box over the scene with sprites (Visual Novel). */
+export type ChatMode = "chat" | "vn";
 
 
 /** A message across the top of the window, optionally with buttons. */
@@ -74,6 +82,8 @@ export type View =
   | { name: "character"; id: string | null }
   /** A character's expressions, a persona's when persona is true, or a location card's pictures when location is true. */
   | { name: "expressions"; id: string; persona?: boolean; location?: boolean }
+  /** A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true. */
+  | { name: "sprites"; id: string; persona?: boolean }
   /**
    * id opens that card or persona; create: "persona" opens a new persona, filled in
    * from the character `from` when given.
@@ -145,7 +155,20 @@ interface State {
   backdropOn: boolean;
   backdropStrength: number;
   bubbleOpacity: number;
-  setLayout(patch: { scenePaneOpen?: boolean; toneMoodShown?: boolean; backdropOn?: boolean; backdropStrength?: number; bubbleOpacity?: number }): Promise<void>;
+  /** Chat or Visual Novel view (chat by default), whether your own sprite stands on the VN stage (off by default), and how dark the VN text box is. */
+  chatMode: ChatMode;
+  vnShowMe: boolean;
+  vnBoxOpacity: number;
+  setLayout(patch: {
+    scenePaneOpen?: boolean;
+    toneMoodShown?: boolean;
+    backdropOn?: boolean;
+    backdropStrength?: number;
+    bubbleOpacity?: number;
+    chatMode?: ChatMode;
+    vnShowMe?: boolean;
+    vnBoxOpacity?: number;
+  }): Promise<void>;
   /** Picture making (Draw Things): the server's address and the style added to every picture. */
   imageServerUrl: string;
   imageStyle: string;
@@ -744,6 +767,9 @@ export const useStore = create<State>((set, get) => {
     backdropOn: true,
     backdropStrength: DEFAULT_BACKDROP_STRENGTH,
     bubbleOpacity: DEFAULT_BUBBLE_OPACITY,
+    chatMode: "chat",
+    vnShowMe: false,
+    vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
     imageServerUrl: DEFAULT_IMAGE_URL,
     imageStyle: DEFAULT_IMAGE_STYLE,
     busy: null,
@@ -756,7 +782,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -775,6 +801,9 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(BACKDROP_ON),
           repo.getSetting(BACKDROP_STRENGTH),
           repo.getSetting(BUBBLE_OPACITY),
+          repo.getSetting(CHAT_MODE),
+          repo.getSetting(VN_SHOW_ME),
+          repo.getSetting(VN_BOX_OPACITY),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -789,6 +818,9 @@ export const useStore = create<State>((set, get) => {
           backdropOn: backdropOn !== "0",
           backdropStrength: readFraction(backdropStrength, DEFAULT_BACKDROP_STRENGTH),
           bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
+          chatMode: chatMode === "vn" ? "vn" : "chat",
+          vnShowMe: vnShowMe === "1",
+          vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
         });
@@ -991,6 +1023,9 @@ export const useStore = create<State>((set, get) => {
       if (patch.backdropOn !== undefined) await repo.setSetting(BACKDROP_ON, patch.backdropOn ? "1" : "0");
       if (patch.backdropStrength !== undefined) await repo.setSetting(BACKDROP_STRENGTH, String(patch.backdropStrength));
       if (patch.bubbleOpacity !== undefined) await repo.setSetting(BUBBLE_OPACITY, String(patch.bubbleOpacity));
+      if (patch.chatMode !== undefined) await repo.setSetting(CHAT_MODE, patch.chatMode);
+      if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
+      if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
     },
 
     async exportStory(format) {

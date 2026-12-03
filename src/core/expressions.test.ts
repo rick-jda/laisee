@@ -225,6 +225,26 @@ describe("persona portraits", () => {
     expect(actionText("2 * 3 * 4 and snake_case_name")).toBe("");
   });
 
+  it("reads a half-open action up to the nearest phrase break", () => {
+    expect(actionText("*angry")).toBe("angry");
+    expect(actionText("angry*")).toBe("angry");
+    expect(actionText("Fine. *very angry, I'll come")).toBe("very angry");
+    expect(actionText("I'll come, very angry* he says")).toBe("very angry");
+    // Within one phrase only: the next sentence is not part of the action.
+    expect(actionText("*grins. I'm not angry")).toBe("grins");
+    // Closed actions still pair first, and keep their order with half-open ones.
+    expect(actionText("sighs* Fine. *grins* and *very angry")).toBe("sighs, grins, very angry");
+    // Spaced asterisks and emphasis-style doubles are not actions.
+    expect(actionText("2 * 3 * 4")).toBe("");
+    expect(actionText("2 *3 and 4* 5")).toBe("3 and 4");
+  });
+
+  it("picks an expression from a half-open action", () => {
+    expect(personaPortraitFor(persona, "*angry Get out.")).toBe(img("angry"));
+    expect(personaPortraitFor(persona, "Get out, angry*")).toBe(img("angry"));
+    expect(personaPortraitFor(persona, "*sighs. I'm angry")).toBe(img("main"));
+  });
+
   it("picks the mood first, then a keyword in an action, then the main portrait", () => {
     expect(personaPortraitFor(persona, "*grin* hello", "Angry and tired")).toBe(img("angry"));
     expect(personaPortraitFor(persona, "*a slow grin* hello")).toBe(img("grin"));

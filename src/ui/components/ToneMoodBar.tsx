@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor, type MoodTarget } from "../../core/mood";
 import { storyCharacter } from "../../core/narrator";
-import { latestThought } from "../../core/thoughts";
+import { latestThought, type Thought } from "../../core/thoughts";
+import type { Expression } from "../../core/cards/types";
+import { actionText, findExpression } from "../../core/expressions";
 import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 
@@ -45,6 +47,8 @@ export function ToneMoodBar() {
     // Nobody to guess yet: the first in the list, which is what the menu shows.
     options[0];
   const mood = target ? (story.moods[target.id] ?? "") : "";
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const lastUserText = lastUser ? messageText(lastUser) : "";
 
   return (
     <div className="tone-mood" role="group" aria-label="Tone and mood">
@@ -97,8 +101,56 @@ export function ToneMoodBar() {
           </select>
         )}
       </span>
+      {target && <MoodReadout target={target} mood={mood} detected={detectedMood(target, thought, persona, lastUserText)} />}
+      {target?.kind === "persona" && (
+        <span className="tm-hint">
+          In Auto, {target.name}'s Mood can be switched in dialogue with an asterisk before, after, or around a mood (e.g. *very angry*).
+        </span>
+      )}
     </div>
   );
+}
+
+/**
+ * "Mira's mood: Happy". On Auto it shows what is in effect without the
+ * header: for a character, the mood the model gave with its latest thoughts;
+ * for the player's persona, the expression an action in their latest message
+ * picked. Plain "Auto" otherwise.
+ */
+function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: string; detected: string }) {
+  const title = mood
+    ? `Set by you for ${target.name}.`
+    : detected
+      ? target.kind === "persona"
+        ? `From an action in your latest message. Choose a mood to set it yourself.`
+        : `Picked by the model with ${target.name}'s latest thoughts. Choose a mood to set it yourself.`
+      : `${target.name}'s mood is up to ${target.kind === "persona" ? "your actions" : "the model"}.`;
+  return (
+    <span className={`mood-readout ${mood ? "" : detected ? "detected" : "muted"}`} aria-live="polite" title={title}>
+      {target.name}'s mood: {mood || detected || "Auto"}
+    </span>
+  );
+}
+
+/** The mood in effect on Auto, if any: see MoodReadout. */
+function detectedMood(
+  target: MoodTarget,
+  thought: Thought | null,
+  persona: { id: string; expressions?: Expression[] } | undefined,
+  lastUserText: string,
+): string {
+  if (target.kind === "persona") {
+    if (!persona || persona.id !== target.id) return "";
+    const hit = findExpression({ id: persona.id, expressions: persona.expressions ?? [] }, actionText(lastUserText));
+    return hit ? capitalize(hit.name) : "";
+  }
+  if (!thought?.mood) return "";
+  if (thought.who) return sameName(target.name, thought.who) ? thought.mood : "";
+  return target.kind === "character" ? thought.mood : "";
+}
+
+function capitalize(s: string): string {
+  return s ? s[0]!.toUpperCase() + s.slice(1) : s;
 }
 
 /** "Mira" matches "Mira" and "Captain Mira Vell" matches "Mira". */

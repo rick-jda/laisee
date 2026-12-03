@@ -193,3 +193,36 @@ describe("a name in place of laisee in the tag", () => {
     expect(splitReply("A sign reads <inner gate>.").text).toBe("A sign reads <inner gate>.");
   });
 });
+
+describe("thoughts while they stream in", () => {
+  const stream = (s: string) => Array.from({ length: s.length }, (_, i) => splitReply(s.slice(0, i + 1)).thought);
+
+  it("never lets the name swallow the thought when the labels share a line", () => {
+    const raw = "You step in.\n\n<laisee-inner>\nwho: Mira, mood: Wary, thoughts: He knows about the letter.\n</laisee-inner>";
+    for (const t of stream(raw)) expect(t?.who.length ?? 0).toBeLessThanOrEqual(4);
+    expect(splitReply(raw).thought).toEqual({ who: "Mira", mood: "Wary", text: "He knows about the letter." });
+  });
+
+  it("leaves a half-written closing tag out of the thought", () => {
+    expect(splitReply("Hi.\n<laisee-inner>\nthoughts: He knows. </laisee-inn").thought?.text).toBe("He knows.");
+  });
+
+  it("drops a who line that runs on into a sentence", () => {
+    expect(splitReply("Hi.\n<laisee-inner>\nwho: Mira, who has been waiting by the door all evening\nthoughts: Late again.\n</laisee-inner>").thought?.who).toBe("");
+  });
+});
+
+describe("the player's own thoughts", () => {
+  const t = (who: string) => ({ who, mood: "", text: "x" });
+  it("matches the persona by full or first name, and by 'you'", () => {
+    expect(isPlayersThought(t("John"), "John Carter")).toBe(true);
+    expect(isPlayersThought(t("John Carter"), "John")).toBe(true);
+    expect(isPlayersThought(t("You"), "John")).toBe(true);
+    expect(isPlayersThought(t("Mira"), "John Carter")).toBe(false);
+  });
+
+  it("asks for first person", () => {
+    expect(thoughtsInstruction({ narrator: true, moods: ["Calm"] })).toMatch(/first person/);
+    expect(thoughtsInstruction({ narrator: true, moods: ["Calm"] })).toMatch(/never \{\{user\}\}/);
+  });
+});

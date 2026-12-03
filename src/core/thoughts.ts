@@ -85,11 +85,14 @@ export function splitReply(raw: string): { text: string; thought: Thought | null
     // Half a tag at the end while it streams in: "<laisee-in".
     .replace(new RegExp(`<\\/?${prefixPattern(INNER_TAG)}$`, "i"), "")
     .trimEnd();
+  const closed = body !== null && new RegExp(`</${ANY_INNER_TAG}>`, "iu").test(clean.slice(clean.search(new RegExp(`<${ANY_INNER_TAG}>`, "iu"))));
+  // Still streaming: the closing tag may be half written ("</laisee-inn"); it isn't part of the thought.
+  if (body !== null && !closed) body = (body as string).replace(/<\/?[\p{L}\p{N}_.'’-]*$/u, "");
   let thought = body === null ? null : parseThought(body);
   // <mira-inner> with no who line: the tag says who.
   if (thought && !thought.who) thought = { ...thought, who: nameFromTag(tagName) };
   // An opening tag with no closing one after it: the model stopped mid-thought.
-  if (thought && !new RegExp(`</${ANY_INNER_TAG}>`, "iu").test(clean.slice(clean.search(new RegExp(`<${ANY_INNER_TAG}>`, "iu"))))) {
+  if (thought && !closed) {
     thought = { ...thought, cut: true };
   }
   return { text, thought, face };
@@ -105,12 +108,16 @@ export function parseThought(body: string): Thought | null {
   const out: Thought = { who: "", mood: "", text: "" };
   const loose: string[] = [];
   let current: "text" | null = null;
-  for (const line of body.split("\n")) {
+  // Labels run together on one line ("who: Mira, mood: Wary, thoughts: …") go on lines of their own,
+  // or the name would swallow the rest while it streams in.
+  const lines = body.replace(/[ \t]*[,;|]?[ \t]+(?=[*_]*(?:who|mood|feeling|thoughts?)[*_]*[ \t]*:)/gi, "\n").split("\n");
+  for (const line of lines) {
     const m = /^\s*[*_]*(who|name|character|mood|feeling|thoughts?|inner|aside)[*_]*\s*:\s*(.*)$/i.exec(line);
     if (m) {
       const key = m[1]!.toLowerCase();
       const value = m[2]!.trim();
-      if (key === "who" || key === "name" || key === "character") out.who = clean(value);
+      // A name, not a sentence: anything longer is the model running on, not who it is.
+      if (key === "who" || key === "name" || key === "character") out.who = clean(value).length <= 40 ? clean(value) : "";
       else if (key === "mood" || key === "feeling") out.mood = moodWord(value);
       else {
         out.text = value;
@@ -156,7 +163,13 @@ function nameFromTag(tag: string): string {
  */
 export function isPlayersThought(t: Thought, playerName: string): boolean {
   const who = t.who.trim().toLowerCase();
-  return Boolean(who) && (who === playerName.trim().toLowerCase() || who === "{{user}}" || who === "you");
+  if (!who) return false;
+  if (["{{user}}", "you", "yourself", "player", "the player"].includes(who)) return true;
+  const name = playerName.trim().toLowerCase();
+  if (!name) return false;
+  // "John" for a persona called "John Carter", or the other way round.
+  const words = (s: string) => s.split(/\s+/).filter(Boolean);
+  return who === name || words(name).includes(who) || words(who).includes(name);
 }
 
 /** True when a thought is a narrator's aside rather than someone's inner voice. */
@@ -199,12 +212,12 @@ export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }
       "## Inner thoughts",
       `End every reply with a private block holding the inner thoughts of the last person, other than {{user}}, who spoke or acted in it, in exactly this format:`,
       `<${INNER_TAG}>`,
-      "who: their name",
+      "who: their name, never {{user}}",
       `mood: one word for how they feel, such as ${moods}`,
-      "thoughts: one to three sentences in their own first-person voice: what they notice, feel, want, or are hiding.",
+      `thoughts: one to three sentences in first person, as they'd think them ("I…", never "he", "she" or "they" for themselves): what they notice, feel, want, or are hiding.`,
       `</${INNER_TAG}>`,
       `If nobody but you, the narrator, appears in the reply, write "who: Narrator", leave out the mood, and give one sentence that hints at something {{user}} can't see yet, without giving it away.`,
-      `Never write {{user}}'s thoughts: those belong to the player. The tag is always <${INNER_TAG}>, word for word; never put a name in it.`,
+      `Never write {{user}}'s thoughts, even when {{user}} did most of the acting: pick whoever else is there, or the narrator's aside. {{user}}'s thoughts belong to the player. The tag is always <${INNER_TAG}>, word for word; never put a name in it.`,
       "{{user}} can't hear these thoughts: nobody says them aloud or reacts to them. Write nothing after the block.",
     ].join("\n");
   }
@@ -213,7 +226,7 @@ export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }
     `End every reply with a private block holding {{char}}'s inner thoughts, in exactly this format:`,
     `<${INNER_TAG}>`,
     `mood: one word for how {{char}} feels, such as ${moods}`,
-    "thoughts: one to three sentences in {{char}}'s own first-person voice: what {{char}} notices, feels, wants, or is hiding.",
+    `thoughts: one to three sentences in first person, as {{char}} would think them ("I…", never "he", "she" or "they" for {{char}}): what {{char}} notices, feels, wants, or is hiding.`,
     `</${INNER_TAG}>`,
     `Never write {{user}}'s thoughts: those belong to the player. The tag is always <${INNER_TAG}>, word for word; never put a name in it.`,
     "{{user}} can't hear these thoughts, so {{char}} never says them aloud and nobody reacts to them. Write nothing after the block.",
@@ -221,7 +234,7 @@ export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }
 }
 
 /** A short reminder that travels with the player's newest message, where small models look hardest. */
-export const THOUGHTS_REMINDER = `End your reply with the <${INNER_TAG}> block.`;
+export const THOUGHTS_REMINDER = `End your reply with the <${INNER_TAG}> block, each label on its own line, thoughts in first person.`;
 
 /**
  * The fallback request for a reply that came back without thoughts: a short
@@ -236,12 +249,12 @@ export function thoughtsTurns(ctx: {
   moods: string[];
 }): ChatTurn[] {
   const who = ctx.narrator
-    ? `the last person, other than ${ctx.playerName}, who spoke or acted in the reply. If nobody but the narrator appears, write "who: Narrator", no mood, and one sentence hinting at something ${ctx.playerName} can't see yet, without giving it away`
+    ? `the last person, other than ${ctx.playerName}, who spoke or acted in the reply (never ${ctx.playerName}). If nobody but the narrator appears, write "who: Narrator", no mood, and one sentence hinting at something ${ctx.playerName} can't see yet, without giving it away`
     : ctx.characterName;
   return [
     {
       role: "system",
-      content: `You write the private inner thoughts of a character in an interactive story. Answer with only this block and nothing else:\n<${INNER_TAG}>\n${ctx.narrator ? "who: their name\n" : ""}mood: one word, such as ${ctx.moods.slice(0, 12).join(", ")}\nthoughts: one to three sentences in their own first-person voice\n</${INNER_TAG}>`,
+      content: `You write the private inner thoughts of a character in an interactive story. Answer with only this block and nothing else:\n<${INNER_TAG}>\n${ctx.narrator ? "who: their name\n" : ""}mood: one word, such as ${ctx.moods.slice(0, 12).join(", ")}\nthoughts: one to three sentences in first person ("I…", never "he", "she" or "they" for themselves)\n</${INNER_TAG}>`,
     },
     {
       role: "user",

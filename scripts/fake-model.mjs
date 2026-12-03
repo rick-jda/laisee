@@ -51,7 +51,7 @@ function campaignAnswer(req) {
 function answerFor(body) {
   const req = JSON.parse(body || "{}");
   const system = req.messages?.[0]?.content ?? "";
-  if (system.startsWith("You help the player set up a new roleplay campaign")) return campaignAnswer(req);
+  if (system.startsWith("You are Lacy")) return campaignAnswer(req);
   if (system.startsWith("You keep the chronicle")) return turn >= 2 ? chronicle : quiet;
   if (system.startsWith("You write reference cards")) {
     const term = /Term: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "it";

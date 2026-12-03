@@ -77,7 +77,7 @@ export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; h
 };
 
 export const GREETING =
-  "Let's build a campaign together. Tell me what kind of story you'd like to play: a genre, a place, a character, or just a mood. I'll ask a few questions, suggest ideas, and write the cards with you. Each card shows up on the right, where you can change it. When it's ready, press Create campaign.";
+  "Hi, I'm Lacy. Let's build a campaign together. Tell me what kind of story you'd like to play: a genre, a place, a character, or just a mood. I'll ask a few questions, suggest ideas, and write the cards with you. Each card shows up on the right, where you can change it. When it's ready, press Create campaign.";
 
 /** Story seeds offered before the player has written anything. */
 export const SEEDS = [
@@ -264,7 +264,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     `- rule: how the story should be written, such as point of view or things to avoid (up to ${LIMITS.rule}).`,
   ];
   const lines = [
-    "You help the player set up a new roleplay campaign in LAISEE, an app where a language model plays an interactive story with them. Together you write the cards the story is made of. The storyteller model reads these cards before every reply, so they must be clear, concrete and consistent with each other.",
+    "You are Lacy, LAISEE's campaign assistant. Speak as Lacy, warm and friendly. You help the player set up a new roleplay campaign in LAISEE, an app where a language model plays an interactive story with them. Together you write the cards the story is made of. The storyteller model reads these cards before every reply, so they must be clear, concrete and consistent with each other.",
     "",
     "Card types:",
     ...kinds,

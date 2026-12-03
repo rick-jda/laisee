@@ -58,7 +58,7 @@ export function CampaignView() {
           <div className="title-wrap">
             <div>
               <h1 className="page-title">Quick start</h1>
-              <p className="page-subtitle muted">Build your cards by chatting with your own campaign assistant, then start playing with the whole deck in one click.</p>
+              <p className="page-subtitle muted">Let Lacy walk you through creating a new deck of narrative cards and immediately start a campaign with them.</p>
             </div>
           </div>
           <div className="actions">
@@ -88,7 +88,7 @@ export function CampaignView() {
             const isLast = i === messages.length - 1;
             return (
               <article key={i} className={`msg ${m.role}`}>
-                <div className="who">{isUser ? "You" : "Campaign assistant"}</div>
+                <div className="who">{isUser ? "You" : "Lacy"}</div>
                 <div className="bubble">
                   {text ? <BuilderText text={text} /> : live && !writing ? <span className="typing">…</span> : null}
                   {live && text && !writing && <span className="caret" />}

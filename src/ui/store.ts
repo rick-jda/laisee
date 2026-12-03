@@ -136,7 +136,7 @@ interface State {
 
   /** Quick Campaign Creator: the chat and the cards written in it so far. Kept until the campaign is created. */
   campaign: CampaignDraft;
-  /** True while the campaign builder is writing a reply. */
+  /** True while Lacy, the campaign assistant, is writing a reply. */
   campaignStreaming: boolean;
   campaignSend(text: string): Promise<void>;
   /** Writes the builder's last reply again. */

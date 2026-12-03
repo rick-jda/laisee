@@ -498,7 +498,10 @@ function AppearanceCard() {
   const theme = useStore((s) => s.theme);
   const textSize = useStore((s) => s.textSize);
   const thoughtsPlace = useStore((s) => s.thoughtsPlace);
-  const { setAppearance, setThoughts } = useStore.getState();
+  const backdropOn = useStore((s) => s.backdropOn);
+  const backdropStrength = useStore((s) => s.backdropStrength);
+  const bubbleOpacity = useStore((s) => s.bubbleOpacity);
+  const { setAppearance, setThoughts, setLayout } = useStore.getState();
   return (
     <div className="card">
       <h2>Appearance</h2>
@@ -526,6 +529,48 @@ function AppearanceCard() {
             <option value="top">Under the story header</option>
           </select>
         </label>
+      </div>
+      <div className="backdrop-settings">
+        <label className="check">
+          <input type="checkbox" checked={backdropOn} onChange={(e) => void setLayout({ backdropOn: e.target.checked })} />
+          Show the current location's picture behind the chat
+        </label>
+        <div className="form two">
+          <label>
+            <span className="slider-head">
+              Picture strength <span className="muted small">{Math.round(backdropStrength * 100)}%</span>
+            </span>
+            <input
+              type="range"
+              min={10}
+              max={100}
+              step={5}
+              disabled={!backdropOn}
+              value={Math.round(backdropStrength * 100)}
+              onChange={(e) => void setLayout({ backdropStrength: Number(e.target.value) / 100 })}
+              aria-label="Picture strength"
+            />
+          </label>
+          <label>
+            <span className="slider-head">
+              Message bubbles <span className="muted small">{Math.round(bubbleOpacity * 100)}% solid</span>
+            </span>
+            <input
+              type="range"
+              min={20}
+              max={100}
+              step={5}
+              disabled={!backdropOn}
+              value={Math.round(bubbleOpacity * 100)}
+              onChange={(e) => void setLayout({ bubbleOpacity: Number(e.target.value) / 100 })}
+              aria-label="Message bubble opacity"
+            />
+          </label>
+        </div>
+        <p className="muted small">
+          Location cards get pictures under Narrative cards. Lower the picture strength if text is hard to read; bubbles below 100% let the picture show
+          through them.
+        </p>
       </div>
     </div>
   );

@@ -609,3 +609,23 @@ button.card-chip:hover { border-color: var(--accent); }
 .expressions-page.location .expressions-list { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .expressions-page.location .expression-img { width: 132px; height: 88px; }
 .expressions-page.location .expressions-try-result img { width: 66px; object-fit: cover; }
+
+/* The current location's picture behind the chat. It sits under the scrolling
+   messages (so it stays put), its opacity over the page colour is the scrim,
+   and bubbles turn see-through with a slight blur so text stays readable. */
+.scene-backdrop { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; background: var(--bg); transition: opacity 0.2s; }
+.backdrop-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.backdrop-layer.fade-in { animation: backdrop-in 0.45s ease both; }
+.backdrop-layer.fade-out { animation: backdrop-out 0.45s ease both; }
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .backdrop-layer.fade-in, .backdrop-layer.fade-out { animation: none; } }
+.messages-wrap > .messages { position: relative; z-index: 1; }
+.messages-wrap > .chat-rail { z-index: 2; }
+.with-backdrop .bubble { background: color-mix(in srgb, var(--char-bubble) var(--bubble-mix, 80%), transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.with-backdrop .msg.user .bubble { background: color-mix(in srgb, var(--user-bubble) var(--bubble-mix, 80%), transparent); }
+/* Names and buttons outside the bubbles get a soft halo of the page colour. */
+.with-backdrop .who, .with-backdrop .msg-tools, .with-backdrop .empty, .with-backdrop .memory-line { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+.backdrop-settings { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.backdrop-settings input[type="range"] { width: 100%; padding: 0; accent-color: var(--accent); }
+.slider-head { display: flex; justify-content: space-between; align-items: baseline; }

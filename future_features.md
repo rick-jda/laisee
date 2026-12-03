@@ -46,7 +46,7 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
   - **Picture settings per request.** Choose the model, size and steps in LAISEE instead of in Draw Things, and a portrait size preset.
   - **Draw Things over gRPC.** Its faster gRPC server, with the optional shared secret, and servers on another computer on the network (LAISEE only reaches this computer today).
   - **Scene art.** Location cards already have a main image and landmark variants (drawn on their Pictures screen, shown in the Scene pane). Still to come: a picture of the current moment in a story, and NPC portraits.
-  - **Location pictures in the chat.** Show the current location's picture behind or above the chat, not only in the Scene pane, and let the model name the view it describes (like the expression tag) instead of relying on keywords alone.
+  - **Location pictures in the chat.** Done: the current location's picture sits behind the chat, with see-through bubbles and Settings > Appearance sliders. Still to come: let the model name the view it describes (like the expression tag) instead of relying on keywords alone, per-story backdrop settings, and a slow pan ("Ken Burns") option for still pictures.
   - **Character consistency.** IP-Adapter or a LoRA trained on the main portrait, for faces that stay the same across very different expressions.
 - **Text-to-speech and voice input.**
 

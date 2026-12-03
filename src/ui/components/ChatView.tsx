@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
@@ -11,6 +11,8 @@ import { ChevronIcon, MoreIcon, SlidersIcon } from "./Icons";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
+import { SceneBackdrop } from "./SceneBackdrop";
+import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { ThoughtsStrip } from "./ThoughtsStrip";
 import { ToneMoodBar } from "./ToneMoodBar";
 
@@ -35,6 +37,10 @@ export function ChatView() {
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const memory = useMemoryView();
+  const backdropOn = useStore((s) => s.backdropOn);
+  const backdropStrength = useStore((s) => s.backdropStrength);
+  const bubbleOpacity = useStore((s) => s.bubbleOpacity);
+  const backdrop = useLocationPicture(useCurrentLocation())?.image ?? "";
 
   // Keep the newest text in view while it streams.
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
@@ -140,7 +146,11 @@ export function ChatView() {
         </header>
         {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
-        <div className="messages-wrap">
+        <div
+          className={`messages-wrap ${backdropOn && backdrop ? "with-backdrop" : ""}`}
+          style={{ "--bubble-mix": `${Math.round(bubbleOpacity * 100)}%` } as CSSProperties}
+        >
+        {backdropOn && <SceneBackdrop image={backdrop} strength={backdropStrength} />}
         <div className={`messages ${messages.length > 1 ? "with-rail" : ""}`} ref={scrollerRef}>
           {messages.length === 0 ? (
             <div className="empty">

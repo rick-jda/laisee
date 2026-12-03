@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { fillMacros } from "../../core/macros";
+import { isNarrator, storyCharacter } from "../../core/narrator";
+import { npcLooks } from "../../core/npcLink";
+import { npcsOnStage, personaSpriteFor, spriteFor } from "../../core/sprites";
+import { messageText, rawMessageText, type Message } from "../../db/repo";
+import { useCurrentLocation, useLocationPicture } from "../locationPicture";
+import { useStore } from "../store";
+import { DeleteButton } from "./DeleteButton";
+import { RichText } from "./RichText";
+import { SceneBackdrop } from "./SceneBackdrop";
+
+/** One figure on the stage. */
+interface Figure {
+  key: string;
+  name: string;
+  image: string;
+  /** "me" stands at the left edge; the story's own character in the middle. */
+  role: "me" | "npc" | "main";
+}
+
+/**
+ * The Visual Novel view of a story: the current location's picture fills the
+ * stage, the sprites of whoever is in the scene stand in front of it, and one
+ * large see-through text box shows the latest message, a page at a time.
+ * A row above it holds Log (every earlier message) and the latest message's
+ * actions. The header above and the Thoughts strip and prompt box below stay
+ * as they are in the chat view.
+ */
+export function VisualNovel() {
+  const messages = useStore((s) => s.messages);
+  const streamingId = useStore((s) => s.streamingId);
+  const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
+  const characters = useStore((s) => s.characters);
+  const personas = useStore((s) => s.personas);
+  const cards = useStore((s) => s.cards);
+  const storyCardIds = useStore((s) => s.storyCardIds);
+  const showMe = useStore((s) => s.vnShowMe);
+  const boxOpacity = useStore((s) => s.vnBoxOpacity);
+  const { swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const backdrop = useLocationPicture(useCurrentLocation())?.image ?? "";
+  const [editing, setEditing] = useState<string | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  const [boxHidden, setBoxHidden] = useState(false);
+
+  const character = storyCharacter(story.characterId, characters);
+  const persona = personas.find((p) => p.id === story.personaId);
+  const narrator = isNarrator(character?.id);
+  const charName = character?.name ?? "Character";
+  const userName = persona?.name ?? "You";
+  const names = { char: charName, user: persona?.name ?? "you" };
+
+  const shown = messages[messages.length - 1];
+  const lastReply = [...messages].reverse().find((m) => m.role === "assistant");
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const busy = !!streamingId;
+  const live = !!shown && shown.id === streamingId;
+  const index = messages.length - 1;
+  const isUser = shown?.role === "user";
+  const text = shown ? fillMacros(messageText(shown), names) : "";
+
+  // Who stands on the stage. The story's character and NPCs follow the latest reply, so the
+  // stage doesn't empty while your own message shows; you stand there only when you choose to.
+  const figures = useMemo<Figure[]>(() => {
+    const out: Figure[] = [];
+    const replyRaw = lastReply ? rawMessageText(lastReply) : "";
+    if (showMe && persona) {
+      const image = personaSpriteFor(persona, lastUser ? messageText(lastUser) : "", story.moods[persona.id] ?? "");
+      if (image) out.push({ key: `me:${persona.id}`, name: persona.name, image, role: "me" });
+    }
+    const main = spriteFor(character, replyRaw, character ? (story.moods[character.id] ?? "") : "");
+    const attached = new Set(storyCardIds);
+    const npcs = npcsOnStage(
+      cards.filter((c) => attached.has(c.id)),
+      lastReply ? fillMacros(messageText(lastReply), names) : "",
+    )
+      .map((c) => {
+        const looks = npcLooks(c, characters, personas);
+        return { key: `npc:${c.id}`, name: c.title, image: spriteFor(looks, "", story.moods[c.id] ?? ""), role: "npc" as const };
+      })
+      .filter((f) => f.image);
+    // NPCs stand either side of the main character: the first on the left, the second on the right.
+    if (npcs[0]) out.push(npcs[0]);
+    if (main && character) out.push({ key: `main:${character.id}`, name: character.name, image: main, role: "main" });
+    if (npcs[1]) out.push(npcs[1]);
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastReply, lastUser, character, persona, cards, storyCardIds, characters, personas, story.moods, showMe]);
+
+  const speaker = !shown ? "" : isUser ? userName : narrator ? "" : charName;
+  const altLabel = index === 0 && !isUser ? "greetings" : "versions";
+
+  return (
+    <div className="vn">
+      <div className="vn-bar" role="toolbar" aria-label="Story actions">
+        <button className={logOpen ? "on" : ""} onClick={() => setLogOpen((v) => !v)} aria-pressed={logOpen} title="Earlier messages">
+          Log
+        </button>
+        {shown && !live && editing !== shown.id && (
+          <>
+            {!isUser && (shown.swipes.length > 1 || index > 0) && (
+              <span className="swipes">
+                <button className="ghost" disabled={busy || shown.activeSwipe === 0} onClick={() => void swipe(shown.id, -1)} aria-label="Previous version">
+                  ‹
+                </button>
+                <span className="muted small">
+                  {shown.activeSwipe + 1} / {shown.swipes.length} {altLabel}
+                </span>
+                <button
+                  className="ghost"
+                  disabled={busy || (shown.activeSwipe === shown.swipes.length - 1 && index === 0)}
+                  onClick={() => void swipe(shown.id, 1)}
+                  aria-label={shown.activeSwipe === shown.swipes.length - 1 ? "Write another version" : "Next version"}
+                  title={shown.activeSwipe === shown.swipes.length - 1 ? "Write another version" : undefined}
+                >
+                  ›
+                </button>
+              </span>
+            )}
+            {!isUser && index > 0 && (
+              <>
+                <button className="ghost" disabled={busy} onClick={() => void regenerate()}>
+                  Reroll
+                </button>
+                <button className="ghost" disabled={busy} onClick={() => void continueReply()}>
+                  Continue
+                </button>
+              </>
+            )}
+            <button className="ghost" disabled={busy} onClick={() => setEditing(shown.id)}>
+              Edit
+            </button>
+            <DeleteButton disabled={busy} onDelete={() => void deleteMessage(shown.id)} />
+          </>
+        )}
+        <span className="vn-bar-end">
+          <button className="ghost" onClick={() => setBoxHidden((v) => !v)} aria-pressed={boxHidden} title={boxHidden ? "Show the text box" : "Hide the text box to see the scene"}>
+            {boxHidden ? "Show text" : "Hide text"}
+          </button>
+        </span>
+      </div>
+
+      <div className={`vn-stage ${backdrop ? "" : "no-picture"}`}>
+        <SceneBackdrop image={backdrop} strength={1} />
+        <div className="vn-figures" aria-hidden={!figures.length}>
+          {figures.map((f) => (
+            <img key={f.key} className={`vn-sprite ${f.role}`} src={f.image} alt={f.name} title={f.name} style={{ "--n": figures.length } as CSSProperties} />
+          ))}
+        </div>
+
+        {!boxHidden && !logOpen && (
+          <div className="vn-box" style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
+            {speaker && <div className={`vn-name ${isUser ? "user" : ""}`}>{speaker}</div>}
+            {shown && editing === shown.id ? (
+              <EditBox
+                initial={messageText(shown)}
+                onSave={(t) => {
+                  void editMessage(shown.id, t);
+                  setEditing(null);
+                }}
+                onCancel={() => setEditing(null)}
+              />
+            ) : (
+              <PagedText key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"} live={live}>
+                {!shown ? (
+                  <p className="vn-empty">
+                    {narrator ? "Set the scene to begin: who you are, where you are, and what you're doing." : "Write the opening line below to begin."}
+                  </p>
+                ) : text ? (
+                  <RichText text={text} />
+                ) : live ? (
+                  <span className="typing">…</span>
+                ) : null}
+                {live && text && <span className="caret" />}
+              </PagedText>
+            )}
+          </div>
+        )}
+
+        {boxHidden && !logOpen && <button className="vn-reveal" onClick={() => setBoxHidden(false)} aria-label="Show the text box" />}
+
+        {logOpen && <Log messages={messages} names={names} charName={narrator ? "Narrator" : charName} userName={userName} onClose={() => setLogOpen(false)} />}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The text of one message, a page at a time: click the box (or press Space or
+ * the down arrow while it has focus) for the next page, scroll or press the up
+ * arrow to go back. Pages end on a whole line. A new message starts on page one.
+ */
+function PagedText({ children, live }: { children: React.ReactNode; live: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState({ at: 0, of: 1 });
+
+  const step = useCallback(() => {
+    const el = ref.current;
+    if (!el) return 0;
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+    return Math.max(line, Math.floor(el.clientHeight / line) * line);
+  }, []);
+
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const s = step();
+    const of = Math.max(1, Math.ceil((el.scrollHeight - 2) / s));
+    const at = Math.min(of - 1, Math.round(el.scrollTop / s));
+    setPages((p) => (p.at === at && p.of === of ? p : { at, of }));
+  }, [step]);
+
+  useLayoutEffect(() => {
+    measure();
+  });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measure]);
+
+  const go = (delta: number) => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTo({ top: Math.max(0, Math.round(el.scrollTop / step()) + delta) * step(), behavior: "smooth" });
+  };
+  const more = pages.at < pages.of - 1;
+
+  return (
+    <div className="vn-text-wrap">
+      <div
+        ref={ref}
+        className="vn-text"
+        tabIndex={0}
+        onScroll={measure}
+        onClick={(e) => {
+          // Clicking a link or selecting text isn't a page turn.
+          if ((e.target as HTMLElement).closest("a") || window.getSelection()?.toString()) return;
+          if (more) go(1);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === " " || e.key === "ArrowDown" || e.key === "PageDown") {
+            e.preventDefault();
+            go(1);
+          } else if (e.key === "ArrowUp" || e.key === "PageUp") {
+            e.preventDefault();
+            go(-1);
+          }
+        }}
+        aria-label="Latest message"
+      >
+        {children}
+      </div>
+      {pages.of > 1 && (
+        <div className="vn-pager">
+          <button className="ghost" disabled={pages.at === 0} onClick={() => go(-1)} aria-label="Previous page">
+            ▲
+          </button>
+          <span>
+            {pages.at + 1} / {pages.of}
+          </span>
+          <button className={`ghost ${more && !live ? "vn-more" : ""}`} disabled={!more} onClick={() => go(1)} aria-label="Next page">
+            ▼
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (text: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState(initial);
+  return (
+    <div className="vn-edit">
+      <textarea autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label="Edit message" />
+      <div className="row">
+        <button className="primary" onClick={() => onSave(text)}>
+          Save
+        </button>
+        <button onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/** Every message so far, in a panel over the stage, opened at the newest. */
+function Log(props: { messages: Message[]; names: { char: string; user: string }; charName: string; userName: string; onClose: () => void }) {
+  const end = useRef<HTMLDivElement>(null);
+  const { onClose } = props;
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="vn-log" role="dialog" aria-label="Log">
+      <div className="vn-log-head">
+        <strong>Log</strong>
+        <button className="ghost" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <div className="vn-log-list">
+        {props.messages.length === 0 && <p className="muted">Nothing yet.</p>}
+        {props.messages.map((m) => (
+          <article key={m.id} className={`vn-log-entry ${m.role}`}>
+            <div className="vn-log-who">{m.role === "user" ? props.userName : props.charName}</div>
+            <RichText text={fillMacros(messageText(m), props.names)} />
+          </article>
+        ))}
+        <div ref={end} />
+      </div>
+    </div>
+  );
+}

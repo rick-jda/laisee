@@ -57,6 +57,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0008_linked_npcs.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 9,
+            description: "sprites for the visual novel view",
+            sql: include_str!("../migrations/0009_sprites.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

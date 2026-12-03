@@ -169,6 +169,34 @@ export function CharacterEditor({ id }: { id: string | null }) {
           </div>
         )}
 
+        {!isNarrator(c.id) && (
+          <div className="field expressions-summary">
+            <div className="field-head">
+              <span>Sprites</span>
+              <button
+                className="small-btn"
+                onClick={async () => {
+                  if (await save()) setView({ name: "sprites", id: c.id });
+                }}
+              >
+                {c.sprite || c.sprites?.length ? "Edit sprites" : "Add sprites"}
+              </button>
+            </div>
+            {c.sprite || c.sprites?.length ? (
+              <div className="expressions-strip sprites-strip">
+                {[...(c.sprite ? [{ name: "main", image: c.sprite }] : []), ...(c.sprites ?? [])].slice(0, 12).map((e, i) => (
+                  <span key={i} className="expressions-chip" title={e.name}>
+                    <img src={e.image} alt="" />
+                    <code>{e.name}</code>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="field-note">Full-body pictures for the Visual Novel view, picked by the same keywords as expressions.</p>
+            )}
+          </div>
+        )}
+
         <LimitedField label="Description" limit="character.description" rows={8} value={c.description} onChange={(v) => update({ description: v })} hint="Who they are, how they look, what they want. Use {{char}} and {{user}} for names." />
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => update({ personality: v })} />
         <LimitedField label="Scenario" limit="character.scenario" rows={3} value={c.scenario} onChange={(v) => update({ scenario: v })} hint="The situation when the story starts. For a setting shared by many stories, use a premise card instead." />

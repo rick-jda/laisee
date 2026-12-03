@@ -31,6 +31,8 @@ export function PersonaEditor({
   const cards = useStore((s) => s.cards);
   // Saved expressions (edited on their own screen), else ones copied in from a character card.
   const storedExpressions = useStore((s) => s.personas.find((x) => x.id === persona.id)?.expressions);
+  const storedSprite = useStore((s) => s.personas.find((x) => x.id === persona.id)?.sprite);
+  const storedSprites = useStore((s) => s.personas.find((x) => x.id === persona.id)?.sprites);
   const { savePersona, deletePersona, setDefaultPersona, setNotice, setError, summarizePersona, setView, updateStory } = useStore.getState();
   const avatarInput = useRef<HTMLInputElement>(null);
   const [p, setP] = useState(persona);
@@ -62,7 +64,8 @@ export function PersonaEditor({
     }
     // Expressions are edited on their own screen, so keep whatever is saved there.
     const current = useStore.getState().personas.find((x) => x.id === p.id);
-    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [] };
+    // Sprites too, on theirs.
+    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [], sprite: (current ? current.sprite : p.sprite) ?? "", sprites: (current ? current.sprites : p.sprites) ?? [] };
     await savePersona(saved);
     // Made from a story's chat: it becomes the story's persona, and the story carries on where it was.
     if (!quiet && attachTo && useStore.getState().activeStoryId === attachTo.id) {
@@ -110,7 +113,7 @@ export function PersonaEditor({
             ? `No model answered, so this is ${src.name}'s description cut at a sentence.`
             : `Copied from ${src.name}'s card, which was already short.`;
       // A main character's portrait and expressions come along, so the persona looks the same.
-      const looks = main ? { avatar: main.avatar, expressions: main.expressions ?? [] } : {};
+      const looks = main ? { avatar: main.avatar, expressions: main.expressions ?? [], sprite: main.sprite ?? "", sprites: main.sprites ?? [] } : {};
       setP((x) => ({ ...x, name: src.name, description: summary.description, ...looks }));
       const pictures = main?.avatar || main?.expressions?.length ? " Its portrait and expressions were copied too." : "";
       setMadeFrom(`${how}${pictures} The card itself is unchanged. Adjust anything you like, then save.`);
@@ -191,6 +194,24 @@ export function PersonaEditor({
             ) : (
               <p className="field-note">Extra portraits beside your messages, picked by your mood or by an action like *grins*.</p>
             )}
+          </div>
+          <div className="field expressions-summary">
+            <div className="field-head">
+              <span>Sprites</span>
+              <button
+                className="small-btn"
+                onClick={async () => {
+                  if (await store(true)) setView({ name: "sprites", id: p.id, persona: true });
+                }}
+              >
+                {storedSprite || storedSprites?.length ? "Edit sprites" : "Add sprites"}
+              </button>
+            </div>
+            <p className="field-note">
+              {storedSprite || storedSprites?.length
+                ? `${storedSprite ? "Main sprite" : "No main sprite"}${storedSprites?.length ? ` and ${storedSprites.length} variant${storedSprites.length === 1 ? "" : "s"}` : ""}. Shown on the Visual Novel stage when "Show me on stage" is on in the Scene pane.`
+                : "Full-body pictures of you for the Visual Novel view. Off stage unless you turn on \"Show me on stage\" in the Scene pane."}
+            </p>
           </div>
         </div>
       </div>

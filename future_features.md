@@ -31,6 +31,19 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
   - **Word forms.** Matching is exact, so inflected forms (French `fâchée` vs `fâché`, German `wütend`/`wütender`) miss unless listed under "Also matches". Consider light per-language stemming, and optionally ignoring accents (`fache` = `fâché`).
   - **Phrase breaks.** Phrases end at Latin punctuation; add full-width and other scripts' marks (`、。！？`, `؟`, `।`).
 
+## Visual Novel view
+
+Built: sprites (full-body pictures, a main one plus keyword variants picked by the same moods as expressions) on their own page per character and persona, and a Chat / Visual novel switch in the Scene pane. The Visual Novel view shows the location picture, the sprites of the story's character, NPCs named in the latest reply (up to two) and, optionally, the player, behind one large see-through text box with the latest message, paged. A Log button shows earlier messages. Still to come:
+
+- **NPC sprites of their own.** Linked NPCs show their source card's sprites, and separate copies keep them, but an NPC card made from scratch has no Sprites page yet.
+- **Who's on stage from the model.** NPCs step on stage when the latest reply names them. Let the model name who is present (like the expression tag), so someone who stays silent still stands there, and so a name mentioned in passing doesn't bring them on.
+- **NPC expressions on stage.** NPC sprites follow the mood the player set for them in the chat header, but the model's hidden tag only describes the story's own character. A per-NPC tag would let their sprites change too.
+- **Sprites in character cards.** Import and export sprites with V3 cards and CharX (SillyTavern keeps full-body art as expressions, so a "these are sprites" choice on import), and zipped sprite packs on the Sprites page (single images and zips already work).
+- **Sprite placement.** Per-sprite height and offset, so a short character stands shorter and a sprite with empty space below it sits on the floor; left/centre/right slots the player can set.
+- **Typewriter text and auto-advance.** Reveal text at a set speed, and turn pages by themselves after a pause.
+- **Per-story view.** The view is one app-wide setting today; remember it per story.
+- **Background removal.** Draw Things draws sprites on a plain background; cut it out automatically so sprites stand in the scene without a box behind them.
+
 ## Platform
 
 - **Signed installers.** Apple Developer ID signing and notarization for macOS ($99/year), and a code-signing certificate for Windows, so players don't see "unidentified developer" warnings.

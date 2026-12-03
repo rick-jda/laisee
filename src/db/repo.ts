@@ -1,5 +1,5 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
-import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
+import type { Activation, CardType, Character, Expression, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
 import { parseLink } from "../core/npcLink";
@@ -276,15 +276,16 @@ export class Repo {
     await this.db.execute(
       `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
          example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
-         tags, avatar, expressions, source_data, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
+         tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
          personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
          alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
          system_prompt = excluded.system_prompt, post_history_instructions = excluded.post_history_instructions,
          creator_notes = excluded.creator_notes, creator = excluded.creator,
          character_version = excluded.character_version, tags = excluded.tags, avatar = excluded.avatar,
-         expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at`,
+         expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at,
+         sprite = excluded.sprite, sprites = excluded.sprites`,
       [
         c.id,
         c.name,
@@ -304,6 +305,8 @@ export class Repo {
         JSON.stringify(c.expressions ?? []),
         JSON.stringify(c.sourceData),
         t,
+        c.sprite ?? "",
+        JSON.stringify(c.sprites ?? []),
       ],
     );
   }
@@ -358,18 +361,18 @@ export class Repo {
   // Personas
 
   async listPersonas(): Promise<Persona[]> {
-    const rows = await this.db.select<{ id: string; name: string; description: string; avatar: string; expressions: string }[]>(
-      "SELECT id, name, description, avatar, expressions FROM personas ORDER BY created_at",
+    const rows = await this.db.select<{ id: string; name: string; description: string; avatar: string; expressions: string; sprite: string; sprites: string }[]>(
+      "SELECT id, name, description, avatar, expressions, sprite, sprites FROM personas ORDER BY created_at",
     );
-    return rows.map((r) => ({ ...r, avatar: r.avatar ?? "", expressions: parseExpressions(r.expressions) }));
+    return rows.map(({ sprite, sprites, ...r }) => ({ ...r, avatar: r.avatar ?? "", expressions: parseExpressions(r.expressions), ...spriteFields(sprite, sprites) }));
   }
 
   async savePersona(p: Persona): Promise<void> {
     await this.db.execute(
-      `INSERT INTO personas (id, name, description, avatar, expressions, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO personas (id, name, description, avatar, expressions, created_at, sprite, sprites) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
-         avatar = excluded.avatar, expressions = excluded.expressions`,
-      [p.id, p.name, p.description, p.avatar ?? "", JSON.stringify(p.expressions ?? []), this.now()],
+         avatar = excluded.avatar, expressions = excluded.expressions, sprite = excluded.sprite, sprites = excluded.sprites`,
+      [p.id, p.name, p.description, p.avatar ?? "", JSON.stringify(p.expressions ?? []), this.now(), p.sprite ?? "", JSON.stringify(p.sprites ?? [])],
     );
   }
 
@@ -388,12 +391,12 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
-         expressions = excluded.expressions, updated_at = excluded.updated_at`,
+         expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites`,
       [
         c.id,
         c.type,
@@ -407,6 +410,8 @@ export class Repo {
         c.link ? JSON.stringify(c.link) : "",
         c.avatar ?? "",
         JSON.stringify(c.expressions ?? []),
+        c.sprite ?? "",
+        JSON.stringify(c.sprites ?? []),
       ],
     );
   }
@@ -518,6 +523,8 @@ interface CharacterRow {
   avatar: string;
   expressions: string;
   source_data: string;
+  sprite?: string;
+  sprites?: string;
 }
 
 interface CardRow {
@@ -532,6 +539,8 @@ interface CardRow {
   link: string;
   avatar: string;
   expressions: string;
+  sprite?: string;
+  sprites?: string;
 }
 
 interface ChronicleRow {
@@ -619,6 +628,7 @@ const toCharacter = (r: CharacterRow): Character => ({
   tags: jsonList(r.tags),
   avatar: r.avatar,
   expressions: parseExpressions(r.expressions),
+  ...spriteFields(r.sprite, r.sprites),
   sourceData: jsonObject(r.source_data),
 });
 
@@ -637,6 +647,7 @@ const toCard = (r: CardRow): NarrativeCard => {
     ...(link ? { link } : {}),
     ...(r.avatar ? { avatar: r.avatar } : {}),
     ...(expressions.length ? { expressions } : {}),
+    ...spriteFields(r.sprite, r.sprites),
   };
 };
 
@@ -651,6 +662,12 @@ const toEntry = (r: ChronicleRow): ChronicleEntry => ({
   importance: Math.min(3, Math.max(1, Number(r.importance))) as 1 | 2 | 3,
   pinned: Boolean(Number(r.pinned)),
 });
+
+/** Sprite columns as optional fields: left out when empty, so older objects compare the same. */
+function spriteFields(sprite: string | undefined, sprites: string | undefined): { sprite?: string; sprites?: Expression[] } {
+  const list = parseExpressions(sprites);
+  return { ...(sprite ? { sprite } : {}), ...(list.length ? { sprites: list } : {}) };
+}
 
 function jsonList(text: string): string[] {
   try {

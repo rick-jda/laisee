@@ -74,6 +74,21 @@ export function portraitPrompt(o: { style: string; look: string; name: string; e
   return [o.style.trim(), look, face].filter(Boolean).join(", ");
 }
 
+/** Added to every sprite: a full figure on a plain background, so it can stand in front of a scene. */
+export const SPRITE_STYLE = "full body, standing, whole figure in frame, plain white background, simple background";
+
+export const SPRITE_NEGATIVE = `${DEFAULT_NEGATIVE}, cropped, close-up, portrait, cut off feet, busy background, scenery`;
+
+/**
+ * The prompt for a sprite: the app-wide style without its portrait-only tags,
+ * the sprite style, the character's look, then the expression.
+ */
+export function spritePrompt(o: { style: string; look: string; name: string; expression?: string }): string {
+  const face = o.expression?.trim() ? `${expressionWords(o.expression)} expression, ${expressionWords(o.expression)} pose` : "neutral expression, relaxed pose";
+  const look = o.look.trim() || `a character named ${o.name}`;
+  return [withoutPortraitTags(o.style), SPRITE_STYLE, look, face].filter(Boolean).join(", ");
+}
+
 /** Added to every picture of a place, after the app-wide style with its portrait-only tags taken out. */
 export const PLACE_STYLE = "scenery, wide shot, no people, detailed background, atmospheric lighting";
 
@@ -85,17 +100,22 @@ export const PLACE_VARIANT_STRENGTH = 0.7;
 /** Tags of the app-wide style that only make sense for a portrait. */
 const PORTRAIT_ONLY = /^(portrait|head and shoulders|looking at viewer|simple background|detailed face|close-?up|upper body|bust)$/i;
 
+/** The app-wide style with its portrait-only tags taken out, so "anime style" carries over to places and sprites. */
+function withoutPortraitTags(style: string): string {
+  return style
+    .split(",")
+    .map((t) => t.trim())
+    .filter((t) => t && !PORTRAIT_ONLY.test(t))
+    .join(", ");
+}
+
 /**
  * The prompt for a picture of a place: the app-wide style without its
  * portrait-only tags (so "anime style" carries over), the place's style, its
  * look, then the variant ("great tree") brought to the front of the view.
  */
 export function placePrompt(o: { style: string; look: string; name: string; variant?: string }): string {
-  const style = o.style
-    .split(",")
-    .map((t) => t.trim())
-    .filter((t) => t && !PORTRAIT_ONLY.test(t))
-    .join(", ");
+  const style = withoutPortraitTags(o.style);
   const look = o.look.trim() || o.name;
   const variant = o.variant?.trim() ? `${o.variant.trim()} in the foreground, ${o.variant.trim()}` : "";
   return [style, PLACE_STYLE, look, variant].filter(Boolean).join(", ");

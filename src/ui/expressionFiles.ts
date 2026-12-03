@@ -7,6 +7,8 @@ import { expressionKeyword, expressionNameFromFile, MAX_EXPRESSIONS } from "../c
 const MAX_SIDE = 512;
 /** Longest side of a stored location picture: the Scene pane shows it about 270 px wide, twice that on a Retina screen. */
 export const PLACE_SIDE = 1024;
+/** Longest side of a stored sprite: a full-body picture stands up to the whole height of the Visual Novel stage. */
+export const SPRITE_SIDE = 1400;
 const MAX_BYTES = 8 * 1024 * 1024;
 
 export interface AddResult {

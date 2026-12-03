@@ -2,6 +2,7 @@ import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
+import { parseLink } from "../core/npcLink";
 import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, narratorCharacter } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
@@ -380,12 +381,26 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
-         is_draft = excluded.is_draft, updated_at = excluded.updated_at`,
-      [c.id, c.type, c.title, c.content, c.activation, JSON.stringify(c.keywords), c.priority, c.draft ? 1 : 0, t],
+         is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
+         expressions = excluded.expressions, updated_at = excluded.updated_at`,
+      [
+        c.id,
+        c.type,
+        c.title,
+        c.content,
+        c.activation,
+        JSON.stringify(c.keywords),
+        c.priority,
+        c.draft ? 1 : 0,
+        t,
+        c.link ? JSON.stringify(c.link) : "",
+        c.avatar ?? "",
+        JSON.stringify(c.expressions ?? []),
+      ],
     );
   }
 
@@ -507,6 +522,9 @@ interface CardRow {
   keywords: string;
   priority: number;
   is_draft: number;
+  link: string;
+  avatar: string;
+  expressions: string;
 }
 
 interface ChronicleRow {
@@ -597,16 +615,23 @@ const toCharacter = (r: CharacterRow): Character => ({
   sourceData: jsonObject(r.source_data),
 });
 
-const toCard = (r: CardRow): NarrativeCard => ({
-  id: r.id,
-  type: r.type as CardType,
-  title: r.title,
-  content: r.content,
-  activation: r.activation as Activation,
-  keywords: jsonList(r.keywords),
-  priority: Number(r.priority),
-  ...(Number(r.is_draft) ? { draft: true } : {}),
-});
+const toCard = (r: CardRow): NarrativeCard => {
+  const link = parseLink(r.link);
+  const expressions = parseExpressions(r.expressions);
+  return {
+    id: r.id,
+    type: r.type as CardType,
+    title: r.title,
+    content: r.content,
+    activation: r.activation as Activation,
+    keywords: jsonList(r.keywords),
+    priority: Number(r.priority),
+    ...(Number(r.is_draft) ? { draft: true } : {}),
+    ...(link ? { link } : {}),
+    ...(r.avatar ? { avatar: r.avatar } : {}),
+    ...(expressions.length ? { expressions } : {}),
+  };
+};
 
 const toEntry = (r: ChronicleRow): ChronicleEntry => ({
   id: r.id,

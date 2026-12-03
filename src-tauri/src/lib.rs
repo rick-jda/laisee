@@ -51,6 +51,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0007_persona_portraits.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 8,
+            description: "linked NPC cards and NPC portraits",
+            sql: include_str!("../migrations/0008_linked_npcs.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

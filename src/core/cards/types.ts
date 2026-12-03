@@ -15,6 +15,23 @@ export interface NarrativeCard {
   priority: number;
   /** Written by the model for a term the story hadn't mentioned yet; worth a check. */
   draft?: boolean;
+  /**
+   * An NPC made from a character card or persona: its name and text follow that
+   * card, and it shows that card's portrait and expressions (see core/npcLink).
+   */
+  link?: CardLink;
+  /** An NPC's own portrait as a data: URL, kept when a linked NPC becomes a separate copy. */
+  avatar?: string;
+  /** An NPC's own extra portraits, kept the same way. */
+  expressions?: Expression[];
+}
+
+/** The character card or persona a linked NPC follows. */
+export interface CardLink {
+  kind: "character" | "persona";
+  id: string;
+  /** Fingerprint of the source's name and text when the NPC's text was made, so a later edit is noticed. */
+  basis: string;
 }
 
 export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; defaultActivation: Activation }> = {

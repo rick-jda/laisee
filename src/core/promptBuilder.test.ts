@@ -276,7 +276,7 @@ describe("character's thoughts", () => {
     const chat = r.turns.slice(1).map((t) => t.content).join("\n");
     expect(chat).toContain("Poison or not?");
     expect(chat).not.toContain("The Guild sent him.");
-    expect(r.turns.at(-1)!.content).toContain("End your reply with the <laisee-inner> block.");
+    expect(r.turns.at(-1)!.content).toContain("End your reply with the <laisee-inner> block, each label on its own line, thoughts in first person.");
     expect(r.sections.find((s) => s.name === "Inner thoughts")).toBeTruthy();
   });
 

@@ -98,7 +98,7 @@ export function ToneMoodBar() {
 }
 
 /**
- * "Mood: Happy". On Auto it shows the mood the model gave with its latest
+ * "Mira's mood: Happy". On Auto it shows the mood the model gave with its latest
  * thoughts, when it gave one for this character, and plain "Auto" otherwise.
  */
 function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: string; detected: string }) {
@@ -109,7 +109,7 @@ function MoodReadout({ target, mood, detected }: { target: MoodTarget; mood: str
       : `${target.name}'s mood is up to the model.`;
   return (
     <span className={`mood-readout ${mood ? "" : detected ? "detected" : "muted"}`} aria-live="polite" title={title}>
-      Mood: {mood || detected || "Auto"}
+      {target.name}'s mood: {mood || detected || "Auto"}
     </span>
   );
 }

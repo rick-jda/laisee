@@ -86,7 +86,7 @@ export function CharactersView() {
             <p className="muted small">New here? The starter story shows every kind of narrative card at work.</p>
             <div className="row">
               <button onClick={() => void addStarter()}>Play the starter story</button>
-              <button onClick={() => setView({ name: "campaign" })}>Build your own with Quick campaign</button>
+              <button onClick={() => setView({ name: "campaign" })}>Build your own with Quick start</button>
             </div>
           </div>
         )}

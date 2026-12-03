@@ -37,7 +37,7 @@ export function CharactersView() {
           <input
             ref={fileInput}
             type="file"
-            accept=".png,.json,image/png,application/json"
+            accept=".png,.json,.charx,image/png,application/json"
             multiple
             hidden
             onChange={(e) => {

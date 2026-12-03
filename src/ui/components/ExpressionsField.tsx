@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { bytesToDataUrl } from "../../core/cards/png";
+import { imageType, isZip, readZip } from "../../core/cards/zip";
 import type { Expression } from "../../core/cards/types";
 import { EXPRESSION_NAME_LIMIT, expressionNameFromFile, MAX_EXPRESSIONS, normalizeExpressionName } from "../../core/expressions";
 import { useStore } from "../store";
@@ -31,7 +32,18 @@ export function ExpressionsField({ value, characterName, onChange }: { value: Ex
     const next = [...value];
     const tooBig: string[] = [];
     let full = 0;
-    for (const file of Array.from(files)) {
+    let images: File[];
+    try {
+      images = await expandZips(Array.from(files), at === null);
+    } catch (err) {
+      setError(`Couldn't read that zip: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!images.length) {
+      setError("No PNG, JPEG, WebP or GIF images found there.");
+      return;
+    }
+    for (const file of images) {
       if (file.size > 8 * 1024 * 1024) {
         tooBig.push(file.name);
         continue;
@@ -69,12 +81,12 @@ export function ExpressionsField({ value, characterName, onChange }: { value: Ex
         </button>
       </div>
       <p className="field-note">
-        Extra portraits, such as smug, angry or blushing. With each reply the model picks one by name, and it shows beside that reply. When it picks none, or a name that isn't here, the main portrait shows. Images are named after their files, so <code>angry.png</code> becomes "angry".
+        Extra portraits, such as smug, angry or blushing. With each reply the model picks one by name, and it shows beside that reply. When it picks none, or a name that isn't here, the main portrait shows. Images are named after their files, so <code>angry.png</code> becomes "angry". A zip of images, such as a SillyTavern expression pack, works too.
       </p>
       <input
         ref={input}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept="image/png,image/jpeg,image/webp,image/gif,.zip,application/zip"
         hidden
         onChange={(e) => {
           void addFiles(e.target.files);
@@ -111,6 +123,32 @@ export function ExpressionsField({ value, characterName, onChange }: { value: Ex
       )}
     </div>
   );
+}
+
+/**
+ * Swaps any zip for the images inside it, named after their files. Mac zips'
+ * hidden __MACOSX copies are left out. With `allowZip` off (replacing one
+ * image), zips are ignored.
+ */
+async function expandZips(files: File[], allowZip: boolean): Promise<File[]> {
+  const out: File[] = [];
+  for (const file of files) {
+    const looksZip = /\.zip$/i.test(file.name) || file.type === "application/zip";
+    if (!looksZip) {
+      if (imageType(file.name) || file.type.startsWith("image/")) out.push(file);
+      continue;
+    }
+    if (!allowZip) continue;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isZip(bytes)) throw new Error(`${file.name} isn't a zip file.`);
+    for (const entry of readZip(bytes)) {
+      const base = entry.name.split("/").pop() ?? "";
+      const type = imageType(base);
+      if (!type || base.startsWith(".") || entry.name.startsWith("__MACOSX/")) continue;
+      out.push(new File([(await entry.read()) as BlobPart], base, { type }));
+    }
+  }
+  return out;
 }
 
 /** Scales an image down to MAX_SIDE so the library stays small. Falls back to the file as-is. */

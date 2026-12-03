@@ -78,7 +78,7 @@ describe("importCharacterFile", () => {
 
   it("explains files that aren't cards", () => {
     expect(() => importCharacterFile(TINY_PNG)).toThrow(CardFormatError);
-    expect(() => importCharacterFile(new TextEncoder().encode("hello"))).toThrow(/isn't a PNG or JSON/);
+    expect(() => importCharacterFile(new TextEncoder().encode("hello"))).toThrow(/isn't a PNG, JSON or CharX/);
     expect(() => parseCardJson({ spec: "chara_card_v2", data: { description: "no name" } })).toThrow(/no name/);
   });
 });

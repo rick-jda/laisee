@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { isAbort, listModels, streamChat } from "../core/adapters";
 import { isLocalUrl } from "../core/backends";
-import { importCharacterFile } from "../core/cards/characterCard";
+import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
@@ -705,11 +705,16 @@ export const useStore = create<State>((set, get) => {
 
     async importCharacter(file) {
       try {
-        const imported = importCharacterFile(new Uint8Array(await file.arrayBuffer()));
+        const imported = await readCharacterFile(new Uint8Array(await file.arrayBuffer()));
         const character = await (await getRepo()).importCharacter(imported);
         await refresh.library();
-        const lore = imported.lore.length ? ` with ${imported.lore.length} lore card${imported.lore.length === 1 ? "" : "s"}` : "";
-        set({ notice: { text: `Imported ${character.name}${lore}.` }, error: null });
+        const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+        const faces = character.expressions?.length ?? 0;
+        const parts = [imported.lore.length ? plural(imported.lore.length, "lore card") : "", faces ? plural(faces, "expression") : ""].filter(Boolean);
+        const skipped = imported.skippedExpressions
+          ? ` ${plural(imported.skippedExpressions, "expression image")} couldn't be loaded (images on the web aren't downloaded).`
+          : "";
+        set({ notice: { text: `Imported ${character.name}${parts.length ? ` with ${parts.join(" and ")}` : ""}.${skipped}` }, error: null });
         return character;
       } catch (err) {
         set({ error: `Couldn't import ${file.name}: ${describe(err)}` });

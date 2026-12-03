@@ -52,10 +52,23 @@ export interface Character {
   /** PNG or other image as a data: URL, or empty. */
   avatar: string;
   /**
+   * Extra portraits, each under a name the model can pick with a reply
+   * ("smug", "angry"). Optional so cards from older backups still load.
+   */
+  expressions?: Expression[];
+  /**
    * The card's original data object, kept so export can return every field
    * LAISEE doesn't edit (extensions, V3 assets, and so on) unchanged.
    */
   sourceData: Record<string, unknown>;
+}
+
+/** One extra portrait for a character. */
+export interface Expression {
+  /** What the model writes to pick it, such as "smug". */
+  name: string;
+  /** The image as a data: URL. */
+  image: string;
 }
 
 export interface Persona {

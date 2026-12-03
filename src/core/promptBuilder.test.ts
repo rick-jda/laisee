@@ -260,4 +260,23 @@ describe("character's thoughts", () => {
     const r = buildPrompt(base({ history, cards: [guild], thoughts: true }));
     expect(r.firedCardIds).toEqual([]);
   });
+  it("asks for an expression tag only when the character has expressions", () => {
+    const plain = buildPrompt(base());
+    expect(systemOf(plain)).not.toContain("laisee-face");
+    const withFaces = buildPrompt(
+      base({
+        character: { ...character, expressions: [{ name: "smug", image: "data:x" }, { name: "angry", image: "data:y" }] },
+        history: [
+          { role: "assistant", content: "<laisee-face>smug</laisee-face>\nYou're late." },
+          { role: "user", content: "Sorry." },
+        ],
+      }),
+    );
+    const sys = systemOf(withFaces);
+    expect(sys).toContain("## Expression");
+    expect(sys).toContain("smug, angry");
+    expect(withFaces.turns.find((t) => t.role === "assistant")!.content).toBe("<laisee-face>smug</laisee-face>\nYou're late.");
+    expect(withFaces.turns.at(-1)!.content).toContain("Start your reply with the <laisee-face> tag.");
+    expect(withFaces.sections.map((s) => s.name)).toContain("Expression");
+  });
 });

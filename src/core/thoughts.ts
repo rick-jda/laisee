@@ -1,3 +1,4 @@
+import { faceTag, stripFace } from "./expressions";
 import type { ChatTurn } from "./types";
 
 /**
@@ -53,11 +54,12 @@ export function stripReasoning(text: string): string {
 }
 
 /**
- * Splits a stored or streaming reply into what the chat shows and the
- * character's thoughts. Reasoning blocks are dropped from both.
+ * Splits a stored or streaming reply into what the chat shows, the
+ * character's thoughts and the expression it named (see expressions.ts).
+ * Reasoning blocks are dropped from all of them.
  */
-export function splitReply(raw: string): { text: string; thought: Thought | null } {
-  const clean = stripReasoning(raw);
+export function splitReply(raw: string): { text: string; thought: Thought | null; face: string } {
+  const { text: clean, face } = stripFace(stripReasoning(raw));
   let body: string | null = null;
   const text = clean
     .replace(INNER_RE, (_, inner: string) => {
@@ -67,10 +69,10 @@ export function splitReply(raw: string): { text: string; thought: Thought | null
     // Half a tag at the end while it streams in: "<laisee-in".
     .replace(new RegExp(`<\\/?${prefixPattern(INNER_TAG)}$`, "i"), "")
     .trimEnd();
-  return { text, thought: body === null ? null : parseThought(body) };
+  return { text, thought: body === null ? null : parseThought(body), face };
 }
 
-/** The reply as the chat shows it: no thoughts, no reasoning. */
+/** The reply as the chat shows it: no thoughts, no expression tag, no reasoning. */
 export function visibleText(raw: string): string {
   return splitReply(raw).text;
 }
@@ -107,10 +109,11 @@ export function formatThought(t: Thought): string {
   return [`<${INNER_TAG}>`, t.who && `who: ${t.who}`, t.mood && `mood: ${t.mood}`, `thoughts: ${t.text}`, `</${INNER_TAG}>`].filter(Boolean).join("\n");
 }
 
-/** Puts a thought on the end of a reply, replacing any it already had. */
+/** Puts a thought on the end of a reply, replacing any it already had. The expression tag stays. */
 export function withThought(raw: string, t: Thought | null): string {
-  const { text } = splitReply(raw);
-  return t ? `${text}\n\n${formatThought(t)}` : text;
+  const { text, face } = splitReply(raw);
+  const body = face ? `${faceTag(face)}\n${text}` : text;
+  return t ? `${body}\n\n${formatThought(t)}` : body;
 }
 
 /** True when a thought is a narrator's aside rather than someone's inner voice. */
@@ -132,13 +135,16 @@ export function latestThought(messages: { role: string; raw: string }[]): Though
  * every reply except the latest one, which keeps its thoughts (tidied into
  * the standard block) so the model knows what the character was just thinking.
  * Older thoughts stay out, so secrets aren't restated until they leak.
+ * With keepFaces, each reply keeps its expression tag.
  */
-export function historyForPrompt<T extends { role: string; content: string }>(history: T[], keepLatest: boolean): T[] {
+export function historyForPrompt<T extends { role: string; content: string }>(history: T[], keepLatest: boolean, keepFaces = false): T[] {
   const lastAssistant = history.map((m) => m.role).lastIndexOf("assistant");
   return history.map((m, i) => {
     if (m.role !== "assistant") return m;
-    const { text, thought } = splitReply(m.content);
-    return { ...m, content: keepLatest && i === lastAssistant && thought ? `${text}\n\n${formatThought(thought)}` : text };
+    const { text, thought, face } = splitReply(m.content);
+    // Expression tags stay on every reply while they're asked for, so the model keeps the habit.
+    const body = keepFaces && face && text ? `${faceTag(face)}\n${text}` : text;
+    return { ...m, content: keepLatest && i === lastAssistant && thought ? `${body}\n\n${formatThought(thought)}` : body };
   });
 }
 

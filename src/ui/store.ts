@@ -15,6 +15,7 @@ import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
+import { withFace } from "../core/expressions";
 import { parseThoughtsAnswer, splitReply, stripReasoning, thoughtsTurns, withThought } from "../core/thoughts";
 import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
@@ -993,9 +994,12 @@ export const useStore = create<State>((set, get) => {
     async editMessage(messageId, text) {
       const m = get().messages.find((x) => x.id === messageId);
       if (!m || !text.trim()) return;
-      // The editor shows only the words; the reply keeps its thoughts.
-      const keep = m.role === "assistant" ? splitReply(rawMessageText(m)).thought : null;
-      const updated = await (await getRepo()).setMessageText(m, keep && !splitReply(text).thought ? withThought(text, keep) : text);
+      // The editor shows only the words; the reply keeps its thoughts and expression.
+      const before = m.role === "assistant" ? splitReply(rawMessageText(m)) : null;
+      const edited = splitReply(text);
+      let next = before?.thought && !edited.thought ? withThought(text, before.thought) : text;
+      if (before?.face && !edited.face) next = withFace(next, before.face);
+      const updated = await (await getRepo()).setMessageText(m, next);
       set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
     },
 

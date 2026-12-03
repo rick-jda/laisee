@@ -73,7 +73,7 @@ describe("stripReasoning", () => {
 describe("withThought", () => {
   it("replaces a reply's thoughts and keeps its words", () => {
     const out = withThought(reply, { who: "", mood: "Calm", text: "All is well." });
-    expect(splitReply(out)).toEqual({ text: `"You're late," she says, sliding a mug across the bar.`, thought: { who: "", mood: "Calm", text: "All is well." } });
+    expect(splitReply(out)).toEqual({ text: `"You're late," she says, sliding a mug across the bar.`, thought: { who: "", mood: "Calm", text: "All is well." }, face: "" });
   });
 
   it("round-trips through formatThought", () => {

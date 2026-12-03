@@ -39,6 +39,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0005_rename_to_laisee.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 6,
+            description: "character expressions",
+            sql: include_str!("../migrations/0006_expressions.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

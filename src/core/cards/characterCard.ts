@@ -1,5 +1,6 @@
 import { base64ToUtf8, bytesToDataUrl, dataUrlToBytes, isPng, readTextChunks, utf8ToBase64, writeTextChunks } from "./png";
 import type { Character, Expression, NarrativeCard } from "./types";
+import { expressionKeyword } from "../expressions";
 import { imageType, isZip, readZip } from "./zip";
 
 /**
@@ -127,7 +128,7 @@ function withExpressions(result: ImportedCharacter, local: (uri: string) => stri
       continue;
     }
     const uri = str(a.uri).trim();
-    const name = (str(a.name) || uri.replace(/^.*[/:]/, "").replace(/\.[a-z0-9]+$/i, "")).trim();
+    const name = expressionKeyword(str(a.name) || uri.replace(/^.*[/:]/, "").replace(/\.[a-z0-9]+$/i, ""));
     let image: string | null = uri.startsWith("data:image/") ? uri : local(uri);
     if (image && !image.startsWith("data:")) image = `data:${imageType(str(a.ext)) || "image/png"};base64,${image}`;
     if (!image || !name) {
@@ -244,10 +245,10 @@ export function toCardV3(character: Character, lore: NarrativeCard[], uriFor: (e
   const others = (Array.isArray(data.assets) ? data.assets : []).filter(
     (a): a is Record<string, unknown> => isObject(a) && a.type !== "emotion" && a.type !== "icon" && /^(data:|https?:)/.test(str(a.uri)),
   );
-  const expressions = (character.expressions ?? []).filter((e) => e.name.trim() && e.image.startsWith("data:"));
+  const expressions = (character.expressions ?? []).filter((e) => expressionKeyword(e.name) && e.image.startsWith("data:"));
   data.assets = [
     { type: "icon", uri: "ccdefault:", name: "main", ext: "png" },
-    ...expressions.map((e, i) => ({ type: "emotion", uri: uriFor(e, i), name: e.name.trim(), ext: extOf(e.image) })),
+    ...expressions.map((e, i) => ({ type: "emotion", uri: uriFor(e, i), name: expressionKeyword(e.name), ext: extOf(e.image) })),
     ...others,
   ];
   if (!Array.isArray(data.group_only_greetings)) data.group_only_greetings = [];
@@ -256,7 +257,7 @@ export function toCardV3(character: Character, lore: NarrativeCard[], uriFor: (e
 
 /** True when export should write V3, so expressions survive. */
 export function needsV3(character: Character): boolean {
-  return (character.expressions ?? []).some((e) => e.name.trim() && e.image.startsWith("data:"));
+  return (character.expressions ?? []).some((e) => expressionKeyword(e.name) && e.image.startsWith("data:"));
 }
 
 /** A card's JSON for a .json export: V3 when the character has expressions, V2 otherwise. */
@@ -277,7 +278,7 @@ export function exportCharacterPng(character: Character, lore: NarrativeCard[]):
   if (needsV3(character)) {
     chunks.ccv3 = utf8ToBase64(JSON.stringify(toCardV3(character, lore, (_, i) => `__asset:${i}`)));
     (character.expressions ?? [])
-      .filter((e) => e.name.trim() && e.image.startsWith("data:"))
+      .filter((e) => expressionKeyword(e.name) && e.image.startsWith("data:"))
       .forEach((e, i) => {
         chunks[`chara-ext-asset_:${i}`] = e.image.slice(e.image.indexOf(",") + 1);
       });

@@ -2,12 +2,12 @@ import { useRef, useState } from "react";
 import { exportCharacterPng, toCardJson } from "../../core/cards/characterCard";
 import { bytesToDataUrl } from "../../core/cards/png";
 import type { Character } from "../../core/cards/types";
+import { expressionKeyword } from "../../core/expressions";
 import { isNarrator, narratorCharacter } from "../../core/narrator";
 import { newId } from "../../db/repo";
 import { getRepo, saveFile } from "../../platform";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
-import { ExpressionsField } from "./ExpressionsField";
 import { LimitedField } from "./LimitedField";
 
 const blank = (): Character => ({
@@ -46,7 +46,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
     }
     const tags = tagText.split(",").map((t) => t.trim()).filter(Boolean);
     const alternateGreetings = c.alternateGreetings.filter((g) => g.trim());
-    const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: e.name.trim() })).filter((e) => e.image);
+    const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: expressionKeyword(e.name) })).filter((e) => e.image);
     await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions });
     setNotice(`Saved ${c.name.trim()}.`);
     return true;
@@ -131,7 +131,32 @@ export function CharacterEditor({ id }: { id: string | null }) {
         </div>
 
         {!isNarrator(c.id) && (
-          <ExpressionsField value={c.expressions ?? []} characterName={c.name} onChange={(expressions) => update({ expressions })} />
+          <div className="field expressions-summary">
+            <div className="field-head">
+              <span>Expressions</span>
+              <button
+                className="small-btn"
+                onClick={async () => {
+                  if (await save()) setView({ name: "expressions", id: c.id });
+                }}
+              >
+                {c.expressions?.length ? "Edit expressions" : "Add expressions"}
+              </button>
+            </div>
+            {c.expressions?.length ? (
+              <div className="expressions-strip">
+                {c.expressions.slice(0, 12).map((e, i) => (
+                  <span key={i} className="expressions-chip" title={e.name}>
+                    <img src={e.image} alt="" />
+                    <code>{e.name}</code>
+                  </span>
+                ))}
+                {c.expressions.length > 12 && <span className="muted small">+{c.expressions.length - 12} more</span>}
+              </div>
+            ) : (
+              <p className="field-note">Extra portraits, each picked by a keyword such as angry or smug. They open on their own screen.</p>
+            )}
+          </div>
         )}
 
         <LimitedField label="Description" limit="character.description" rows={8} value={c.description} onChange={(v) => update({ description: v })} hint="Who they are, how they look, what they want. Use {{char}} and {{user}} for names." />

@@ -64,9 +64,10 @@ export function ChatView() {
   };
 
   const charName = character?.name ?? "Character";
-  // The header shows the expression from the character's latest reply.
+  // The header and the latest reply show the character's current look: the mood the player set, else the reply's own expression.
   const lastReply = [...messages].reverse().find((m) => m.role === "assistant");
-  const headerPortrait = portraitFor(character, lastReply ? rawMessageText(lastReply) : "");
+  const playerMood = character ? (story.moods[character.id] ?? "") : "";
+  const headerPortrait = portraitFor(character, lastReply ? rawMessageText(lastReply) : "", playerMood);
   const userName = persona?.name ?? "You";
 
   return (
@@ -130,7 +131,7 @@ export function ChatView() {
               return (
                 <article key={m.id} className={`msg ${m.role}`}>
                   <div className="who">
-                    {!isUser && character && <Avatar src={portraitFor(character, rawMessageText(m))} name={charName} size={20} />}
+                    {!isUser && character && <Avatar src={portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : "")} name={charName} size={20} />}
                     {isUser ? userName : charName}
                   </div>
                   {isEditing ? (

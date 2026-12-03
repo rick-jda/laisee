@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  expressionKeyword,
   expressionNameFromFile,
   findExpression,
   parseExpressions,
@@ -70,10 +71,54 @@ describe("picking a portrait", () => {
   });
 });
 
+describe("keywords and moods", () => {
+  const kit = {
+    id: "c3",
+    avatar: "data:main",
+    expressions: [
+      { name: "miserable", image: "data:miserable" },
+      { name: "Angry", image: "data:angry" },
+      { name: "very angry", image: "data:veryangry" },
+    ],
+  };
+
+  it("lowercases keywords and joins their words", () => {
+    expect(expressionKeyword("Very Angry!")).toBe("veryangry");
+    expect(expressionKeyword("  Smug_face ")).toBe("smugface");
+    expect(expressionKeyword("Être")).toBe("être");
+  });
+
+  it("picks the first keyword found in a mood, reading left to right", () => {
+    expect(findExpression(kit, "Angry and miserable")?.image).toBe("data:angry");
+    expect(findExpression(kit, "miserable, then angry")?.image).toBe("data:miserable");
+    expect(findExpression(kit, "a bit ANGRY.")?.image).toBe("data:angry");
+    expect(findExpression(kit, "calm")).toBeNull();
+  });
+
+  it("prefers a whole match, then the longest run of words", () => {
+    expect(findExpression(kit, "Very angry")?.image).toBe("data:veryangry");
+    expect(findExpression(kit, "very angry and miserable")?.image).toBe("data:veryangry");
+    expect(findExpression(kit, "veryangry")?.image).toBe("data:veryangry");
+  });
+
+  it("lets the player's mood win over the reply's tag, and falls back when it matches nothing", () => {
+    const raw = "<laisee-face>miserable</laisee-face>Hi";
+    expect(portraitFor(kit, raw, "Angry and miserable")).toBe("data:angry");
+    expect(portraitFor(kit, raw, "Sleepy")).toBe("data:miserable");
+    expect(portraitFor(kit, raw)).toBe("data:miserable");
+    expect(portraitFor(kit, "<laisee-face>angry and sad</laisee-face>Hi")).toBe("data:angry");
+  });
+
+  it("tells the model the tidy keywords", () => {
+    expect(usableExpressions(kit).map((e) => e.name)).toEqual(["miserable", "angry", "veryangry"]);
+  });
+});
+
 describe("expression helpers", () => {
   it("names an expression after its file, dropping the character's name", () => {
     expect(expressionNameFromFile("angry.png")).toBe("angry");
-    expect(expressionNameFromFile("Mira_Blushing-Hard.webp", "Mira")).toBe("blushing hard");
+    expect(expressionNameFromFile("Mira_Blushing-Hard.webp", "Mira")).toBe("blushinghard");
+    expect(expressionNameFromFile("Mira.png", "Mira")).toBe("mira");
   });
 
   it("reads stored lists and ignores junk", () => {

@@ -180,11 +180,16 @@ function BuilderText({ text }: { text: string }) {
 
 /** A card the builder wrote; opens it in the side pane if it's still in the campaign. */
 function CardChip({ kind, title, onOpen }: { kind: CampaignKind; title: string; onOpen: (id: string) => void }) {
-  const card = useStore((s) => s.campaign.cards.find((c) => sameCard(c, { kind, title })));
+  // A side character typed just "character" was added as an NPC.
+  const card = useStore((s) =>
+    s.campaign.cards.find((c) => sameCard(c, { kind, title }) && (kind !== "character" || c.title.trim().toLowerCase() === title.trim().toLowerCase())) ??
+    (kind === "character" ? (s.campaign.cards.find((c) => sameCard(c, { kind: "npc", title })) ?? s.campaign.cards.find((c) => c.kind === "character")) : undefined),
+  );
+  const shownKind = card?.kind ?? kind;
   const label = (
     <>
-      <span className={`type-badge ${kind}`}>{KIND_INFO[kind].label}</span>
-      {title !== KIND_INFO[kind].label && title}
+      <span className={`type-badge ${shownKind}`}>{KIND_INFO[shownKind].label}</span>
+      {title !== KIND_INFO[shownKind].label && title}
     </>
   );
   return card ? (

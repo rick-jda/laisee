@@ -26,7 +26,10 @@ import type { ChatTurn } from "./types";
 
 export const CARD_TAG = "lmrp-card";
 
-/** "character" is the story's main character, "opening" its first message. */
+/**
+ * "character" is the story's main character (written main_character by the
+ * builder), "opening" its first message.
+ */
 export type CampaignKind = "character" | "opening" | CardType;
 export const CAMPAIGN_KINDS: CampaignKind[] = ["character", "premise", "opening", "location", "npc", "lore", "item", "rule", "custom"];
 
@@ -80,10 +83,8 @@ export const SEEDS = [
 ];
 
 const KIND_ALIASES: Record<string, CampaignKind> = {
-  character: "character",
   "main character": "character",
   protagonist: "character",
-  companion: "character",
   opening: "opening",
   "opening scene": "opening",
   "first message": "opening",
@@ -103,9 +104,28 @@ const KIND_ALIASES: Record<string, CampaignKind> = {
   custom: "custom",
 };
 
+/** Type names that could mean any character, not only the main one. */
+const LOOSE_CHARACTER = ["character", "companion"];
+
+const normalType = (raw: string) =>
+  raw
+    .trim()
+    .toLowerCase()
+    .replace(/[*`"]/g, "")
+    .replace(/^_+|_+$/g, "")
+    .replace(/[_\s-]+/g, " ")
+    .replace(/\s+card$/, "");
+
 export function kindOf(raw: string): CampaignKind | null {
-  return KIND_ALIASES[raw.trim().toLowerCase().replace(/[*_`"]/g, "").replace(/\s+card$/, "")] ?? null;
+  const t = normalType(raw);
+  return LOOSE_CHARACTER.includes(t) ? "character" : (KIND_ALIASES[t] ?? null);
 }
+
+/** A card as read from the builder's reply, before it joins the campaign. */
+export type WrittenCard = Omit<CampaignCard, "id"> & {
+  /** Typed just "character": the main character, or a side character if another main character exists. */
+  loose?: boolean;
+};
 
 const BLOCK_RE = new RegExp(`<${CARD_TAG}>([\\s\\S]*?)</${CARD_TAG}>`, "gi");
 /** Some models write the card as a Markdown code block labelled lmrp-card instead of in tags. */
@@ -117,8 +137,8 @@ const OPEN_FENCE_RE = new RegExp(`^\`\`\`[ \\t]*${CARD_TAG}`, "i");
  * While a card is still streaming in, `writing` is true and the half-written
  * block is hidden.
  */
-export function splitCampaignReply(raw: string): { text: string; cards: Omit<CampaignCard, "id">[]; writing: boolean } {
-  const cards: Omit<CampaignCard, "id">[] = [];
+export function splitCampaignReply(raw: string): { text: string; cards: WrittenCard[]; writing: boolean } {
+  const cards: WrittenCard[] = [];
   const take = (whole: string, body: string) => {
     const card = parseCardBlock(body);
     if (!card) return whole;
@@ -155,7 +175,7 @@ export function splitCampaignReply(raw: string): { text: string; cards: Omit<Cam
 }
 
 /** Reads the inside of one card block. Returns null when it has no usable type or text. */
-export function parseCardBlock(body: string): Omit<CampaignCard, "id"> | null {
+export function parseCardBlock(body: string): WrittenCard | null {
   const fields: Record<string, string> = {};
   const content: string[] = [];
   let inContent = false;
@@ -189,6 +209,7 @@ export function parseCardBlock(body: string): Omit<CampaignCard, "id"> | null {
       .split(",")
       .map((k) => k.trim())
       .filter(Boolean),
+    ...(kind === "character" && LOOSE_CHARACTER.includes(normalType(fields.type ?? "")) ? { loose: true } : {}),
   };
 }
 
@@ -197,12 +218,26 @@ export const sameCard = (a: Pick<CampaignCard, "kind" | "title">, b: Pick<Campai
   a.kind === b.kind && (SINGLE.includes(a.kind) || a.title.trim().toLowerCase() === b.title.trim().toLowerCase());
 
 /**
+ * Where a written card lands. A card typed just "character" whose name differs
+ * from the main character already in the campaign is a side character, so it
+ * becomes an NPC instead of replacing the main character.
+ */
+export function placeCard(existing: Pick<CampaignCard, "kind" | "title">[], card: WrittenCard): Omit<CampaignCard, "id"> {
+  const { loose, ...rest } = card;
+  const main = existing.find((c) => c.kind === "character");
+  if (!loose || !main || main.title.trim().toLowerCase() === card.title.trim().toLowerCase()) return rest;
+  const content = rest.personality.trim() ? `${rest.content}\nPersonality: ${rest.personality.trim()}` : rest.content;
+  return { ...rest, kind: "npc", content, personality: "", keywords: rest.keywords.length ? rest.keywords : [rest.title] };
+}
+
+/**
  * Adds newly written cards to the campaign. A card with the same type and title
  * (or a second main character, premise or opening) replaces the old one in place.
  */
-export function mergeCards(existing: CampaignCard[], incoming: Omit<CampaignCard, "id">[], makeId: () => string): CampaignCard[] {
+export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], makeId: () => string): CampaignCard[] {
   const out = [...existing];
-  for (const card of incoming) {
+  for (const written of incoming) {
+    const card = placeCard(out, written);
     const i = out.findIndex((c) => sameCard(c, card));
     if (i >= 0) out[i] = { ...card, id: out[i]!.id };
     else out.push({ ...card, id: makeId() });
@@ -212,11 +247,11 @@ export function mergeCards(existing: CampaignCard[], incoming: Omit<CampaignCard
 
 export function builderSystemPrompt(cards: CampaignCard[]): string {
   const kinds = [
-    `- character: the main character the player will talk to, played by the model. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters).`,
+    `- main_character: the main character the player will talk to, played by the model. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters).`,
     `- premise: the story's setup, genre and tone. One per campaign (up to ${LIMITS.premise}).`,
     `- opening: the opening scene, the story's first message. Written as the storyteller would write it, addressed to the player's character as "you", ending at a moment where the player can act (up to ${LIMITS["character.firstMessage"]}).`,
     `- location: a place the story can be in. The first location is where the story starts (up to ${LIMITS.location}).`,
-    `- npc: a side character the player may meet (up to ${LIMITS.npc}).`,
+    `- npc: a side character the player may meet (up to ${LIMITS.npc}). A campaign has at most one main_character; everyone else is an npc.`,
     `- lore: world facts, history, factions or magic (up to ${LIMITS.lore}).`,
     `- item: an object that matters to the plot (up to ${LIMITS.item}).`,
     `- rule: how the story should be written, such as point of view or things to avoid (up to ${LIMITS.rule}).`,
@@ -254,7 +289,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     lines.push("", "Cards written so far (the player may have edited or deleted some since; these versions are current, and a card missing from this list was deleted, so don't write it again unless the player asks):");
     for (const c of cards) {
       const extra = c.kind === "character" && c.personality ? `\npersonality: ${c.personality}` : "";
-      lines.push(`[${c.kind}] ${c.title}${extra}\n${c.content}`);
+      lines.push(`[${c.kind === "character" ? "main_character" : c.kind}] ${c.title}${extra}\n${c.content}`);
     }
   } else {
     lines.push("", "No cards have been written yet.");

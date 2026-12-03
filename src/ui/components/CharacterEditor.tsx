@@ -107,6 +107,16 @@ export function CharacterEditor({ id }: { id: string | null }) {
               Save and start story
             </button>
           )}
+          {existing && !isNarrator(c.id) && (
+            <button
+              onClick={async () => {
+                if (await save()) setView({ name: "cards", create: "persona", from: c.id });
+              }}
+              title="Make a persona from this character, so you can play as them. The model shortens the card; the card stays as it is."
+            >
+              Turn into persona
+            </button>
+          )}
           <button className="primary" onClick={() => void save()}>
             Save
           </button>

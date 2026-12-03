@@ -279,7 +279,7 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .char-info h2 { margin: 0 0 4px; font-size: 16px; }
 .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.char-actions { grid-column: span 2; display: flex; gap: 8px; }
+.char-actions { grid-column: span 2; display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
 .avatar { border-radius: 50%; object-fit: cover; flex: none; display: inline-grid; place-items: center; }
 .avatar.placeholder { background: var(--user-bubble); color: var(--accent); font-weight: 700; }
 .avatar-btn { padding: 0; border: none; background: none; border-radius: 50%; }

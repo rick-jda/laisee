@@ -50,10 +50,12 @@ export type View =
   /** A character's expressions, or a persona's when persona is true. */
   | { name: "expressions"; id: string; persona?: boolean }
   /**
-   * id opens that card or persona; create: "persona" opens a new persona.
-   * attachTo: a story id. Opens a new card that's added to that story when saved, then returns to its chat.
+   * id opens that card or persona; create: "persona" opens a new persona, filled in
+   * from the character `from` when given.
+   * attachTo: a story id. Opens a new card that's added to that story when saved (or a
+   * new persona that becomes its Playing as), then returns to its chat.
    */
-  | { name: "cards"; id?: string | null; create?: "persona"; attachTo?: string }
+  | { name: "cards"; id?: string | null; create?: "persona"; from?: string; attachTo?: string }
   | { name: "campaign" };
 
 interface State {

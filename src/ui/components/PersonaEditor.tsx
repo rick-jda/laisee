@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { bytesToDataUrl } from "../../core/cards/png";
 import type { Persona } from "../../core/cards/types";
 import { isNarrator } from "../../core/narrator";
@@ -12,15 +12,29 @@ import { LimitedField } from "./LimitedField";
  * name and description with every reply. A new persona can start from a
  * character card, which the model shortens; the card itself is left as it is.
  */
-export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (p: Persona | null) => void }) {
+export function PersonaEditor({
+  persona,
+  onDone,
+  attachTo = null,
+  fromCharacter,
+}: {
+  persona: Persona;
+  onDone: (p: Persona | null) => void;
+  /** A story this new persona is made for: saving makes it the story's Playing as and returns to its chat. */
+  attachTo?: { id: string; title: string } | null;
+  /** A character to fill this new persona in from, as soon as it opens ("Turn into persona"). */
+  fromCharacter?: string;
+}) {
   const exists = useStore((s) => s.personas.some((p) => p.id === persona.id));
   const isDefault = useStore((s) => s.defaultPersonaId === persona.id);
   const characters = useStore((s) => s.characters);
   const cards = useStore((s) => s.cards);
-  const expressions = useStore((s) => s.personas.find((x) => x.id === persona.id)?.expressions) ?? [];
-  const { savePersona, deletePersona, setDefaultPersona, setNotice, setError, summarizePersona, setView } = useStore.getState();
+  // Saved expressions (edited on their own screen), else ones copied in from a character card.
+  const storedExpressions = useStore((s) => s.personas.find((x) => x.id === persona.id)?.expressions);
+  const { savePersona, deletePersona, setDefaultPersona, setNotice, setError, summarizePersona, setView, updateStory } = useStore.getState();
   const avatarInput = useRef<HTMLInputElement>(null);
   const [p, setP] = useState(persona);
+  const expressions = storedExpressions ?? p.expressions ?? [];
   const [armed, setArmed] = useState(false);
   /** Where the text came from, when it was made from a character card. */
   const [madeFrom, setMadeFrom] = useState<string | null>(null);
@@ -29,6 +43,15 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
 
   const mains = characters.filter((c) => !isNarrator(c.id));
   const npcs = cards.filter((c) => c.type === "npc");
+
+  // "Turn into persona" from the Characters library: fill in from that character once, on opening.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!fromCharacter || started.current) return;
+    started.current = true;
+    void fromCard(`character:${fromCharacter}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromCharacter]);
 
   /** Saves; returns false when it can't (no name yet). */
   const store = async (quiet = false): Promise<boolean> => {
@@ -41,6 +64,13 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
     const current = useStore.getState().personas.find((x) => x.id === p.id);
     const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [] };
     await savePersona(saved);
+    // Made from a story's chat: it becomes the story's persona, and the story carries on where it was.
+    if (!quiet && attachTo && useStore.getState().activeStoryId === attachTo.id) {
+      await updateStory({ personaId: saved.id });
+      setNotice(`Saved ${name}. You're now playing as ${name} in this story.`);
+      setView({ name: "chat" });
+      return true;
+    }
     if (!quiet) {
       setNotice(`Saved ${name}.`);
       onDone(saved);
@@ -60,8 +90,8 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
   };
 
   /** "Start from a character card": the model shortens the card into the description. */
-  async function fromCard() {
-    const [kind, id] = sourceKey.split(":");
+  async function fromCard(key = sourceKey) {
+    const [kind, id] = key.split(":");
     const main = kind === "character" ? mains.find((c) => c.id === id) : undefined;
     const npc = kind === "npc" ? npcs.find((c) => c.id === id) : undefined;
     const src = main
@@ -79,8 +109,11 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
           : summary.how === "cut"
             ? `No model answered, so this is ${src.name}'s description cut at a sentence.`
             : `Copied from ${src.name}'s card, which was already short.`;
-      setP((x) => ({ ...x, name: src.name, description: summary.description }));
-      setMadeFrom(`${how} The card itself is unchanged. Adjust anything you like, then save.`);
+      // A main character's portrait and expressions come along, so the persona looks the same.
+      const looks = main ? { avatar: main.avatar, expressions: main.expressions ?? [] } : {};
+      setP((x) => ({ ...x, name: src.name, description: summary.description, ...looks }));
+      const pictures = main?.avatar || main?.expressions?.length ? " Its portrait and expressions were copied too." : "";
+      setMadeFrom(`${how}${pictures} The card itself is unchanged. Adjust anything you like, then save.`);
       setSourceKey("");
     } finally {
       setWorking(false);
@@ -89,6 +122,16 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
 
   return (
     <div className="card-editor persona-editor">
+      {attachTo && (
+        <div className="attach-note small">
+          <span>
+            When you save, you'll play as this persona in <strong>{attachTo.title || "your story"}</strong>. The story carries on where you left it.
+          </span>
+          <button className="small-btn" onClick={() => setView({ name: "chat" })}>
+            Back to story
+          </button>
+        </div>
+      )}
       <div className="section-head">
         <span className="type-badge persona">Persona</span>
         {exists &&

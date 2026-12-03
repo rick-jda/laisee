@@ -14,6 +14,8 @@ Features deliberately left out of LAISEE v1, to revisit in later builds. The v1 
   - **Yes:** the model immediately sends a message of its own that carries the story from the current location to the new one (for example, describing how the player's character runs off to the target location), and the scene then switches.
   - **No:** the dropdown switches back to the previous location, so the current location in the story and the location shown in the UI never disagree.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
+- **Create sequel.** Start a new story that continues a current one, so a long story doesn't run into an overflowing chronicle. The sequel starts fresh but keeps access to the prequel's essential plot points and, more importantly, what changed along the way: character development (aging, new scars or skills, shifted goals), altered relationships, and world changes such as destroyed or transformed locations and lore that moved on.
+  - **Design the translation layer first.** Before building this, discuss and agree how the prequel is carried into the sequel. Open questions: what gets carried over and how it's condensed (plot summary, character and relationship changes, world changes), whether changes become new versions of the cards or sequel-only overrides so the prequel's cards stay intact (linked versus separate-copy cards already exist for NPCs), how much the player reviews and edits before the sequel starts, and how it all fits the sequel's context budget.
 
 ## Character cards
 

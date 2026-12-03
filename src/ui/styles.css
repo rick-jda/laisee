@@ -179,7 +179,13 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 
 .messages { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .empty { margin: auto; text-align: center; }
-.msg { max-width: 760px; width: 100%; margin: 0 auto; }
+.msg { max-width: 760px; width: 100%; margin: 0 auto; display: grid; column-gap: 0; }
+.msg-body { min-width: 0; }
+.msg-portrait { padding-top: 20px; }
+.msg-portrait.left:not(:empty) { padding-right: 12px; }
+.msg-portrait.right:not(:empty) { padding-left: 12px; }
+.msg-portrait .avatar { box-shadow: 0 1px 4px rgb(0 0 0 / 0.15); position: sticky; top: 0; }
+.msg.user .who { flex-direction: row-reverse; justify-content: flex-start; margin: 0 2px 4px 0; }
 .who { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 4px 2px; }
 .bubble {
   white-space: pre-wrap;
@@ -481,3 +487,4 @@ button.card-chip:hover { border-color: var(--accent); }
 .row-tight { display: inline-flex; gap: 6px; flex-shrink: 0; }
 .row-tight button { white-space: nowrap; }
 .attach-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); padding: 6px 10px; border-radius: 6px; margin-bottom: 12px; }
+.persona-portrait { display: flex; flex-direction: column; align-items: center; gap: 4px; }

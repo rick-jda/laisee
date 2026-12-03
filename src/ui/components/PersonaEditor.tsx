@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { bytesToDataUrl } from "../../core/cards/png";
 import type { Persona } from "../../core/cards/types";
 import { isNarrator } from "../../core/narrator";
 import { PERSONA_TARGET } from "../../core/persona";
 import { useStore } from "../store";
+import { Avatar } from "./Avatar";
 import { LimitedField } from "./LimitedField";
 
 /**
@@ -15,7 +17,9 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
   const isDefault = useStore((s) => s.defaultPersonaId === persona.id);
   const characters = useStore((s) => s.characters);
   const cards = useStore((s) => s.cards);
-  const { savePersona, deletePersona, setDefaultPersona, setNotice, setError, summarizePersona } = useStore.getState();
+  const expressions = useStore((s) => s.personas.find((x) => x.id === persona.id)?.expressions) ?? [];
+  const { savePersona, deletePersona, setDefaultPersona, setNotice, setError, summarizePersona, setView } = useStore.getState();
+  const avatarInput = useRef<HTMLInputElement>(null);
   const [p, setP] = useState(persona);
   const [armed, setArmed] = useState(false);
   /** Where the text came from, when it was made from a character card. */
@@ -26,16 +30,33 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
   const mains = characters.filter((c) => !isNarrator(c.id));
   const npcs = cards.filter((c) => c.type === "npc");
 
-  const save = async () => {
+  /** Saves; returns false when it can't (no name yet). */
+  const store = async (quiet = false): Promise<boolean> => {
     const name = p.name.trim();
     if (!name) {
       setError("Give the persona a name first.");
+      return false;
+    }
+    // Expressions are edited on their own screen, so keep whatever is saved there.
+    const current = useStore.getState().personas.find((x) => x.id === p.id);
+    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [] };
+    await savePersona(saved);
+    if (!quiet) {
+      setNotice(`Saved ${name}.`);
+      onDone(saved);
+    }
+    return true;
+  };
+  const save = () => store();
+
+  const pickAvatar = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setError("That image is over 8 MB. Pick a smaller one.");
       return;
     }
-    const saved = { ...p, name };
-    await savePersona(saved);
-    setNotice(`Saved ${name}.`);
-    onDone(saved);
+    const avatar = bytesToDataUrl(new Uint8Array(await file.arrayBuffer()), file.type || "image/png");
+    setP((x) => ({ ...x, avatar }));
   };
 
   /** "Start from a character card": the model shortens the card into the description. */
@@ -83,10 +104,53 @@ export function PersonaEditor({ persona, onDone }: { persona: Persona; onDone: (
       </div>
       <p className="muted small">Who you play as. The model sees the name and description with every reply, so a short one leaves more room for the story.</p>
       {madeFrom && <p className="draft-note small">{madeFrom}</p>}
-      <label className="stack">
-        Name
-        <input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ash" />
-      </label>
+      <div className="editor-top">
+        <div className="persona-portrait">
+          <button className="avatar-btn" onClick={() => avatarInput.current?.click()} title="Change portrait">
+            <Avatar src={p.avatar ?? ""} name={p.name} size={88} />
+          </button>
+          {p.avatar ? (
+            <button className="link small" onClick={() => setP({ ...p, avatar: "" })}>
+              Remove
+            </button>
+          ) : (
+            <span className="muted small">Add portrait</span>
+          )}
+        </div>
+        <input ref={avatarInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => void pickAvatar(e.target.files?.[0])} />
+        <div className="grow">
+          <label className="stack">
+            Name
+            <input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ash" />
+          </label>
+          <div className="field expressions-summary">
+            <div className="field-head">
+              <span>Expressions</span>
+              <button
+                className="small-btn"
+                onClick={async () => {
+                  if (await store(true)) setView({ name: "expressions", id: p.id, persona: true });
+                }}
+              >
+                {expressions.length ? "Edit expressions" : "Add expressions"}
+              </button>
+            </div>
+            {expressions.length ? (
+              <div className="expressions-strip">
+                {expressions.slice(0, 8).map((e, i) => (
+                  <span key={i} className="expressions-chip" title={e.name}>
+                    <img src={e.image} alt="" />
+                    <code>{e.name}</code>
+                  </span>
+                ))}
+                {expressions.length > 8 && <span className="muted small">+{expressions.length - 8} more</span>}
+              </div>
+            ) : (
+              <p className="field-note">Extra portraits beside your messages, picked by your mood or by an action like *grins*.</p>
+            )}
+          </div>
+        </div>
+      </div>
       <LimitedField
         label="Description"
         limit="persona"

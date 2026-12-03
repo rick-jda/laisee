@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Db } from "../db/types";
 
 /** Keep in step with the list in src-tauri/src/lib.rs. */
-export const MIGRATIONS = ["0001_init.sql", "0002_characters_and_cards.sql", "0003_chronicle.sql", "0004_tone_and_mood.sql", "0005_rename_to_laisee.sql", "0006_expressions.sql"];
+export const MIGRATIONS = ["0001_init.sql", "0002_characters_and_cards.sql", "0003_chronicle.sql", "0004_tone_and_mood.sql", "0005_rename_to_laisee.sql", "0006_expressions.sql", "0007_persona_portraits.sql"];
 
 /** An in-memory SQLite database with LAISEE's migrations applied, for tests. */
 export function memoryDb(): Db {

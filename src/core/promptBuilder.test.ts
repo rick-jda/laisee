@@ -225,6 +225,12 @@ describe("tone and mood", () => {
     expect(systemOf(r)).toContain("## Tamsin\nThe village baker.\nTamsin is currently suspicious of everyone.");
     expect(r.overrides).toEqual(["Tamsin is currently suspicious of everyone."]);
   });
+
+  it("puts the player's own mood after their persona", () => {
+    const r = buildPrompt(base({ moods: { p: "Nervous" } }));
+    expect(systemOf(r)).toContain("## Ash\nA courier with a debt.\nAsh is currently nervous.");
+    expect(r.overrides).toEqual(["Ash is currently nervous."]);
+  });
 });
 
 describe("character's thoughts", () => {

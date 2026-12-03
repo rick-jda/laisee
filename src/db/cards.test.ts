@@ -109,7 +109,14 @@ describe("characters and cards", () => {
     const ash = { id: newId(), name: "Ash", description: "A courier." };
     await r.savePersona(ash);
     await r.savePersona({ ...ash, description: "A courier with a debt." });
-    expect(await r.listPersonas()).toEqual([{ ...ash, description: "A courier with a debt." }]);
+    expect(await r.listPersonas()).toEqual([{ ...ash, description: "A courier with a debt.", avatar: "", expressions: [] }]);
+  });
+
+  it("saves a persona's portrait and expressions", async () => {
+    const r = repo();
+    const p = { id: newId(), name: "Ash", description: "A courier.", avatar: "data:image/png;base64,AA", expressions: [{ name: "grin", image: "data:image/png;base64,BB" }] };
+    await r.savePersona(p);
+    expect(await r.listPersonas()).toEqual([p]);
   });
 });
 

@@ -350,14 +350,18 @@ export class Repo {
   // Personas
 
   async listPersonas(): Promise<Persona[]> {
-    return this.db.select<Persona[]>("SELECT id, name, description FROM personas ORDER BY created_at");
+    const rows = await this.db.select<{ id: string; name: string; description: string; avatar: string; expressions: string }[]>(
+      "SELECT id, name, description, avatar, expressions FROM personas ORDER BY created_at",
+    );
+    return rows.map((r) => ({ ...r, avatar: r.avatar ?? "", expressions: parseExpressions(r.expressions) }));
   }
 
   async savePersona(p: Persona): Promise<void> {
     await this.db.execute(
-      `INSERT INTO personas (id, name, description, created_at) VALUES ($1, $2, $3, $4)
-       ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description`,
-      [p.id, p.name, p.description, this.now()],
+      `INSERT INTO personas (id, name, description, avatar, expressions, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
+         avatar = excluded.avatar, expressions = excluded.expressions`,
+      [p.id, p.name, p.description, p.avatar ?? "", JSON.stringify(p.expressions ?? []), this.now()],
     );
   }
 

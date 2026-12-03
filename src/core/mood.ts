@@ -90,7 +90,7 @@ export function parseMoods(json: string | null | undefined): MoodMap {
 export interface MoodTarget {
   id: string;
   name: string;
-  kind: "character" | "npc";
+  kind: "character" | "npc" | "persona";
 }
 
 /**

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor } from "../../core/mood";
+import { TONE_PRESETS, isListedMood, isTonePreset, lastTalkedTo, moodTargets, moodsFor, type MoodTarget } from "../../core/mood";
 import { storyCharacter } from "../../core/narrator";
 import { latestThought } from "../../core/thoughts";
 import { messageText, rawMessageText } from "../../db/repo";
@@ -19,6 +19,7 @@ export function ToneMoodBar() {
   const storyCardIds = useStore((s) => s.storyCardIds);
   const messages = useStore((s) => s.messages);
   const thoughtsOn = useStore((s) => s.thoughtsOn);
+  const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
   const { setTone, setMood } = useStore.getState();
   const [pickedId, setPickedId] = useState<string | null>(null);
 
@@ -31,14 +32,18 @@ export function ToneMoodBar() {
   const thought = thoughtsOn ? latestThought(messages.map((m) => ({ role: m.role, raw: rawMessageText(m) }))) : null;
   // In a Narrator story the latest thoughts name who spoke last, which beats guessing from names in the text.
   const thinker = thought?.who ? targets.find((t) => sameName(t.name, thought.who)) : undefined;
+  // The player's own persona can have a mood too: it picks their portrait and tells the model.
+  const options: MoodTarget[] = persona ? [...targets, { id: persona.id, name: persona.name, kind: "persona" }] : targets;
   const target =
-    targets.find((t) => t.id === pickedId) ??
+    options.find((t) => t.id === pickedId) ??
     thinker ??
     lastTalkedTo(
       targets,
       cards,
       messages.map((m) => ({ content: messageText(m) })),
-    );
+    ) ??
+    // Nobody to guess yet: the first in the list, which is what the menu shows.
+    options[0];
   const mood = target ? (story.moods[target.id] ?? "") : "";
 
   return (
@@ -58,7 +63,7 @@ export function ToneMoodBar() {
       </label>
       <span className="tm-field">
         <span className="tm-label">Mood</span>
-        {targets.length ? (
+        {options.length ? (
           <>
             <select
               aria-label="Character"
@@ -66,10 +71,10 @@ export function ToneMoodBar() {
               onChange={(e) => setPickedId(e.target.value)}
               title="Whose mood to set"
             >
-              {targets.map((t) => (
+              {options.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
-                  {t.kind === "npc" ? " (NPC)" : ""}
+                  {t.kind === "npc" ? " (NPC)" : t.kind === "persona" ? " (you)" : ""}
                 </option>
               ))}
             </select>

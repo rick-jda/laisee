@@ -23,6 +23,14 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
 - **Export as CharX.** Write the zip format too, for apps that prefer it over PNG.
 - **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
 
+## Expressions
+
+- **Foreign language support.** Expressions are built around English today. What already works in any language: keywords and "Also matches" words keep accented and non-Latin letters (`Être`, `怒り`), an exact keyword in a mood or \*action\* matches, and the model can name any keyword in its hidden tag. The gaps:
+  - **Mood families beyond English.** The near-synonym fallback (`src/core/moodFamilies.ts`, "amused" → `happy`) only knows English words. Add tables for other languages, chosen by a language setting (per story or app-wide), or let players add their own families.
+  - **Languages without spaces.** Moods are split into words at spaces and punctuation, so a Japanese, Chinese or Thai mood reads as one long word and only matches a keyword that is the whole phrase. Split with `Intl.Segmenter` instead.
+  - **Word forms.** Matching is exact, so inflected forms (French `fâchée` vs `fâché`, German `wütend`/`wütender`) miss unless listed under "Also matches". Consider light per-language stemming, and optionally ignoring accents (`fache` = `fâché`).
+  - **Phrase breaks.** Phrases end at Latin punctuation; add full-width and other scripts' marks (`、。！？`, `؟`, `।`).
+
 ## Platform
 
 - **Signed installers.** Apple Developer ID signing and notarization for macOS ($99/year), and a code-signing certificate for Windows, so players don't see "unidentified developer" warnings.

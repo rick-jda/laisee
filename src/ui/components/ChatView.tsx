@@ -10,7 +10,7 @@ import { ChatRail, ContextMeter } from "./ChatRail";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
-import { ThoughtsStrip } from "./ThoughtsStrip";
+import { readThoughtsPlace, saveThoughtsPlace, ThoughtsStrip, type ThoughtsPlace } from "./ThoughtsStrip";
 import { ToneMoodBar } from "./ToneMoodBar";
 
 /** Size of the large portraits beside messages, in pixels. */
@@ -29,6 +29,11 @@ export function ChatView() {
   const [draft, setDraft] = useState("");
   const [showScene, setShowScene] = useState(true);
   const [inspecting, setInspecting] = useState(false);
+  const [thoughtsPlace, setThoughtsPlace] = useState<ThoughtsPlace>(readThoughtsPlace);
+  const moveThoughts = (place: ThoughtsPlace) => {
+    setThoughtsPlace(place);
+    saveThoughtsPlace(place);
+  };
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const memory = useMemoryView();
@@ -119,7 +124,7 @@ export function ChatView() {
           </div>
           <ToneMoodBar />
         </header>
-        <ThoughtsStrip />
+        {thoughtsPlace === "top" && <ThoughtsStrip place="top" onMove={moveThoughts} />}
 
         <div className="messages-wrap">
         <div className={`messages ${messages.length > 1 ? "with-rail" : ""}`} ref={scrollerRef}>
@@ -244,7 +249,8 @@ export function ChatView() {
         <ChatRail messages={messages} scroller={scrollerRef} memory={memory} names={{ user: userName, char: charName }} />
         </div>
 
-        <footer className="composer">
+        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" onMove={moveThoughts} />}
+        <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

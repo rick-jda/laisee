@@ -227,7 +227,7 @@ function moodPhrases(text: string): string[] {
  * no portrait at all.
  */
 export function portraitFor(
-  character: Pick<Character, "id" | "avatar" | "expressions"> | null | undefined,
+  character: (Pick<Character, "id" | "avatar" | "expressions"> & { sprites?: Expression[] }) | null | undefined,
   raw: string | null | undefined,
   playerMood = "",
 ): string {
@@ -235,7 +235,18 @@ export function portraitFor(
   const named = raw ? stripFace(raw).face : "";
   // "none" means the model found no close expression, so the main portrait shows.
   const face = expressionKeyword(named) === NO_FACE ? "" : named;
-  return (findExpression(character, playerMood) ?? findExpression(character, face))?.image || character.avatar;
+  return (findExpression(character, playerMood) ?? findExpression(character, face) ?? viaSprite(character, face))?.image || character.avatar;
+}
+
+/**
+ * The model may name a sprite that has no expression of its own (see
+ * faceNames in sprites.ts). Then the sprite's "also matches" words pick the
+ * portrait, so the chat shows the look the Visual Novel stage showed.
+ */
+function viaSprite(character: Pick<Character, "id" | "expressions"> & { sprites?: Expression[] }, face: string): Expression | null {
+  if (!face || !character.sprites?.length) return null;
+  const sprite = findExpression({ id: character.id, expressions: character.sprites }, face, { families: false });
+  return sprite?.also?.length ? findExpression(character, sprite.also.join(", ")) : null;
 }
 
 /** What the system prompt asks for when the character has expressions. */

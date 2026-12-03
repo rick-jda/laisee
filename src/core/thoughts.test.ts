@@ -11,6 +11,7 @@ import {
   thoughtsInstruction,
   visibleText,
   withThought,
+  continuedReply,
 } from "./thoughts";
 
 const reply = `"You're late," she says, sliding a mug across the bar.
@@ -224,5 +225,26 @@ describe("the player's own thoughts", () => {
   it("asks for first person", () => {
     expect(thoughtsInstruction({ narrator: true, moods: ["Calm"] })).toMatch(/first person/);
     expect(thoughtsInstruction({ narrator: true, moods: ["Calm"] })).toMatch(/never \{\{user\}\}/);
+  });
+});
+
+describe("continuing a cut-off reply", () => {
+  it("keeps the reply's expression and thoughts when the continuation has none", () => {
+    const before = "<laisee-face>smug</laisee-face>\nShe leans in and\n\n<laisee-inner>\nthoughts: Got him.\n</laisee-inner>";
+    const out = continuedReply(before, "She leans in and whispers.");
+    expect(splitReply(out).face).toBe("smug");
+    expect(splitReply(out).thought?.text).toBe("Got him.");
+    expect(visibleText(out)).toBe("She leans in and whispers.");
+    expect(out.startsWith("<laisee-face>smug</laisee-face>\n")).toBe(true);
+  });
+
+  it("takes the continuation's own expression when it names one", () => {
+    const out = continuedReply("<laisee-face>smug</laisee-face>\nShe leans in and", "She leans in and <laisee-face>angry</laisee-face>\nsnaps.");
+    expect(splitReply(out).face).toBe("angry");
+    expect(out.startsWith("<laisee-face>angry</laisee-face>\n")).toBe(true);
+  });
+
+  it("adds no tag to a reply that never had one", () => {
+    expect(continuedReply("She leans in and", "She leans in and whispers.")).toBe("She leans in and whispers.");
   });
 });

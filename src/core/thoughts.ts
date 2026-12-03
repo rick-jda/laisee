@@ -146,6 +146,21 @@ export function withThought(raw: string, t: Thought | null): string {
   return t ? `${body}\n\n${formatThought(t)}` : body;
 }
 
+/**
+ * A reply after Continue: the words it had (`joined`, old words plus the new
+ * ones) keep the expression and thoughts of the reply as it was (`before`)
+ * unless the continuation brought its own. The expression tag goes back on
+ * the front, so the reply's portrait doesn't fall back to the main one.
+ */
+export function continuedReply(before: string, joined: string): string {
+  const old = splitReply(before);
+  const now = splitReply(joined);
+  const kept = withThought(joined, now.thought ?? old.thought);
+  const face = now.face || old.face;
+  const { text } = stripFace(kept);
+  return face ? `${faceTag(face)}\n${text}` : text;
+}
+
 /** "mira-inner" → "Mira"; our own tags name nobody. */
 function nameFromTag(tag: string): string {
   const name = tag.replace(/-inner$/i, "");

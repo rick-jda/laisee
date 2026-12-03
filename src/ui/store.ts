@@ -18,10 +18,10 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
-import { withFace } from "../core/expressions";
+import { faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
-import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought } from "../core/thoughts";
+import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
@@ -298,10 +298,14 @@ export const useStore = create<State>((set, get) => {
     // come back afterwards if the continuation brings none of its own.
     const before = mode === "continue" ? splitReply(rawMessageText(target)) : null;
     const base = before?.text ?? "";
-    const shown = (text: string): Message =>
-      mode === "swipe"
+    // While a continuation streams in, the reply keeps its expression on show.
+    const face = before?.face ? `${faceTag(before.face)}\n` : "";
+    const shown = (raw: string): Message => {
+      const text = face && raw ? face + raw : raw;
+      return mode === "swipe"
         ? { ...target, swipes: [...target.swipes, text], activeSwipe: target.swipes.length }
         : { ...target, swipes: target.swipes.map((s, i) => (i === target.activeSwipe ? text : s)) };
+    };
     set({ messages: get().messages.map((m) => (m.id === target.id ? shown(base) : m)) });
     // Swipe and continue rebuild the prompt as it was before this reply. A reply that
     // follows another reply (Continue on a finished one) is asked to move the scene on.
@@ -355,9 +359,7 @@ export const useStore = create<State>((set, get) => {
     }
     if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim());
     else if (mode === "continue") {
-      const joined = join(added);
-      const kept = before?.thought && !splitReply(joined).thought ? withThought(joined, before.thought) : joined;
-      finalMsg = await repo.setMessageText(target, kept);
+      finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)));
     } else finalMsg = await repo.setMessageText(target, added);
     set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null });
     return messageText(finalMsg);

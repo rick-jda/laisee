@@ -64,6 +64,9 @@ describe("picking a portrait", () => {
   it("falls back to the main portrait for a missing or unknown expression", () => {
     expect(portraitFor(mira, "<laisee-face>smug</laisee-face>Hi")).toBe("data:smug");
     expect(portraitFor(mira, "<laisee-face>sleepy</laisee-face>Hi")).toBe("data:main");
+    // A sprite-only keyword: its "also matches" words find the portrait.
+    const withSprites = { ...mira, sprites: [{ name: "blushing", image: "data:sprite", also: ["smug"] }] };
+    expect(portraitFor(withSprites, "<laisee-face>blushing</laisee-face>Hi")).toBe("data:smug");
     expect(portraitFor(mira, "Hi")).toBe("data:main");
     expect(portraitFor(mira, "<laisee-face>none</laisee-face>Hi")).toBe("data:main");
     expect(portraitFor({ ...mira, avatar: "" }, "Hi")).toBe("");

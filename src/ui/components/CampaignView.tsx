@@ -216,6 +216,17 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   const ready = plan.cards.length > 0 || !!plan.character || !!plan.opening;
   const ordered = CAMPAIGN_KINDS.flatMap((k) => cards.filter((c) => c.kind === k));
 
+  const create = async (mode: "talk" | "play") => {
+    setCreating(true);
+    try {
+      await createCampaign(mode);
+    } catch (err) {
+      setError(`Couldn't create the campaign: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const add = (kind: CampaignKind) => {
     const card: CampaignCard = { id: newId(), kind, title: kind === "opening" ? "Opening scene" : "", content: "", personality: "", keywords: [] };
     void saveCampaignCard(card);
@@ -225,27 +236,34 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   return (
     <aside className="scene campaign-pane" aria-label="Campaign cards">
       <div>
-        <button
-          className="primary wide-btn"
-          disabled={!ready || creating || streaming}
-          onClick={async () => {
-            setCreating(true);
-            try {
-              await createCampaign();
-            } catch (err) {
-              setError(`Couldn't create the campaign: ${err instanceof Error ? err.message : String(err)}`);
-            } finally {
-              setCreating(false);
-            }
-          }}
-        >
-          {creating ? "Creating…" : "Create campaign"}
-        </button>
-        <p className="muted small">
-          {ready
-            ? `Starts "${plan.title}", ${plan.character ? `with ${plan.character.name}` : "told by the Narrator"}${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}.`
-            : "Cards you agree on in the chat appear here."}
-        </p>
+        {plan.character ? (
+          <>
+            <div className="start-choice">
+              <button className="primary" disabled={creating || streaming} onClick={() => void create("talk")} title={`The model plays ${plan.character.name}; you play your own persona.`}>
+                Start talking to {plan.character.name}
+              </button>
+              <button className="primary" disabled={creating || streaming} onClick={() => void create("play")} title={`${plan.character.name} becomes your own character; the Narrator tells the story.`}>
+                Play as {plan.character.name}
+              </button>
+            </div>
+            <p className="muted small">
+              {creating
+                ? "Creating…"
+                : `Talk to ${plan.character.name}, played by the model, or play as ${plan.character.name} yourself with the Narrator telling the story. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.`}
+            </p>
+          </>
+        ) : (
+          <>
+            <button className="primary wide-btn" disabled={!ready || creating || streaming} onClick={() => void create("talk")}>
+              {creating ? "Creating…" : "Create campaign"}
+            </button>
+            <p className="muted small">
+              {ready
+                ? `Starts "${plan.title}", told by the Narrator${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}.`
+                : "Cards you agree on in the chat appear here."}
+            </p>
+          </>
+        )}
       </div>
 
       <div>

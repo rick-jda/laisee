@@ -77,7 +77,7 @@ export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; h
 };
 
 export const GREETING =
-  "Hi, I'm Lacy. Let's build a campaign together. Tell me what kind of story you'd like to play: a genre, a place, a character, or just a mood. I'll ask a few questions, suggest ideas, and write the cards with you. Each card shows up on the right, where you can change it. When it's ready, press Create campaign.";
+  "Hi, I'm Lacy. Let's build a campaign together. Tell me what kind of story you'd like to play: a genre, a place, a character, or just a mood. I'll ask a few questions, suggest ideas, and write the cards with you. Each card shows up on the right, where you can change it. When it's ready, start the campaign from the buttons on the right.";
 
 /** Story seeds offered before the player has written anything. */
 export const SEEDS = [
@@ -254,7 +254,7 @@ export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], ma
 
 export function builderSystemPrompt(cards: CampaignCard[]): string {
   const kinds = [
-    `- main_character: the main character the player will talk to, played by the model. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters).`,
+    `- main_character: the story's main character. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters). The player decides at the end whether to talk to this character (the model plays them) or to play as them (they become the player's own character).`,
     `- premise: the story's setup, genre and tone. One per campaign (up to ${LIMITS.premise}).`,
     `- opening: the opening scene, the story's first message. Written as the storyteller would write it, addressed to the player's character as "you", ending at a moment where the player can act (up to ${LIMITS["character.firstMessage"]}).`,
     `- location: a place the story can be in. The first location is where the story starts (up to ${LIMITS.location}).`,
@@ -290,7 +290,8 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "- keywords are words that bring the card into the story when they come up. Use the card's name and one or two other words people would use for it.",
     "- To change a card, write it again with the same type and title. The new version replaces the old one.",
     "- Inside cards, write {{char}} for the main character and {{user}} for the player's character.",
-    "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character or a side character. When it has those, tell the player they can press Create campaign.",
+    `- Once a main_character exists, explain the two ways to start, once: "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by keeping only the name and a description of up to ${PLAY_AS_LIMIT} characters, and suggest keeping that description short: looks, background and what they want, rather than personality and speech.`,
+    "- After each card, suggest what the campaign still needs: a premise, a starting location, an opening scene, perhaps a main character or a side character. When it has those, tell the player they can start: with the Create campaign button, or, once there is a main_character, with 'Start talking to <name>' or 'Play as <name>'.",
   ];
   if (cards.length) {
     lines.push("", "Cards written so far (the player may have edited or deleted some since; these versions are current, and a card missing from this list was deleted, so don't write it again unless the player asks):");
@@ -325,6 +326,9 @@ export function builderTurns(draft: CampaignDraft, contextSize: number, maxToken
 }
 
 const KEYWORD_TYPES: CardType[] = ["lore", "npc", "item", "custom"];
+
+/** Most of a main character's description kept when the player plays as them. */
+export const PLAY_AS_LIMIT = 600;
 
 export interface CampaignPlan {
   title: string;
@@ -381,6 +385,51 @@ export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
     cards: out,
     opening,
     startIndex: startIndex >= 0 ? startIndex : null,
+  };
+}
+
+export interface PlayAsPlan {
+  title: string;
+  /** The main character, as the player's own persona. */
+  persona: { name: string; description: string };
+  /** True when the description was longer than PLAY_AS_LIMIT and was cut at a sentence. */
+  shortened: boolean;
+  cards: Omit<NarrativeCard, "id">[];
+  opening: string;
+  startIndex: number | null;
+}
+
+/** {{char}} meant the main character; once the player plays them, that's {{user}}. */
+const asUser = (text: string) => text.replace(/\{\{\s*char\s*\}\}/gi, "{{user}}");
+
+/** Shortens text to at most max characters, at the end of a sentence where there is one. */
+export function shortenAtSentence(text: string, max: number): string {
+  const t = text.trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "), cut.lastIndexOf(".\n"));
+  return end > max / 3 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : max).trimEnd()}…`;
+}
+
+/**
+ * "Play as": the main character becomes the player's persona, keeping only the
+ * name and a short description (everything about the player's character is sent
+ * with every reply, and detail invites the model to speak for them). The Narrator
+ * tells the story, and the cards' {{char}} now means the player.
+ */
+export function playAsPlan(cards: CampaignCard[]): PlayAsPlan | null {
+  const plan = campaignPlan(cards);
+  if (!plan.character) return null;
+  const description = asUser(plan.character.description);
+  const short = shortenAtSentence(description, PLAY_AS_LIMIT);
+  const premise = cards.some((c) => c.kind === "premise");
+  return {
+    title: premise ? plan.title : `Playing as ${plan.character.name}`,
+    persona: { name: plan.character.name, description: short },
+    shortened: short !== description.trim(),
+    cards: plan.cards.map((c) => ({ ...c, content: asUser(c.content) })),
+    opening: asUser(plan.opening),
+    startIndex: plan.startIndex,
   };
 }
 

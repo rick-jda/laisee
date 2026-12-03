@@ -441,3 +441,5 @@ button.card-chip:hover { border-color: var(--accent); }
 .quick-start:hover:not(:disabled) { filter: brightness(1.08); }
 .quick-start.active { outline: 2px solid var(--text); outline-offset: 2px; }
 .page-subtitle { margin: 2px 6px 0; font-size: 13px; max-width: 640px; }
+.start-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
+.start-choice button { white-space: normal; line-height: 1.25; padding: 8px 10px; }

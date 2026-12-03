@@ -48,7 +48,8 @@ export type View =
   | { name: "characters" }
   | { name: "character"; id: string | null }
   | { name: "expressions"; id: string }
-  | { name: "cards"; id?: string | null }
+  /** attachTo: a story id. Opens a new card that's added to that story when saved, then returns to its chat. */
+  | { name: "cards"; id?: string | null; attachTo?: string }
   | { name: "campaign" };
 
 interface State {

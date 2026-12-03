@@ -75,4 +75,8 @@ export interface Persona {
   id: string;
   name: string;
   description: string;
+  /** Portrait as a data: URL, or empty. Optional so older data still loads. */
+  avatar?: string;
+  /** Extra portraits, picked by mood like a character's (see core/expressions). */
+  expressions?: Expression[];
 }

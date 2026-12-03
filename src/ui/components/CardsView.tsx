@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type NarrativeCard, type Persona } from "../../core/cards/types";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
@@ -25,7 +25,18 @@ type Open = { kind: "card"; card: NarrativeCard } | { kind: "persona"; persona: 
  * The Library's cards: narrative cards and the player's own personas. Personas
  * live in their own table, but they're made and edited here like any other card.
  */
-export function CardsView({ initialId, create, attachTo = null }: { initialId: string | null; create?: "persona"; attachTo?: string | null }) {
+export function CardsView({
+  initialId,
+  create,
+  from,
+  attachTo = null,
+}: {
+  initialId: string | null;
+  create?: "persona";
+  /** A character to fill a new persona in from ("Turn into persona"). */
+  from?: string;
+  attachTo?: string | null;
+}) {
   const cards = useStore((s) => s.cards);
   const personas = useStore((s) => s.personas);
   const defaultPersonaId = useStore((s) => s.defaultPersonaId);
@@ -40,9 +51,17 @@ export function CardsView({ initialId, create, attachTo = null }: { initialId: s
     return persona ? { kind: "persona", persona } : null;
   });
   const openId = open?.kind === "card" ? open.card.id : open?.persona.id;
-  // Only the card opened from the story's chat goes back to it. Picking another card leaves that mode.
-  const [attachId, setAttachId] = useState<string | null>(() => (attachTo && open?.kind === "card" ? open.card.id : null));
-  const attaching = story && open?.kind === "card" && open.card.id === attachId ? story : null;
+  // The persona this view was opened to create, which "Turn into persona" fills in.
+  const firstPersonaId = useRef(open?.kind === "persona" ? open.persona.id : null);
+  // Only the card (or persona) opened from the story's chat goes back to it. Picking another one leaves that mode.
+  const [attachId, setAttachId] = useState<string | null>(() => (attachTo && openId ? openId : null));
+  const attaching = story && openId && openId === attachId ? { id: story.id, title: story.title } : null;
+  /** A new card switched to Persona in its Type menu: opens a new persona in its place, still going back to the story. */
+  const toPersona = (cardId: string) => {
+    const p = blankPersona();
+    setOpen({ kind: "persona", persona: p });
+    if (attachId === cardId) setAttachId(p.id);
+  };
   const shown = filter === "all" ? cards : filter === "persona" ? [] : cards.filter((c) => c.type === filter);
   const shownPersonas = filter === "all" || filter === "persona" ? personas : [];
 
@@ -113,14 +132,24 @@ export function CardsView({ initialId, create, attachTo = null }: { initialId: s
             <CardEditor
               key={open.card.id}
               card={open.card}
-              attachTo={attaching ? { id: attaching.id, title: attaching.title } : null}
+              attachTo={attaching}
+              onPersona={() => toPersona(open.card.id)}
               onDone={(c) => {
                 setOpen(c ? { kind: "card", card: c } : null);
                 if (c?.id !== attachId) setAttachId(null);
               }}
             />
           ) : open?.kind === "persona" ? (
-            <PersonaEditor key={open.persona.id} persona={open.persona} onDone={(p) => setOpen(p ? { kind: "persona", persona: p } : null)} />
+            <PersonaEditor
+              key={open.persona.id}
+              persona={open.persona}
+              attachTo={attaching}
+              fromCharacter={create === "persona" && open.persona.id === firstPersonaId.current ? from : undefined}
+              onDone={(p) => {
+                setOpen(p ? { kind: "persona", persona: p } : null);
+                if (p?.id !== attachId) setAttachId(null);
+              }}
+            />
           ) : (
             <div className="empty">
               <p>Pick a card to edit, or make a new one.</p>
@@ -137,10 +166,13 @@ export function CardsView({ initialId, create, attachTo = null }: { initialId: s
 function CardEditor({
   card,
   onDone,
+  onPersona,
   attachTo,
 }: {
   card: NarrativeCard;
   onDone: (c: NarrativeCard | null) => void;
+  /** Turns this new card into a new persona instead. */
+  onPersona: () => void;
   /** The story this new card joins when saved. Saving then returns to that story's chat. */
   attachTo: { id: string; title: string } | null;
 }) {
@@ -188,6 +220,7 @@ function CardEditor({
           <select
             value={c.type}
             onChange={(e) => {
+              if (e.target.value === "persona") return onPersona();
               const type = e.target.value as CardType;
               update({ type, activation: CARD_TYPE_INFO[type].defaultActivation });
             }}
@@ -197,6 +230,7 @@ function CardEditor({
                 {CARD_TYPE_INFO[t].label}
               </option>
             ))}
+            {!exists && <option value="persona">Persona (who you play)</option>}
           </select>
         </label>
         <label>

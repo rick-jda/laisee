@@ -176,3 +176,31 @@ export const EXPRESSION_REMINDER = `Start your reply with the <${FACE_TAG}> tag.
 function prefixPattern(word: string): string {
   return [...word].reduceRight((acc, ch) => `(?:${ch.replace(/[-]/g, "\\-")}${acc})?`, "");
 }
+
+/**
+ * The actions in a player's message: the parts in *asterisks* (or _underscores_),
+ * the usual roleplay way of writing what a character does, as in
+ * "*grins* Fine, I'll come." → "grins".
+ */
+export function actionText(text: string): string {
+  const out: string[] = [];
+  for (const m of text.matchAll(/(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\*)|(?<![\w_])_(?!\s)([^_\n]+?)_(?![\w_])/g)) out.push((m[1] ?? m[2] ?? "").trim());
+  return out.filter(Boolean).join(", ");
+}
+
+/**
+ * The portrait beside one of the player's own messages. The player writes
+ * these, so there is no model tag to read. In order: the mood the player set
+ * for their persona in the chat header (only where `mood` is passed, which is
+ * for the latest message), then a keyword in the message's *actions*, then
+ * the persona's main portrait. Empty when the persona has no portrait at all.
+ */
+export function personaPortraitFor(
+  persona: { id: string; avatar?: string; expressions?: Expression[] } | null | undefined,
+  text: string,
+  mood = "",
+): string {
+  if (!persona) return "";
+  const owner = { id: persona.id, expressions: persona.expressions ?? [] };
+  return (findExpression(owner, mood) ?? findExpression(owner, actionText(text)))?.image || persona.avatar || "";
+}

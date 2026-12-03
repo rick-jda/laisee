@@ -45,6 +45,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0006_expressions.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 7,
+            description: "persona portraits and expressions",
+            sql: include_str!("../migrations/0007_persona_portraits.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

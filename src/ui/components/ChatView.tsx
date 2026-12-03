@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { portraitFor } from "../../core/expressions";
+import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { messageText, rawMessageText } from "../../db/repo";
@@ -10,6 +10,9 @@ import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
 import { ThoughtsStrip } from "./ThoughtsStrip";
 import { ToneMoodBar } from "./ToneMoodBar";
+
+/** Size of the large portraits beside messages, in pixels. */
+const PORTRAIT = 72;
 
 export function ChatView() {
   const messages = useStore((s) => s.messages);
@@ -69,6 +72,13 @@ export function ChatView() {
   const playerMood = character ? (story.moods[character.id] ?? "") : "";
   const headerPortrait = portraitFor(character, lastReply ? rawMessageText(lastReply) : "", playerMood);
   const userName = persona?.name ?? "You";
+  // With a portrait image, portraits sit large beside the messages (the character's on the left,
+  // yours on the right) so expressions are easy to see; a letter placeholder stays small by the name.
+  const bigLeft = !!character?.avatar || !!character?.expressions?.length;
+  const bigRight = !!persona?.avatar || !!persona?.expressions?.length;
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const personaMood = persona ? (story.moods[persona.id] ?? "") : "";
+  const columns = `${bigLeft ? `${PORTRAIT + 12}px` : "0px"} minmax(0, 1fr) ${bigRight ? `${PORTRAIT + 12}px` : "0px"}`;
 
   return (
     <div className={`story ${showScene ? "with-scene" : ""}`}>
@@ -128,10 +138,17 @@ export function ChatView() {
               const isEditing = editing?.id === m.id;
               // The opening message's alternatives are greetings; later ones are rerolls.
               const altLabel = i === 0 && !isUser ? "greetings" : "versions";
+              const portrait = isUser
+                ? personaPortraitFor(persona, messageText(m), m.id === lastUser?.id ? personaMood : "")
+                : portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : "");
+              const big = isUser ? bigRight && !!portrait : bigLeft && !!portrait;
+              const small = !big && (isUser ? !!persona : !!character);
               return (
-                <article key={m.id} className={`msg ${m.role}`}>
+                <article key={m.id} className={`msg ${m.role}`} style={{ gridTemplateColumns: columns, maxWidth: 760 + (bigLeft ? PORTRAIT + 12 : 0) + (bigRight ? PORTRAIT + 12 : 0) }}>
+                  <div className="msg-portrait left">{!isUser && big && <Avatar src={portrait} name={charName} size={PORTRAIT} />}</div>
+                  <div className="msg-body">
                   <div className="who">
-                    {!isUser && character && <Avatar src={portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : "")} name={charName} size={20} />}
+                    {small && <Avatar src={portrait} name={isUser ? userName : charName} size={20} />}
                     {isUser ? userName : charName}
                   </div>
                   {isEditing ? (
@@ -199,6 +216,8 @@ export function ChatView() {
                       <DeleteButton disabled={busy} onDelete={() => void deleteMessage(m.id)} />
                     </div>
                   )}
+                  </div>
+                  <div className="msg-portrait right">{isUser && big && <Avatar src={portrait} name={userName} size={PORTRAIT} />}</div>
                 </article>
               );
             })

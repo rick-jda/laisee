@@ -5,13 +5,17 @@ import { addImageFiles, imageFromFile } from "../expressionFiles";
 import { useStore } from "../store";
 
 /**
- * One screen for all of a character's expressions: drop or pick images (or a
- * zip of them), set each one's keyword, replace or remove images, and try a
- * mood to see which expression it would show. Every change saves at once.
+ * One screen for all of a character's (or persona's) expressions: drop or pick
+ * images (or a zip of them), set each one's keyword, replace or remove images,
+ * and try a mood to see which expression it would show. Every change saves at once.
  */
-export function ExpressionsView({ id }: { id: string }) {
-  const character = useStore((s) => s.characters.find((c) => c.id === id));
-  const { saveCharacter, setView, setNotice, setError } = useStore.getState();
+export function ExpressionsView({ id, persona = false }: { id: string; persona?: boolean }) {
+  const ownCharacter = useStore((s) => (persona ? undefined : s.characters.find((c) => c.id === id)));
+  const ownPersona = useStore((s) => (persona ? s.personas.find((p) => p.id === id) : undefined));
+  // A persona works like a character here: a name, a main portrait and expressions.
+  const character = ownCharacter ?? (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [] });
+  const { saveCharacter, savePersona, setView, setNotice, setError } = useStore.getState();
+  const back = () => setView(persona ? { name: "cards", id } : { name: "character", id });
   const [list, setList] = useState<Expression[]>(() => character?.expressions ?? []);
   // Keywords as typed, until the field loses focus and the engine tidies them.
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -26,8 +30,8 @@ export function ExpressionsView({ id }: { id: string }) {
     return (
       <section className="page">
         <div className="page-body narrow">
-          <p className="muted">This character no longer exists.</p>
-          <button onClick={() => setView({ name: "characters" })}>Back to characters</button>
+          <p className="muted">This {persona ? "persona" : "character"} no longer exists.</p>
+          <button onClick={() => setView(persona ? { name: "cards" } : { name: "characters" })}>{persona ? "Back to cards" : "Back to characters"}</button>
         </div>
       </section>
     );
@@ -37,7 +41,8 @@ export function ExpressionsView({ id }: { id: string }) {
     const tidy = next.map((e) => ({ name: expressionKeyword(e.name), image: e.image })).filter((e) => e.image);
     setList(tidy);
     setDrafts({});
-    await saveCharacter({ ...character, expressions: tidy });
+    if (ownPersona) await savePersona({ ...ownPersona, expressions: tidy });
+    else if (ownCharacter) await saveCharacter({ ...ownCharacter, expressions: tidy });
   };
 
   const addFiles = async (files: File[]) => {
@@ -101,7 +106,7 @@ export function ExpressionsView({ id }: { id: string }) {
       onDrop={onDrop}
     >
       <header className="page-header">
-        <button className="ghost" onClick={() => setView({ name: "character", id })}>
+        <button className="ghost" onClick={back}>
           ← {character.name}
         </button>
         <div className="actions">
@@ -135,8 +140,15 @@ export function ExpressionsView({ id }: { id: string }) {
       <div className="page-body">
         <h1 className="expressions-title">{character.name}'s expressions</h1>
         <p className="muted expressions-intro">
-          Each picture has a keyword. When a mood contains that word, the picture shows beside {character.name}'s reply, in the chat header and in the
-          Thoughts strip. Keywords are always lower case with words joined, so "Very Angry" becomes <code>veryangry</code>.
+          {persona ? (
+            <>Each picture has a keyword. When your mood, or an action you write, contains that word, the picture shows beside your message as {character.name}.</>
+          ) : (
+            <>
+              Each picture has a keyword. When a mood contains that word, the picture shows beside {character.name}'s reply, in the chat header and in the
+              Thoughts strip.
+            </>
+          )}{" "}
+          Keywords are always lower case with words joined, so "Very Angry" becomes <code>veryangry</code>.
         </p>
 
         <button className={`expressions-drop ${dragging ? "over" : ""}`} onClick={() => addInput.current?.click()} disabled={busy}>
@@ -149,7 +161,7 @@ export function ExpressionsView({ id }: { id: string }) {
             <div className="expression-img">{character.avatar ? <img src={character.avatar} alt="" /> : <span className="muted small">No portrait</span>}</div>
             <div className="expression-info">
               <strong>Main portrait</strong>
-              <span className="field-note">Shows when no keyword matches. Change it in the character editor.</span>
+              <span className="field-note">Shows when no keyword matches. Change it in the {persona ? "persona" : "character"} editor.</span>
             </div>
           </li>
           {list.map((e, i) => {
@@ -220,11 +232,25 @@ export function ExpressionsView({ id }: { id: string }) {
 
         <div className="expressions-help">
           <h2>How a picture is chosen</h2>
-          <ol>
-            <li>The mood you set or type for {character.name} in the chat header, if one of its words is a keyword.</li>
-            <li>Otherwise, the expression the model names at the start of each reply. It is told the keywords above.</li>
-            <li>Otherwise, the main portrait.</li>
-          </ol>
+          {persona ? (
+            <ol>
+              <li>
+                On your latest message: the mood you set for {character.name} in the chat header (Mood, then pick {character.name}), if one of its words is a
+                keyword.
+              </li>
+              <li>
+                Otherwise, a keyword in the actions you write between asterisks: <code>*grins*</code> shows <code>grins</code>. Words outside asterisks don't
+                count, so "I'm not angry" doesn't show <code>angry</code>.
+              </li>
+              <li>Otherwise, the main portrait.</li>
+            </ol>
+          ) : (
+            <ol>
+              <li>The mood you set or type for {character.name} in the chat header, if one of its words is a keyword.</li>
+              <li>Otherwise, the expression the model names at the start of each reply. It is told the keywords above.</li>
+              <li>Otherwise, the main portrait.</li>
+            </ol>
+          )}
           <p className="muted small">
             Words are read left to right and the first keyword found wins, so "Angry and miserable" shows <code>angry</code> even when <code>miserable</code> exists too.
           </p>

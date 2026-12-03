@@ -72,6 +72,14 @@ export function CharactersView() {
                     Start story
                   </button>
                   <button onClick={() => setView({ name: "character", id: c.id })}>Edit</button>
+                  {!isNarrator(c.id) && (
+                    <button
+                      onClick={() => setView({ name: "cards", create: "persona", from: c.id })}
+                      title={`Make a persona from ${c.name}, so you can play as them. The model shortens the card; the card stays as it is.`}
+                    >
+                      Turn into persona
+                    </button>
+                  )}
                 </div>
               </article>
             ))}

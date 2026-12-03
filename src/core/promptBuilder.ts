@@ -120,7 +120,12 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     );
   }
   // 5. Persona
-  if (input.persona?.description.trim()) add("Persona", `## ${input.persona.name}\n${input.persona.description}`);
+  if (input.persona?.description.trim()) {
+    // The mood the player set for their own character, if any.
+    const mood = moodLine(input.persona.name, moods[input.persona.id] ?? "");
+    if (mood) overrides.push(fill(mood));
+    add("Persona", [`## ${input.persona.name}`, input.persona.description, mood].filter(Boolean).join("\n"));
+  }
   // 6. Current location
   const location = cards.find((c) => c.id === input.currentLocationId && c.activation === "current");
   if (location) add(`Location: ${location.title}`, `## Current location: ${location.title}\n${location.content}`);

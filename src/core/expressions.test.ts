@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  actionText,
+  personaPortraitFor,
   expressionKeyword,
   expressionNameFromFile,
   findExpression,
@@ -143,5 +145,23 @@ describe("expression helpers", () => {
     ];
     expect(historyForPrompt(history, false)[0]!.content).toBe("Hi.");
     expect(historyForPrompt(history, false, true)[0]!.content).toBe("<laisee-face>smug</laisee-face>\nHi.");
+  });
+});
+
+describe("persona portraits", () => {
+  const img = (n: string) => `data:image/png;base64,${n}`;
+  const persona = { id: "p1", avatar: img("main"), expressions: [{ name: "grin", image: img("grin") }, { name: "angry", image: img("angry") }] };
+
+  it("reads the actions written in asterisks or underscores", () => {
+    expect(actionText("*grins* Fine. _sighs heavily_ But *not* today.")).toBe("grins, sighs heavily, not");
+    expect(actionText("2 * 3 * 4 and snake_case_name")).toBe("");
+  });
+
+  it("picks the mood first, then a keyword in an action, then the main portrait", () => {
+    expect(personaPortraitFor(persona, "*grin* hello", "Angry and tired")).toBe(img("angry"));
+    expect(personaPortraitFor(persona, "*a slow grin* hello")).toBe(img("grin"));
+    // A keyword outside an action doesn't count: "I'm not angry" is talk, not a face.
+    expect(personaPortraitFor(persona, "I'm not angry.")).toBe(img("main"));
+    expect(personaPortraitFor({ id: "p2" }, "*grin*")).toBe("");
   });
 });

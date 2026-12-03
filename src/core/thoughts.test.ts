@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isPlayersThought,
   formatThought,
   historyForPrompt,
   isAside,
@@ -163,5 +164,32 @@ describe("cut-off thoughts", () => {
     const cut = "Hi.\n\n<laisee-inner>\nmood: Calm\nthoughts: Half a";
     const fixed = withThought(cut, { who: "", mood: "Calm", text: "Half a thought, now whole." });
     expect(splitReply(fixed)).toEqual({ text: "Hi.", thought: { who: "", mood: "Calm", text: "Half a thought, now whole." }, face: "" });
+  });
+});
+
+describe("a name in place of laisee in the tag", () => {
+  it("reads <name-inner> as thoughts, with the name as who", () => {
+    const raw = "She smiles.\n\n<mira-inner>\nmood: Wary\nthoughts: He knows.\n</mira-inner>";
+    expect(splitReply(raw)).toEqual({ text: "She smiles.", thought: { who: "Mira", mood: "Wary", text: "He knows." }, face: "" });
+  });
+
+  it("keeps a who line over the tag's name, and takes any closing tag", () => {
+    const raw = "Hi.\n<mira-inner>\nwho: Old Tom\nthoughts: Trouble.\n</laisee-inner>";
+    expect(splitReply(raw).thought).toEqual({ who: "Old Tom", mood: "", text: "Trouble." });
+  });
+
+  it("names nobody from our own tag", () => {
+    expect(splitReply("Hi.\n<laisee-inner>\nthoughts: Fine.\n</laisee-inner>").thought?.who).toBe("");
+  });
+
+  it("spots the player's own thoughts", () => {
+    const t = splitReply("Hi.\n<john-inner>\nthoughts: I should leave.\n</john-inner>").thought!;
+    expect(isPlayersThought(t, "John")).toBe(true);
+    expect(isPlayersThought(t, "Mira")).toBe(false);
+    expect(isPlayersThought({ who: "", mood: "", text: "x" }, "John")).toBe(false);
+  });
+
+  it("leaves other angle brackets in the story alone", () => {
+    expect(splitReply("A sign reads <inner gate>.").text).toBe("A sign reads <inner gate>.");
   });
 });

@@ -1097,8 +1097,10 @@ export const useStore = create<State>((set, get) => {
         // The character owns the cards, like an imported card's lorebook: every
         // story started with it gets them, starts in its first location, and
         // opens with the opening scene as its greeting.
+        // Talking to the main character starts with no persona, so a persona left over
+        // from another story doesn't wander in; the player can pick one in the scene panel.
         const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
-        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId })).id;
+        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: null })).id;
       } else {
         storyId = await narratorStory(plan, personaId);
       }

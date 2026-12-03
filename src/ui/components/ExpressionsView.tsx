@@ -310,7 +310,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
             </ol>
           )}
           <p className="muted small">
-            Words are read left to right and the first keyword found wins, so "Angry and miserable" shows <code>angry</code> even when <code>miserable</code> exists too.
+            Words are read left to right and the first keyword found wins, so "Angry and miserable" shows <code>angry</code> even when <code>miserable</code> exists too. Words only join within a phrase, so "Calm. Very, angry" shows <code>angry</code>, not <code>veryangry</code>.
           </p>
           <label className="stack expressions-try">
             <span>Try a mood</span>

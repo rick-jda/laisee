@@ -120,26 +120,41 @@ export function usableExpressions(character: Pick<Character, "id" | "expressions
 }
 
 /**
- * The expression a mood triggers. The whole mood matches first ("very angry"
- * → "veryangry"); otherwise the words are read left to right, and the first
- * word (or run of words) that is a keyword wins, so "Angry and miserable"
- * triggers "angry" even when "miserable" exists too. Null when nothing matches.
+ * The expression a mood triggers. The mood is read phrase by phrase, a phrase
+ * ending at a comma, full stop, semicolon or similar. Within a phrase the
+ * whole phrase matches first ("very angry" → "veryangry"); otherwise its
+ * words are read left to right, and the first word (or run of words) that is
+ * a keyword wins, so "Angry and miserable" triggers "angry" even when
+ * "miserable" exists too. Words never join across phrases, so "Calm. Very,
+ * angry" triggers "angry", not "veryangry". Null when nothing matches.
  */
 export function findExpression(character: Pick<Character, "id" | "expressions"> | null | undefined, mood: string): Expression | null {
   const list = usableExpressions(character);
   if (!list.length || !mood.trim()) return null;
   const byKey = new Map(list.map((e) => [e.name, e]));
-  const words = moodWords(mood);
-  const whole = byKey.get(expressionKeyword(words.join("")));
-  if (whole) return whole;
-  for (let i = 0; i < words.length; i++) {
-    // The longest run starting here, so "very angry" beats "very" when both exist.
-    for (let j = words.length; j > i; j--) {
-      const hit = byKey.get(words.slice(i, j).join(""));
-      if (hit) return hit;
+  for (const phrase of moodPhrases(mood)) {
+    const words = moodWords(phrase);
+    if (!words.length) continue;
+    const whole = byKey.get(expressionKeyword(words.join("")));
+    if (whole) return whole;
+    for (let i = 0; i < words.length; i++) {
+      // The longest run starting here, so "very angry" beats "very" when both exist.
+      for (let j = words.length; j > i; j--) {
+        const hit = byKey.get(words.slice(i, j).join(""));
+        if (hit) return hit;
+      }
     }
   }
   return null;
+}
+
+/**
+ * A mood split into phrases at punctuation that ends a thought: commas, full
+ * stops, semicolons, colons, ! ? … slashes, brackets, quotes and line breaks.
+ * Hyphens, underscores and apostrophes stay inside a phrase ("slightly-angry").
+ */
+function moodPhrases(text: string): string[] {
+  return text.split(/[,.;:!?…/\\|()[\]{}"“”\n]+/u);
 }
 
 /**
@@ -185,6 +200,7 @@ function prefixPattern(word: string): string {
 export function actionText(text: string): string {
   const out: string[] = [];
   for (const m of text.matchAll(/(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\*)|(?<![\w_])_(?!\s)([^_\n]+?)_(?![\w_])/g)) out.push((m[1] ?? m[2] ?? "").trim());
+  // Joined with commas so each action is its own phrase: "*very* … *angry*" never reads as "very angry".
   return out.filter(Boolean).join(", ");
 }
 

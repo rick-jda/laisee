@@ -21,12 +21,11 @@ Features deliberately left out of LAISEE v1, to revisit in later builds. The v1 
 
 ## Character cards
 
-v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, or plain JSON) from SillyTavern, Chub and similar sites, and exports cards back out as V2 PNG or JSON. The name, description, personality, scenario, first message, alternate greetings, example dialogue, system prompt and tags map onto LAISEE's character card, the PNG becomes the portrait, an embedded lorebook becomes lore cards, and `{{char}}` and `{{user}}` work as-is. These are the gaps left:
+v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, or plain JSON) from SillyTavern, Chub and similar sites, and exports cards back out as V2 PNG or JSON. The name, description, personality, scenario, first message, alternate greetings, example dialogue, system prompt and tags map onto LAISEE's character card, the PNG becomes the portrait, an embedded lorebook becomes lore cards, and `{{char}}` and `{{user}}` work as-is. V3 cards (PNG, JSON or CharX) bring their expression images along, and a character with expressions exports as V3 alongside V2. These are the gaps left:
 
 - **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently. The summarizer exists already for personas (`src/core/persona.ts`, used by "Create persona from character card" and Quick start's Play as); generalize it to any field and limit.
-- **Expression images from V3 assets.** V3 cards can carry extra images in their `assets` list, often one per expression. Import these as the character's expressions (the Expressions section of the character editor), named after each asset. Today they are kept untouched in the card's original data but not used.
-- **CharX files.** Read `.charx`, the V3 zip format that bundles the card JSON with its images.
-- **Export as V3.** Exports are V2 today. Offer V3 too, so lorebooks and expression images survive a round trip, with V2 kept as the most compatible choice.
+- **Download web-hosted expression images.** V3 assets that point at a web address are skipped on import, since LAISEE downloads nothing. Offer to fetch them, with the player's OK.
+- **Export as CharX.** Write the zip format too, for apps that prefer it over PNG.
 - **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
 
 ## Platform

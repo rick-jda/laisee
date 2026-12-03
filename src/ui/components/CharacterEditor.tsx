@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { exportCharacterPng, toCardV2 } from "../../core/cards/characterCard";
+import { exportCharacterPng, toCardJson } from "../../core/cards/characterCard";
 import { bytesToDataUrl } from "../../core/cards/png";
 import type { Character } from "../../core/cards/types";
 import { isNarrator, narratorCharacter } from "../../core/narrator";
@@ -64,7 +64,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
       const done =
         format === "png"
           ? await saveFile(`${base}.png`, exportCharacterPng(current, lore), { name: "Character card image", extensions: ["png"] })
-          : await saveFile(`${base}.json`, new TextEncoder().encode(JSON.stringify(toCardV2(current, lore), null, 2)), {
+          : await saveFile(`${base}.json`, new TextEncoder().encode(JSON.stringify(toCardJson(current, lore), null, 2)), {
               name: "Character card JSON",
               extensions: ["json"],
             });

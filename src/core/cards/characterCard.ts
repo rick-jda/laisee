@@ -1,9 +1,17 @@
 import { base64ToUtf8, bytesToDataUrl, dataUrlToBytes, isPng, readTextChunks, utf8ToBase64, writeTextChunks } from "./png";
-import type { Character, NarrativeCard } from "./types";
+import type { Character, Expression, NarrativeCard } from "./types";
+import { imageType, isZip, readZip } from "./zip";
 
 /**
  * Import and export for Character Card V1, V2 and V3 (the formats card sites
- * and SillyTavern use), as PNG with embedded data or as plain JSON.
+ * and SillyTavern use), as PNG with embedded data, as plain JSON, or as a
+ * CharX zip (V3's bundle of card JSON and images).
+ *
+ * V3 cards can carry expression images in `data.assets` (type "emotion").
+ * Their `uri` says where the image is: a data: URL, "__asset:N" for a PNG
+ * text chunk named "chara-ext-asset_:N" (RisuAI's convention), or
+ * "embeded://path" for a file inside a CharX zip. Images on the web are
+ * skipped, since LAISEE doesn't download anything.
  */
 
 export interface ImportedCharacter {
@@ -11,6 +19,8 @@ export interface ImportedCharacter {
   /** Entries from the card's embedded lorebook, as lore cards without ids. */
   lore: Omit<NarrativeCard, "id">[];
   spec: "v1" | "v2" | "v3";
+  /** Expression images the card listed but LAISEE couldn't load (on the web, or missing from the file). */
+  skippedExpressions?: number;
 }
 
 export class CardFormatError extends Error {
@@ -35,15 +45,102 @@ export function importCharacterFile(bytes: Uint8Array): ImportedCharacter {
     }
     const result = parseCardJson(json);
     result.character.avatar = bytesToDataUrl(bytes);
-    return result;
+    return withExpressions(result, (uri) => {
+      const n = /^__asset:(\d+)$/.exec(uri)?.[1];
+      const b64 = n === undefined ? undefined : (text.get(`chara-ext-asset_:${n}`) ?? text.get(`chara-ext-asset_${n}`));
+      return b64 ? b64.trim() : null;
+    });
   }
   let json: unknown;
   try {
     json = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    throw new CardFormatError("This file isn't a PNG or JSON character card.");
+    throw new CardFormatError("This file isn't a PNG, JSON or CharX character card.");
   }
-  return parseCardJson(json);
+  return withExpressions(parseCardJson(json), () => null);
+}
+
+/** Like importCharacterFile, and also reads CharX zips. */
+export async function readCharacterFile(bytes: Uint8Array): Promise<ImportedCharacter> {
+  if (!isZip(bytes)) return importCharacterFile(bytes);
+  let entries;
+  try {
+    entries = readZip(bytes);
+  } catch {
+    throw new CardFormatError("This CharX file is damaged.");
+  }
+  const cardEntry = entries.find((e) => e.name.toLowerCase() === "card.json");
+  if (!cardEntry) throw new CardFormatError("This zip has no card.json, so it isn't a CharX character card.");
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(await cardEntry.read()));
+  } catch {
+    throw new CardFormatError("The card.json in this CharX file is damaged.");
+  }
+  const result = parseCardJson(json);
+  // Read every embedded image the card points at, up front, so the rest can stay synchronous.
+  const files = new Map<string, string>();
+  const assets = isObject(json) && isObject(json.data) && Array.isArray(json.data.assets) ? json.data.assets.filter(isObject) : [];
+  for (const a of assets) {
+    const path = embeddedPath(str(a.uri));
+    const entry = path ? entries.find((e) => e.name === path) : undefined;
+    if (!entry || files.has(path!)) continue;
+    const mime = imageType(entry.name) || imageType(str(a.ext));
+    if (!mime) continue;
+    try {
+      files.set(path!, bytesToDataUrl(await entry.read(), mime));
+    } catch {
+      // Left out and counted as skipped below.
+    }
+  }
+  // The main portrait: the icon named "main", else the first icon.
+  const icons = assets.filter((a) => a.type === "icon");
+  const icon = icons.find((a) => a.name === "main") ?? icons[0];
+  const iconPath = icon ? embeddedPath(str(icon.uri)) : null;
+  if (iconPath && files.has(iconPath)) result.character.avatar = files.get(iconPath)!;
+  return withExpressions(result, (uri) => {
+    const path = embeddedPath(uri);
+    return path ? (files.get(path) ?? null) : null;
+  });
+}
+
+function embeddedPath(uri: string): string | null {
+  // "embeded" is the spec's own spelling; accept the dictionary one too.
+  const m = /^embedd?ed:\/\/(.+)$/i.exec(uri);
+  return m ? m[1]!.replace(/^\/+/, "") : null;
+}
+
+/**
+ * Turns a V3 card's emotion assets into expressions. `local` resolves a uri
+ * that points inside the file: a data: URL, bare base64, or null when missing.
+ * Converted assets are dropped from the kept original data, since export
+ * writes them back from the expressions.
+ */
+function withExpressions(result: ImportedCharacter, local: (uri: string) => string | null): ImportedCharacter {
+  const assets = Array.isArray(result.character.sourceData.assets) ? (result.character.sourceData.assets as unknown[]) : [];
+  const expressions: Expression[] = [];
+  const kept: unknown[] = [];
+  let skipped = 0;
+  for (const a of assets) {
+    if (!isObject(a) || a.type !== "emotion") {
+      kept.push(a);
+      continue;
+    }
+    const uri = str(a.uri).trim();
+    const name = (str(a.name) || uri.replace(/^.*[/:]/, "").replace(/\.[a-z0-9]+$/i, "")).trim();
+    let image: string | null = uri.startsWith("data:image/") ? uri : local(uri);
+    if (image && !image.startsWith("data:")) image = `data:${imageType(str(a.ext)) || "image/png"};base64,${image}`;
+    if (!image || !name) {
+      skipped++;
+      kept.push(a);
+      continue;
+    }
+    expressions.push({ name, image });
+  }
+  if (assets.length) result.character.sourceData = { ...result.character.sourceData, assets: kept };
+  result.character.expressions = expressions;
+  if (skipped) result.skippedExpressions = skipped;
+  return result;
 }
 
 export function parseCardJson(json: unknown): ImportedCharacter {
@@ -136,13 +233,61 @@ export function toCardV2(character: Character, lore: NarrativeCard[]): Record<st
   return { spec: "chara_card_v2", spec_version: "2.0", data };
 }
 
-/** A PNG card: the avatar image with the card's JSON embedded. */
+/**
+ * Builds a V3 card's JSON: the V2 fields plus the character's expressions as
+ * emotion assets. `uriFor` says where each image goes; by default it is
+ * written inline as a data: URL.
+ */
+export function toCardV3(character: Character, lore: NarrativeCard[], uriFor: (e: Expression, index: number) => string = (e) => e.image): Record<string, unknown> {
+  const data = { ...(toCardV2(character, lore).data as Record<string, unknown>) };
+  // Keep the original's other assets (backgrounds and so on) only where they still resolve outside their old file.
+  const others = (Array.isArray(data.assets) ? data.assets : []).filter(
+    (a): a is Record<string, unknown> => isObject(a) && a.type !== "emotion" && a.type !== "icon" && /^(data:|https?:)/.test(str(a.uri)),
+  );
+  const expressions = (character.expressions ?? []).filter((e) => e.name.trim() && e.image.startsWith("data:"));
+  data.assets = [
+    { type: "icon", uri: "ccdefault:", name: "main", ext: "png" },
+    ...expressions.map((e, i) => ({ type: "emotion", uri: uriFor(e, i), name: e.name.trim(), ext: extOf(e.image) })),
+    ...others,
+  ];
+  if (!Array.isArray(data.group_only_greetings)) data.group_only_greetings = [];
+  return { spec: "chara_card_v3", spec_version: "3.0", data };
+}
+
+/** True when export should write V3, so expressions survive. */
+export function needsV3(character: Character): boolean {
+  return (character.expressions ?? []).some((e) => e.name.trim() && e.image.startsWith("data:"));
+}
+
+/** A card's JSON for a .json export: V3 when the character has expressions, V2 otherwise. */
+export function toCardJson(character: Character, lore: NarrativeCard[]): Record<string, unknown> {
+  return needsV3(character) ? toCardV3(character, lore) : toCardV2(character, lore);
+}
+
+/**
+ * A PNG card: the avatar image with the card's JSON embedded. Always carries
+ * V2 data, which every app reads. A character with expressions also gets V3
+ * data with each image in its own chunk.
+ */
 export function exportCharacterPng(character: Character, lore: NarrativeCard[]): Uint8Array {
   if (!character.avatar.startsWith("data:image/png")) {
     throw new CardFormatError("A PNG card needs a PNG avatar. Add one, or export as JSON.");
   }
-  const json = JSON.stringify(toCardV2(character, lore));
-  return writeTextChunks(dataUrlToBytes(character.avatar), { chara: utf8ToBase64(json) });
+  const chunks: Record<string, string> = { chara: utf8ToBase64(JSON.stringify(toCardV2(character, lore))) };
+  if (needsV3(character)) {
+    chunks.ccv3 = utf8ToBase64(JSON.stringify(toCardV3(character, lore, (_, i) => `__asset:${i}`)));
+    (character.expressions ?? [])
+      .filter((e) => e.name.trim() && e.image.startsWith("data:"))
+      .forEach((e, i) => {
+        chunks[`chara-ext-asset_:${i}`] = e.image.slice(e.image.indexOf(",") + 1);
+      });
+  }
+  return writeTextChunks(dataUrlToBytes(character.avatar), chunks);
+}
+
+function extOf(dataUrl: string): string {
+  const mime = /^data:image\/([a-z0-9.+-]+)/i.exec(dataUrl)?.[1]?.toLowerCase() ?? "png";
+  return mime === "jpeg" ? "jpg" : mime.replace(/\+.*$/, "");
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

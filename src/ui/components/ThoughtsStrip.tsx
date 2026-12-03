@@ -4,18 +4,19 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { isAside, splitReply } from "../../core/thoughts";
 import { rawMessageText } from "../../db/repo";
-import { useStore } from "../store";
+import { useStore, type ThoughtsPlace } from "../store";
 import { Avatar } from "./Avatar";
 
 const COLLAPSED = "laisee.thoughtsCollapsed";
 
 /**
- * Character's Thoughts: a slim strip above the chat with the inner thoughts
+ * Character's Thoughts: a slim strip, just above the prompt box or under the
+ * story header (Settings > Appearance), with the inner thoughts
  * that came with the latest reply. In a Narrator story it shows whoever spoke
  * last, or the Narrator's aside when nobody else is in the scene. Spoiler mode
  * blurs it until the player taps it.
  */
-export function ThoughtsStrip() {
+export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
   const on = useStore((s) => s.thoughtsOn);
   const spoiler = useStore((s) => s.thoughtsSpoiler);
   const messages = useStore((s) => s.messages);
@@ -55,7 +56,7 @@ export function ThoughtsStrip() {
   };
 
   return (
-    <section className={`thoughts ${collapsed ? "collapsed" : ""}`} aria-label="Character's thoughts">
+    <section className={`thoughts ${place === "composer" ? "docked" : ""} ${collapsed ? "collapsed" : ""}`} aria-label="Character's thoughts">
       <div className="thoughts-head">
         <button className="ghost thoughts-toggle" onClick={toggleCollapsed} aria-expanded={!collapsed}>
           <span className="chev" aria-hidden>

@@ -59,20 +59,29 @@ export function Sidebar() {
           </div>
         ))}
       </nav>
-      <button
-        className={`connection ${view.name === "settings" ? "active" : ""}`}
-        onClick={() => setView({ name: "settings" })}
-        title="Settings: model connection, personas and appearance"
-      >
-        <span className={`dot ${profile?.model ? "on" : ""}`} />
-        <span className="connection-text">
+      <div className="sidebar-foot">
+        <button
+          className="connection"
+          onClick={() => setView({ name: "settings" })}
+          title="Model connection: pick or change the model in Settings"
+        >
+          <span className={`dot ${profile?.model ? "on" : ""}`} />
+          <span className="connection-text">
+            {profile ? profile.name : "No model"}
+            <span className="muted small">{profile ? profile.model || "no model picked" : "Connect a model"}</span>
+          </span>
+        </button>
+        <button
+          className={`settings-btn ${view.name === "settings" ? "active" : ""}`}
+          onClick={() => setView({ name: "settings" })}
+          title="Settings: model connection, personas and appearance"
+        >
+          <span className="gear" aria-hidden="true">
+            ⚙
+          </span>
           Settings
-          <span className="muted small">{profile ? `${profile.name} · ${profile.model || "no model picked"}` : "Connect a model"}</span>
-        </span>
-        <span className="gear" aria-hidden="true">
-          ⚙
-        </span>
-      </button>
+        </button>
+      </div>
     </aside>
   );
 }

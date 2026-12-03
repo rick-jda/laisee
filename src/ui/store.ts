@@ -29,12 +29,15 @@ const THEME = "theme";
 const TEXT_SIZE = "textSize";
 const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
+const THOUGHTS_PLACE = "thoughtsPlace";
 const CAMPAIGN_DRAFT = "campaignDraft";
 
 const emptyCampaign = (): CampaignDraft => ({ messages: [{ role: "assistant", content: GREETING }], cards: [] });
 
 export type Theme = "system" | "light" | "dark";
 export type TextSize = "small" | "medium" | "large";
+/** Where Character's Thoughts sits: just above the prompt box (default) or under the story header. */
+export type ThoughtsPlace = "composer" | "top";
 
 const CONTINUE_CUE = "[Continue your last reply from exactly where it stopped. Don't repeat anything.]";
 
@@ -113,7 +116,8 @@ interface State {
   thoughtsOn: boolean;
   /** Blurs the thoughts strip until the player reveals it. */
   thoughtsSpoiler: boolean;
-  setThoughts(patch: { on?: boolean; spoiler?: boolean }): Promise<void>;
+  thoughtsPlace: ThoughtsPlace;
+  setThoughts(patch: { on?: boolean; spoiler?: boolean; place?: ThoughtsPlace }): Promise<void>;
   /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
   exportStory(format: "md" | "json"): Promise<void>;
   saveCharacter(c: Character): Promise<void>;
@@ -657,6 +661,7 @@ export const useStore = create<State>((set, get) => {
     textSize: "medium",
     thoughtsOn: false,
     thoughtsSpoiler: false,
+    thoughtsPlace: "composer",
     busy: null,
     chronicleNote: null,
     error: null,
@@ -667,7 +672,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, campaign] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -677,6 +682,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(TEXT_SIZE),
           repo.getSetting(THOUGHTS_ON),
           repo.getSetting(THOUGHTS_SPOILER),
+          repo.getSetting(THOUGHTS_PLACE),
           repo.getSetting(CAMPAIGN_DRAFT),
         ]);
         set({
@@ -685,6 +691,7 @@ export const useStore = create<State>((set, get) => {
           textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
           thoughtsOn: thoughtsOn === "1",
           thoughtsSpoiler: thoughtsSpoiler === "1",
+          thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
         });
         applyAppearance(get().theme, get().textSize);
@@ -809,9 +816,11 @@ export const useStore = create<State>((set, get) => {
       const repo = await getRepo();
       if (patch.on !== undefined) await repo.setSetting(THOUGHTS_ON, patch.on ? "1" : "0");
       if (patch.spoiler !== undefined) await repo.setSetting(THOUGHTS_SPOILER, patch.spoiler ? "1" : "0");
+      if (patch.place !== undefined) await repo.setSetting(THOUGHTS_PLACE, patch.place);
       set({
         ...(patch.on !== undefined ? { thoughtsOn: patch.on } : {}),
         ...(patch.spoiler !== undefined ? { thoughtsSpoiler: patch.spoiler } : {}),
+        ...(patch.place !== undefined ? { thoughtsPlace: patch.place } : {}),
       });
     },
 

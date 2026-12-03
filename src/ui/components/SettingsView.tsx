@@ -4,7 +4,7 @@ import { backendLabel, KNOWN_BACKENDS } from "../../core/backends";
 import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
-import { useStore, type TextSize, type Theme } from "../store";
+import { useStore, type TextSize, type Theme, type ThoughtsPlace } from "../store";
 
 const blank = (): ConnectionProfile => ({
   id: newId(),
@@ -425,7 +425,8 @@ function Command({ text, note }: { text: string; note: string }) {
 function AppearanceCard() {
   const theme = useStore((s) => s.theme);
   const textSize = useStore((s) => s.textSize);
-  const { setAppearance } = useStore.getState();
+  const thoughtsPlace = useStore((s) => s.thoughtsPlace);
+  const { setAppearance, setThoughts } = useStore.getState();
   return (
     <div className="card">
       <h2>Appearance</h2>
@@ -444,6 +445,13 @@ function AppearanceCard() {
             <option value="small">Small</option>
             <option value="medium">Medium</option>
             <option value="large">Large</option>
+          </select>
+        </label>
+        <label>
+          Character's Thoughts
+          <select value={thoughtsPlace} onChange={(e) => void setThoughts({ place: e.target.value as ThoughtsPlace })}>
+            <option value="composer">Above the prompt box</option>
+            <option value="top">Under the story header</option>
           </select>
         </label>
       </div>

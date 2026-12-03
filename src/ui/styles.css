@@ -122,7 +122,12 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .connection-text { display: flex; flex-direction: column; min-width: 0; }
 .connection-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-text { flex: 1; }
-.connection .gear { color: var(--muted); font-size: 16px; }
+.sidebar-foot { display: flex; gap: 8px; align-items: stretch; }
+.sidebar-foot .connection { flex: 1; min-width: 0; }
+.connection-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; flex: none; }
+.settings-btn .gear { font-size: 18px; line-height: 1; color: var(--accent); }
+.settings-btn.active { border-color: var(--accent); color: var(--accent); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.on { background: var(--ok); }
 
@@ -166,7 +171,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .thoughts-toggle .chev { color: var(--muted); font-size: 11px; width: 10px; }
 .thoughts-icon { font-size: 13px; line-height: 1; }
 .thoughts-mood { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px dashed var(--border); color: var(--muted); }
-.thoughts-tools { margin-left: auto; }
+.thoughts-tools { margin-left: auto; display: inline-flex; gap: 6px; }
 .thoughts-body { max-width: 760px; margin: 4px auto 0; }
 .thoughts-body p { margin: 0; }
 .thoughts-text { font-style: italic; max-height: 6.5em; overflow-y: auto; }
@@ -174,6 +179,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .thoughts-veil .blurred { display: block; filter: blur(5px); user-select: none; max-height: 3.2em; overflow: hidden; }
 .thoughts-veil .veil-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 12.5px; color: var(--muted); }
 .thoughts-veil:hover .veil-hint { color: var(--accent); }
+/* Docked: the same strip, sitting just above the prompt box so it can be read while typing */
+.thoughts.docked { border-bottom: none; border-top: 1px solid var(--border); max-width: 808px; width: 100%; margin: 0 auto; padding: 8px 24px 6px; }
+.thoughts.docked .thoughts-text { max-height: 4.8em; }
+.composer.under-thoughts { border-top: none; padding-top: 6px; }
 .title-input { font-size: 17px; font-weight: 600; border-color: transparent; background: transparent; padding: 4px 6px; }
 .title-input:hover { border-color: var(--border); }
 

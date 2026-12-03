@@ -24,6 +24,7 @@ export function ChatView() {
   const character = story ? storyCharacter(story.characterId, characters) : null;
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
   const thoughtsOn = useStore((s) => s.thoughtsOn);
+  const thoughtsPlace = useStore((s) => s.thoughtsPlace);
   const { setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
@@ -119,7 +120,7 @@ export function ChatView() {
           </div>
           <ToneMoodBar />
         </header>
-        <ThoughtsStrip />
+        {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
         <div className="messages-wrap">
         <div className={`messages ${messages.length > 1 ? "with-rail" : ""}`} ref={scrollerRef}>
@@ -244,7 +245,8 @@ export function ChatView() {
         <ChatRail messages={messages} scroller={scrollerRef} memory={memory} names={{ user: userName, char: charName }} />
         </div>
 
-        <footer className="composer">
+        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" />}
+        <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

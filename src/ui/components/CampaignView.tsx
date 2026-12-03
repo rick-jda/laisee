@@ -87,7 +87,7 @@ export function CampaignView() {
               <article key={i} className={`msg ${m.role}`}>
                 <div className="who">{isUser ? "You" : "Campaign builder"}</div>
                 <div className="bubble">
-                  {text ? <RichText text={text} /> : live && !writing ? <span className="typing">…</span> : null}
+                  {text ? <BuilderText text={text} /> : live && !writing ? <span className="typing">…</span> : null}
                   {live && text && !writing && <span className="caret" />}
                   {(cards.length > 0 || (live && writing)) && (
                     <div className="written">
@@ -157,6 +157,24 @@ export function CampaignView() {
       </section>
       <CampaignPane openId={openId} setOpenId={setOpenId} />
     </div>
+  );
+}
+
+/** The builder's words, with any Markdown code block shown as a block rather than as backticks. */
+function BuilderText({ text }: { text: string }) {
+  const parts = text.split(/```[^\n`]*\n?([\s\S]*?)(?:```|$)/);
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 ? (
+          <pre key={i} className="builder-block">
+            {part.replace(/\n$/, "")}
+          </pre>
+        ) : (
+          part && <RichText key={i} text={part.replace(/^\n+|\n+$/g, "")} />
+        ),
+      )}
+    </>
   );
 }
 

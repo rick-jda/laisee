@@ -108,6 +108,9 @@ export function kindOf(raw: string): CampaignKind | null {
 }
 
 const BLOCK_RE = new RegExp(`<${CARD_TAG}>([\\s\\S]*?)</${CARD_TAG}>`, "gi");
+/** Some models write the card as a Markdown code block labelled lmrp-card instead of in tags. */
+const FENCE_RE = new RegExp(`\`\`\`[ \\t]*${CARD_TAG}[^\\n]*\\n([\\s\\S]*?)\`\`\``, "gi");
+const OPEN_FENCE_RE = new RegExp(`^\`\`\`[ \\t]*${CARD_TAG}`, "i");
 
 /**
  * Splits a builder reply into the text the chat shows and the cards it wrote.
@@ -116,16 +119,33 @@ const BLOCK_RE = new RegExp(`<${CARD_TAG}>([\\s\\S]*?)</${CARD_TAG}>`, "gi");
  */
 export function splitCampaignReply(raw: string): { text: string; cards: Omit<CampaignCard, "id">[]; writing: boolean } {
   const cards: Omit<CampaignCard, "id">[] = [];
+  const take = (whole: string, body: string) => {
+    const card = parseCardBlock(body);
+    if (!card) return whole;
+    cards.push(card);
+    return "";
+  };
   let text = stripReasoning(raw).replace(BLOCK_RE, (_, body: string) => {
     const card = parseCardBlock(body);
     if (card) cards.push(card);
     return "";
   });
+  // A labelled block that doesn't read as a card stays in the chat, shown as a block.
+  text = text.replace(FENCE_RE, take);
   let writing = false;
-  const open = text.search(new RegExp(`<${CARD_TAG}>`, "i"));
-  if (open >= 0) {
-    text = text.slice(0, open);
+  let cut = text.search(new RegExp(`<${CARD_TAG}>`, "i"));
+  // An odd number of fences means the last one is still open; a card is streaming in if it's labelled lmrp-card.
+  const lastFence = text.lastIndexOf("```");
+  if ((text.match(/```/g) ?? []).length % 2 === 1 && OPEN_FENCE_RE.test(text.slice(lastFence))) {
+    cut = cut >= 0 ? Math.min(cut, lastFence) : lastFence;
+  }
+  if (cut >= 0) {
+    text = text.slice(0, cut);
     writing = true;
+  }
+  // Half an opening fence at the end while it streams in: "```lmrp-ca".
+  if ((text.match(/```/g) ?? []).length % 2 === 1) {
+    text = text.replace(/```[ \t]*(?:l(?:m(?:r(?:p(?:-(?:c(?:a(?:r(?:d)?)?)?)?)?)?)?)?)?$/i, "");
   }
   // Half a tag at the end while it streams in: "<lmrp-ca".
   text = text.replace(/<(?:l(?:m(?:r(?:p(?:-(?:c(?:a(?:r(?:d)?)?)?)?)?)?)?)?)?$/i, "");
@@ -212,7 +232,8 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "- When the player is unsure, offer three or four concrete ideas (names, places, twists) as a short list to pick from.",
     "- Rewrite the player's ideas into prompt-ready cards: plain statements of fact in present tense, no headings, no preamble. Keep the player's ideas and fill the gaps with details that fit.",
     '- Before writing any card, show the player what it will say in a sentence or two and ask for confirmation, for example "Shall I write this card?". Only write the card after the player says yes. Never write a card the player hasn\'t confirmed.',
-    "- Write each confirmed card exactly once, in this format and nothing else inside it:",
+    "- While a card is still a suggestion, describe it in plain sentences. Use the card format only to write a card the player has confirmed.",
+    "- Write each confirmed card exactly once, in this format, with the tags exactly as shown (not inside a code block) and nothing else inside it:",
     "",
     `<${CARD_TAG}>`,
     "type: location",

@@ -241,6 +241,8 @@ describe("playing as the main character", () => {
     expect(plan.cards[0]!.content).toBe("Where {{user}} sleeps.");
     expect(plan.opening).toBe("{{user}} wakes to a knock.");
     expect(plan.startIndex).toBe(0);
+    // The full card goes to the summarizer, which writes the persona.
+    expect(plan.source).toEqual({ name: "Wren", description: "{{char}} keeps the lighthouse.", personality: base[0]!.personality });
   });
 
   it("keeps only a short description, cut at a sentence", () => {

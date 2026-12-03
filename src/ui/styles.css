@@ -473,3 +473,7 @@ button.card-chip:hover { border-color: var(--accent); }
 .expressions-try { margin-top: 12px; }
 .expressions-try-result { display: flex; align-items: center; gap: 10px; margin-top: 8px; min-height: 44px; }
 .expressions-try-result img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; }
+
+.row-tight { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.row-tight button { white-space: nowrap; }
+.attach-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); padding: 6px 10px; border-radius: 6px; margin-bottom: 12px; }

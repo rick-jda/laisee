@@ -148,3 +148,30 @@ describe("builder prompt", () => {
     expect(turns.at(-1)!.content.startsWith("39 ")).toBe(true);
   });
 });
+
+describe("cards written as a code block", () => {
+  const fenced = "Here's the card.\n\n```lmrp-card\ntype: npc\ntitle: Odile\nkeywords: Odile\ncontent:\nThe lighthouse keeper.\n```\n\nShall we add a location next?";
+
+  it("reads a block labelled lmrp-card as a card", () => {
+    const { text, cards, writing } = splitCampaignReply(fenced);
+    expect(text).toBe("Here's the card.\n\nShall we add a location next?");
+    expect(writing).toBe(false);
+    expect(cards).toEqual([{ kind: "npc", title: "Odile", content: "The lighthouse keeper.", personality: "", keywords: ["Odile"] }]);
+  });
+
+  it("hides the block while it streams in", () => {
+    expect(splitCampaignReply(fenced.slice(0, fenced.indexOf("content:")))).toEqual({ text: "Here's the card.", cards: [], writing: true });
+    expect(splitCampaignReply("Here's the card.\n\n```lmrp-ca").text).toBe("Here's the card.");
+  });
+
+  it("leaves a labelled block that isn't a card in the chat", () => {
+    const odd = "Like this:\n```lmrp-card\nA tavern by the sea.\n```";
+    expect(splitCampaignReply(odd)).toEqual({ text: odd, cards: [], writing: false });
+  });
+
+  it("still hides an open tag card when an earlier ordinary block is closed", () => {
+    const r = splitCampaignReply("Ideas:\n```\n- a\n```\nWriting it now.\n<lmrp-card>\ntype: lore");
+    expect(r.writing).toBe(true);
+    expect(r.text).toBe("Ideas:\n```\n- a\n```\nWriting it now.");
+  });
+});

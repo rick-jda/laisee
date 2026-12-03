@@ -424,3 +424,4 @@ button.on { border-color: var(--accent); color: var(--accent); }
 .seeds { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; max-width: 760px; margin: 0 auto; }
 .center { text-align: center; }
 .messages button.link { color: var(--accent); text-decoration: underline; }
+.builder-block { margin: 8px 0; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 0.95em; }

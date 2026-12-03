@@ -34,7 +34,15 @@ export interface Thought {
   /** One word from the model, such as "Nervous"; empty when it gave none. */
   mood: string;
   text: string;
+  /** The block never closed: the reply ran out of room mid-thought. */
+  cut?: boolean;
 }
+
+/**
+ * Extra reply tokens asked for while Character's Thoughts is on, so the block
+ * at the end has room after a full-length reply instead of being cut off.
+ */
+export const THOUGHTS_EXTRA_TOKENS = 160;
 
 const INNER_RE = new RegExp(`<${ANY_INNER_TAG}>([\\s\\S]*?)(?:</${ANY_INNER_TAG}>|$)`, "gi");
 const REASONING_TAGS = ["think", "thinking", "reasoning"];
@@ -69,7 +77,12 @@ export function splitReply(raw: string): { text: string; thought: Thought | null
     // Half a tag at the end while it streams in: "<laisee-in".
     .replace(new RegExp(`<\\/?${prefixPattern(INNER_TAG)}$`, "i"), "")
     .trimEnd();
-  return { text, thought: body === null ? null : parseThought(body), face };
+  let thought = body === null ? null : parseThought(body);
+  // An opening tag with no closing one after it: the model stopped mid-thought.
+  if (thought && !new RegExp(`</${ANY_INNER_TAG}>`, "i").test(clean.slice(clean.search(new RegExp(`<${ANY_INNER_TAG}>`, "i"))))) {
+    thought = { ...thought, cut: true };
+  }
+  return { text, thought, face };
 }
 
 /** The reply as the chat shows it: no thoughts, no expression tag, no reasoning. */

@@ -459,8 +459,9 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
                 keyword or an "also matches" word.
               </li>
               <li>
-                Otherwise, a keyword in the actions you write between asterisks: <code>*grins*</code> shows <code>grins</code>. Words outside asterisks don't
-                count, so "I'm not angry" doesn't show <code>angry</code>.
+                Otherwise, a keyword in the actions you write with asterisks: <code>*grins*</code> shows <code>grins</code>. One asterisk before or after
+                works too (<code>*very angry</code> or <code>very angry*</code>), up to the nearest comma or full stop. Words with no asterisk don't count,
+                so "I'm not angry" doesn't show <code>angry</code>.
               </li>
               <li>Otherwise, the main portrait.</li>
             </ol>

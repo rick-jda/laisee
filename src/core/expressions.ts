@@ -267,16 +267,36 @@ function prefixPattern(word: string): string {
   return [...word].reduceRight((acc, ch) => `(?:${ch.replace(/[-]/g, "\\-")}${acc})?`, "");
 }
 
+/** What ends a phrase for a half-open action: the same breaks as moodPhrases, plus asterisks. */
+const PHRASE_PART = `[^*\\n,.;:!?…/\\\\|()[\\]{}"“”]`;
+const HALF_OPEN_RE = new RegExp(`(?<![\\w*])\\*(?!\\s)(${PHRASE_PART}+)|(${PHRASE_PART}+?)(?<!\\s)\\*(?![\\w*])`, "gu");
+
 /**
  * The actions in a player's message: the parts in *asterisks* (or _underscores_),
  * the usual roleplay way of writing what a character does, as in
  * "*grins* Fine, I'll come." → "grins".
+ *
+ * A lone asterisk counts too, before or after the words: "*very angry, fine"
+ * reads "very angry" up to the comma, and "Fine, very angry* he says" reads
+ * "very angry" back to the comma. A half-open action runs to the nearest
+ * phrase break (see moodPhrases), so it never reaches into the next sentence.
+ * An asterisk with a space on both sides ("2 * 3") is not an action.
  */
 export function actionText(text: string): string {
-  const out: string[] = [];
-  for (const m of text.matchAll(/(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\*)|(?<![\w_])_(?!\s)([^_\n]+?)_(?![\w_])/g)) out.push((m[1] ?? m[2] ?? "").trim());
+  const found: { at: number; text: string }[] = [];
+  const pairs = /(?<![\w*])\*(?!\s)([^*\n]+?)\*(?!\*)|(?<![\w_])_(?!\s)([^_\n]+?)_(?![\w_])/g;
+  // Closed actions first; then blank them out so their asterisks can't start a half-open one.
+  const rest = text.replace(pairs, (whole: string, a: string | undefined, b: string | undefined, at: number) => {
+    found.push({ at, text: (a ?? b ?? "").trim() });
+    return "\n".repeat(whole.length);
+  });
+  if (rest.includes("*")) for (const m of rest.matchAll(HALF_OPEN_RE)) found.push({ at: m.index ?? 0, text: (m[1] ?? m[2] ?? "").trim() });
   // Joined with commas so each action is its own phrase: "*very* … *angry*" never reads as "very angry".
-  return out.filter(Boolean).join(", ");
+  return found
+    .sort((x, y) => x.at - y.at)
+    .map((f) => f.text)
+    .filter(Boolean)
+    .join(", ");
 }
 
 /**

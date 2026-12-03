@@ -43,6 +43,7 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
   - *Mood field on the character card.* The card lists the moods the character can show, each mapped to an expression icon. The prompt asks the model to start or end every reply with a short tag such as `[mood: angry]`, which the app strips from the text and uses to pick the icon. Cheap and immediate, but small models sometimes forget or invent tags, so unknown moods fall back to a neutral icon.
   - *Background mood pass.* After each reply, a short separate request (or the existing chronicle and scene-tracking pass) asks the model which of the listed moods fits. More reliable output, at the cost of a little delay and an extra call.
   - *Explicit mood mechanic.* A persistent mood value stored with the story, which the model reads every turn and updates only when something shifts it. Steadier expressions and a stepping stone toward the RPG systems below, but more design work.
+- **Portrait in Character's Thoughts.** Show the character's portrait in the Character's Thoughts strip, always matching the one the chat shows beside their latest message, so it changes with the same mood and expression matching as the main chat (see *Expression icons in chat* and *Mood-driven expressions* above). If the character has a portrait but no other expressions, use the default portrait. If they have no portrait at all, leave the space empty, as the strip is today.
 - **Text-to-speech and voice input.**
 
 ## RPG systems

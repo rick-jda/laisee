@@ -3,6 +3,7 @@ import type { Expression } from "../../core/cards/types";
 import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
 import { addImageFiles, imageFromFile, portraitFromFile } from "../expressionFiles";
 import { useStore } from "../store";
+import { PictureMaker, type PictureTarget } from "./PictureMaker";
 
 /**
  * One screen for all of a character's (or persona's) expressions: drop or pick
@@ -29,6 +30,7 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
   const replaceAt = useRef<number>(-1);
   const portraitInput = useRef<HTMLInputElement>(null);
   const [portraitOver, setPortraitOver] = useState(false);
+  const [redraw, setRedraw] = useState<{ target: PictureTarget; n: number } | null>(null);
 
   if (!character) {
     return (
@@ -98,6 +100,15 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  /** Adds a drawn picture under its keyword, or replaces the picture already there. */
+  const keepExpression = async (name: string, image: string) => {
+    const small = await imageFromFile(dataUrlToFile(image, `${name}.png`));
+    const at = list.findIndex((e) => expressionKeyword(e.name) === name);
+    if (at < 0 && list.length >= MAX_EXPRESSIONS) throw new Error(`A ${persona ? "persona" : "character"} can have up to ${MAX_EXPRESSIONS} expressions.`);
+    await persist(at >= 0 ? list.map((e, i) => (i === at ? { ...e, image: small } : e)) : [...list, { name, image: small }]);
+    setNotice(at >= 0 ? `Replaced ${name}.` : `Added ${name}.`);
   };
 
   const keywordAt = (i: number) => drafts[i] ?? list[i]!.name;
@@ -193,6 +204,20 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
           )}{" "}
           Keywords are always lower case with words joined, so "Very Angry" becomes <code>veryangry</code>.
         </p>
+
+        <PictureMaker
+          id={character.id}
+          name={character.name}
+          description={ownCharacter?.description ?? ownPersona?.description ?? ""}
+          personality={ownCharacter?.personality}
+          avatar={character.avatar}
+          request={redraw}
+          onKeepMain={async (image) => {
+            await setPortrait(image);
+            setNotice("Main portrait changed.");
+          }}
+          onKeepExpression={keepExpression}
+        />
 
         <button className={`expressions-drop ${dragging ? "over" : ""}`} onClick={() => addInput.current?.click()} disabled={busy}>
           <strong>Drop images or a zip here</strong>
@@ -294,9 +319,19 @@ export function ExpressionsView({ id, persona = false }: { id: string; persona?:
                         File name <code>{key}.{extOf(e.image)}</code>
                       </span>
                     )}
-                    <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || "expression"}`}>
-                      Remove
-                    </button>
+                    <span className="expression-buttons">
+                      <button
+                        className="ghost small-btn"
+                        disabled={!key}
+                        title="Draw this expression again with Draw Things"
+                        onClick={() => setRedraw({ target: { kind: "expression", name: key }, n: (redraw?.n ?? 0) + 1 })}
+                      >
+                        Redraw
+                      </button>
+                      <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || "expression"}`}>
+                        Remove
+                      </button>
+                    </span>
                   </div>
                 </div>
                 <label className="stack expression-also">
@@ -381,6 +416,16 @@ const ALSO_EXAMPLES: Record<string, string> = {
   surprised: "shocked, startled",
   scared: "afraid, nervous",
 };
+
+/** A data: URL as a file, so drawn pictures go through the same shrinking as dropped ones. */
+function dataUrlToFile(dataUrl: string, name: string): File {
+  const [head, b64 = ""] = dataUrl.split(",", 2);
+  const type = /^data:([^;,]+)/.exec(head ?? "")?.[1] ?? "image/png";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], name, { type });
+}
 
 function extOf(dataUrl: string): string {
   const t = /^data:image\/([a-z0-9.+-]+)/i.exec(dataUrl)?.[1]?.toLowerCase() ?? "png";

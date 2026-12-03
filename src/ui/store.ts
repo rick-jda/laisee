@@ -19,6 +19,7 @@ import { readContextSize, type ServerContext } from "../core/adapters/contextSiz
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { withFace } from "../core/expressions";
+import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought } from "../core/thoughts";
 import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
@@ -34,6 +35,8 @@ const THOUGHTS_PLACE = "thoughtsPlace";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const SCENE_PANE = "scenePaneOpen";
 const TONE_MOOD_BAR = "toneMoodShown";
+const IMAGE_URL = "imageServerUrl";
+const IMAGE_STYLE = "imageStyle";
 
 const emptyCampaign = (): CampaignDraft => ({ messages: [{ role: "assistant", content: GREETING }], cards: [] });
 
@@ -124,6 +127,19 @@ interface State {
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
   setLayout(patch: { scenePaneOpen?: boolean; toneMoodShown?: boolean }): Promise<void>;
+  /** Picture making (Draw Things): the server's address and the style added to every picture. */
+  imageServerUrl: string;
+  imageStyle: string;
+  setImageSettings(patch: { url?: string; style?: string }): Promise<void>;
+  testImageServer(url: string): Promise<ImageServerInfo>;
+  /** A character's or persona's look for pictures (appearance tags and seed), made up on first use. */
+  getLook(id: string): Promise<ImageLook>;
+  saveLook(id: string, look: ImageLook): Promise<void>;
+  /** Asks the text model for a character's looks as picture tags; without one, uses the description's start. */
+  describeLook(src: { name: string; description: string; personality?: string }): Promise<string>;
+  /** Makes one picture with the picture server. Returns null when stopped. */
+  drawPicture(r: ImageRequest): Promise<string | null>;
+  stopPicture(): void;
   /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
   exportStory(format: "md" | "json"): Promise<void>;
   saveCharacter(c: Character): Promise<void>;
@@ -194,6 +210,7 @@ interface State {
 
 let abort: AbortController | null = null;
 let campaignAbort: AbortController | null = null;
+let pictureAbort: AbortController | null = null;
 
 type ChatTurnList = Parameters<typeof streamChat>[1];
 
@@ -676,6 +693,8 @@ export const useStore = create<State>((set, get) => {
     thoughtsPlace: "composer",
     scenePaneOpen: true,
     toneMoodShown: true,
+    imageServerUrl: DEFAULT_IMAGE_URL,
+    imageStyle: DEFAULT_IMAGE_STYLE,
     busy: null,
     chronicleNote: null,
     error: null,
@@ -686,7 +705,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -700,6 +719,8 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(CAMPAIGN_DRAFT),
           repo.getSetting(SCENE_PANE),
           repo.getSetting(TONE_MOOD_BAR),
+          repo.getSetting(IMAGE_URL),
+          repo.getSetting(IMAGE_STYLE),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -711,6 +732,8 @@ export const useStore = create<State>((set, get) => {
           campaign: readCampaign(campaign),
           scenePaneOpen: scenePane !== "0",
           toneMoodShown: toneMoodBar !== "0",
+          imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
+          imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
         });
         applyAppearance(get().theme, get().textSize);
         await repo.ensureNarrator();
@@ -840,6 +863,66 @@ export const useStore = create<State>((set, get) => {
         ...(patch.spoiler !== undefined ? { thoughtsSpoiler: patch.spoiler } : {}),
         ...(patch.place !== undefined ? { thoughtsPlace: patch.place } : {}),
       });
+    },
+
+    async setImageSettings(patch) {
+      const repo = await getRepo();
+      if (patch.url !== undefined) {
+        const url = patch.url.trim() || DEFAULT_IMAGE_URL;
+        set({ imageServerUrl: url });
+        await repo.setSetting(IMAGE_URL, url);
+      }
+      if (patch.style !== undefined) {
+        set({ imageStyle: patch.style });
+        await repo.setSetting(IMAGE_STYLE, patch.style);
+      }
+    },
+
+    testImageServer(url) {
+      return testImageServer(httpFetch, url);
+    },
+
+    async getLook(id) {
+      const repo = await getRepo();
+      const raw = await repo.getSetting(lookKey(id));
+      const look = parseLook(raw);
+      // Keep a new seed at once, so every picture of this character starts alike.
+      if (!raw) await repo.setSetting(lookKey(id), JSON.stringify(look));
+      return look;
+    },
+
+    async saveLook(id, look) {
+      const repo = await getRepo();
+      await repo.setSetting(lookKey(id), JSON.stringify(look));
+    },
+
+    async describeLook(src) {
+      try {
+        const text = cleanLook(stripReasoning(await backgroundCall(lookTurns(src), 200, 0.3)));
+        if (text) return text;
+      } catch {
+        // Fall back to the description below.
+      }
+      return fallbackLook(src.description);
+    },
+
+    async drawPicture(r) {
+      pictureAbort?.abort();
+      const ctl = new AbortController();
+      pictureAbort = ctl;
+      try {
+        return await generateImage(httpFetch, get().imageServerUrl, r, ctl.signal);
+      } catch (err) {
+        if (ctl.signal.aborted) return null;
+        throw err;
+      } finally {
+        if (pictureAbort === ctl) pictureAbort = null;
+      }
+    },
+
+    stopPicture() {
+      pictureAbort?.abort();
+      pictureAbort = null;
     },
 
     async setLayout(patch) {

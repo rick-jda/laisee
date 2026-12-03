@@ -3,7 +3,7 @@
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LAISEE sent.
 // It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
-// and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
+// the Draw Things look tags, and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
@@ -62,6 +62,9 @@ function answerFor(body) {
   if (system.startsWith("You turn a roleplay character card")) {
     const name = /Name: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "They";
     return `${name} keeps the lighthouse on Gull Rock, a weathered woman in her forties with salt-grey hair and a heavy oilskin coat. She came to the coast after the wreck that took her brother, and she wants to learn who put out the light that night.`;
+  }
+  if (system.startsWith("You write prompts for an image generator")) {
+    return "woman in her late thirties, wiry build, weathered skin, dark hair tied back, sleeves rolled up, rope-burned hands, grey wool sweater";
   }
   const text = story[turn % story.length];
   // With Character's Thoughts on, every other reply "forgets" the block, so the fallback gets tried too.

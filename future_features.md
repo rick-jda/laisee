@@ -40,7 +40,13 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
 
 ## Media
 
-- **Image generation.** Character portraits and scene art.
+- **Image generation.** Portraits and expressions can already be drawn with Draw Things on the Mac (Settings > Pictures, then Make pictures on a character's Expressions screen), with one look, style and seed per character and expressions started from the main portrait. Still to come:
+  - **Other picture apps.** ComfyUI (its own workflow API, on port 8188), and Automatic1111 and Forge (the same `/sdapi/v1` API Draw Things speaks, so mostly a matter of a server-type choice, auto-detect on port 7860 and an optional login). These matter most for Windows and Linux, where Draw Things doesn't run.
+  - **A built-in engine.** Bundle stable-diffusion.cpp so pictures work with nothing else installed: download a model from inside LAISEE, run it on the GPU (Metal, CUDA or Vulkan), and pick a size that fits the computer's memory.
+  - **Picture settings per request.** Choose the model, size and steps in LAISEE instead of in Draw Things, and a portrait size preset.
+  - **Draw Things over gRPC.** Its faster gRPC server, with the optional shared secret, and servers on another computer on the network (LAISEE only reaches this computer today).
+  - **Scene art.** Pictures of the current location or moment in a story, and NPC portraits.
+  - **Character consistency.** IP-Adapter or a LoRA trained on the main portrait, for faces that stay the same across very different expressions.
 - **Text-to-speech and voice input.**
 
 ## RPG systems

@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import { builderSystemPrompt, builderTurns, campaignPlan, mergeCards, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
+
+let n = 0;
+const id = () => `id${++n}`;
+
+const reply = `Lovely. Here it is:
+
+<lmrp-card>
+type: location
+title: The Drowned Bell
+keywords: Drowned Bell, tavern
+content:
+A low harbour tavern.
+Its bell rings before storms.
+</lmrp-card>
+
+Next, shall we write the opening scene?`;
+
+describe("splitCampaignReply", () => {
+  it("takes card blocks out of the chat text", () => {
+    const { text, cards, writing } = splitCampaignReply(reply);
+    expect(text).toBe("Lovely. Here it is:\n\nNext, shall we write the opening scene?");
+    expect(writing).toBe(false);
+    expect(cards).toEqual([
+      { kind: "location", title: "The Drowned Bell", content: "A low harbour tavern.\nIts bell rings before storms.", personality: "", keywords: ["Drowned Bell", "tavern"] },
+    ]);
+  });
+
+  it("hides a card that is still streaming in", () => {
+    const partial = reply.slice(0, reply.indexOf("Its bell"));
+    expect(splitCampaignReply(partial)).toEqual({ text: "Lovely. Here it is:", cards: [], writing: true });
+    expect(splitCampaignReply("Here it is: <lmrp-ca").text).toBe("Here it is:");
+  });
+
+  it("drops code fences a model puts around the block, and reasoning", () => {
+    const fenced = "<think>plan</think>Done!\n```\n<lmrp-card>\ntype: rule\ntitle: Voice\ncontent: Second person.\n</lmrp-card>\n```";
+    const { text, cards } = splitCampaignReply(fenced);
+    expect(text).toBe("Done!");
+    expect(cards[0]).toMatchObject({ kind: "rule", title: "Voice", content: "Second person." });
+  });
+});
+
+describe("parseCardBlock", () => {
+  it("reads a main character with personality and loose labels", () => {
+    expect(parseCardBlock("**Type:** Main character\nName: Wren\npersonality: Dry and kind.\nDescription: Keeps the lighthouse.")).toEqual({
+      kind: "character",
+      title: "Wren",
+      content: "Keeps the lighthouse.",
+      personality: "Dry and kind.",
+      keywords: [],
+    });
+  });
+
+  it("takes unlabelled text as the content and names an untitled opening", () => {
+    expect(parseCardBlock("type: opening scene\nYou wake to the sound of gulls.")).toMatchObject({ kind: "opening", title: "Opening scene", content: "You wake to the sound of gulls." });
+  });
+
+  it("ignores blocks with an unknown type or no text", () => {
+    expect(parseCardBlock("type: spaceship\ncontent: big")).toBeNull();
+    expect(parseCardBlock("type: lore\ntitle: Empty\ncontent:")).toBeNull();
+  });
+});
+
+describe("mergeCards", () => {
+  const base: CampaignCard[] = [
+    { id: "a", kind: "location", title: "The Drowned Bell", content: "old", personality: "", keywords: [] },
+    { id: "b", kind: "premise", title: "Storm coast", content: "old premise", personality: "", keywords: [] },
+  ];
+
+  it("replaces a card with the same type and title, keeping its place and id", () => {
+    const out = mergeCards(base, [{ kind: "location", title: "the drowned bell", content: "new", personality: "", keywords: [] }], id);
+    expect(out.map((c) => [c.id, c.content])).toEqual([["a", "new"], ["b", "old premise"]]);
+  });
+
+  it("keeps one premise, character and opening, whatever the title", () => {
+    const out = mergeCards(base, [{ kind: "premise", title: "Renamed", content: "new premise", personality: "", keywords: [] }], id);
+    expect(out).toHaveLength(2);
+    expect(out[1]).toMatchObject({ id: "b", title: "Renamed" });
+  });
+
+  it("adds new cards at the end", () => {
+    const out = mergeCards(base, [{ kind: "npc", title: "Tamsin", content: "Reeve.", personality: "", keywords: [] }], id);
+    expect(out).toHaveLength(3);
+    expect(out[2]!.title).toBe("Tamsin");
+  });
+});
+
+describe("campaignPlan", () => {
+  const card = (kind: CampaignCard["kind"], title: string, content = `${title} text`, extra: Partial<CampaignCard> = {}): CampaignCard => ({
+    id: id(),
+    kind,
+    title,
+    content,
+    personality: "",
+    keywords: [],
+    ...extra,
+  });
+
+  it("makes a Narrator campaign when there is no main character", () => {
+    const plan = campaignPlan([card("premise", "Storm coast"), card("location", "Harbour"), card("location", "Cliffs"), card("npc", "Tamsin"), card("opening", "Opening scene", "You wake.")]);
+    expect(plan.character).toBeNull();
+    expect(plan.title).toBe("Storm coast");
+    expect(plan.opening).toBe("You wake.");
+    expect(plan.cards.map((c) => [c.type, c.activation, c.keywords, c.priority])).toEqual([
+      ["premise", "always", [], 0],
+      ["location", "current", ["Harbour"], 10],
+      ["location", "current", ["Cliffs"], 0],
+      ["npc", "keyword", ["Tamsin"], 0],
+    ]);
+    expect(plan.startIndex).toBe(1);
+  });
+
+  it("gives a main character the opening scene as their greeting", () => {
+    const plan = campaignPlan([card("character", "Wren", "Keeper.", { personality: "Dry." }), card("opening", "Opening scene", "Tea?")]);
+    expect(plan.title).toBe("Story with Wren");
+    expect(plan.character).toMatchObject({ name: "Wren", description: "Keeper.", personality: "Dry.", firstMessage: "Tea?" });
+    expect(plan.startIndex).toBeNull();
+  });
+
+  it("keeps keywords the player chose and skips untitled cards", () => {
+    const plan = campaignPlan([card("lore", "Wreckers", "x", { keywords: ["false light"] }), card("item", "  ")]);
+    expect(plan.cards).toHaveLength(1);
+    expect(plan.cards[0]!.keywords).toEqual(["false light"]);
+  });
+
+  it("names what is still missing", () => {
+    expect(missingParts([card("premise", "P")])).toHaveLength(3);
+  });
+});
+
+describe("builder prompt", () => {
+  it("lists the current cards so the player's edits are what the builder sees", () => {
+    const system = builderSystemPrompt([{ id: "a", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] }]);
+    expect(system).toContain("[character] Wren\npersonality: Dry.\nKeeper.");
+    expect(system).toContain("Shall I write this card?");
+  });
+
+  it("drops the oldest chat when the context runs short, and never opens with the builder", () => {
+    const messages = [
+      { role: "assistant" as const, content: "Hello" },
+      ...Array.from({ length: 40 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", content: `${i} ${"word ".repeat(100)}` })),
+    ];
+    const turns = builderTurns({ messages, cards: [] }, 4096, 800);
+    expect(turns[0]!.role).toBe("system");
+    expect(turns[1]!.role).toBe("user");
+    expect(turns.length).toBeLessThan(messages.length);
+    expect(turns.at(-1)!.content.startsWith("39 ")).toBe(true);
+  });
+});

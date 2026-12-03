@@ -1,0 +1,322 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, campaignPlan, missingParts, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
+import { newId } from "../../db/repo";
+import { useStore } from "../store";
+import { LimitedField } from "./LimitedField";
+import { RichText } from "./RichText";
+
+/** Kinds whose cards come into the story by keyword, so their keywords are worth editing. */
+const HAS_KEYWORDS: CampaignKind[] = ["location", "npc", "lore", "item", "custom"];
+
+/**
+ * Quick Campaign Creator: a chat that helps the player write a main character,
+ * narrative cards and an opening scene, with every card in a side pane, and a
+ * button that turns them into a story.
+ */
+export function CampaignView() {
+  const messages = useStore((s) => s.campaign.messages);
+  const streaming = useStore((s) => s.campaignStreaming);
+  const hasModel = useStore((s) => !!s.profiles.find((p) => p.id === s.activeProfileId)?.model);
+  const { campaignSend, campaignStop, campaignReroll, resetCampaign, setView } = useStore.getState();
+  const [draft, setDraft] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [armed, setArmed] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const lastText = messages.at(-1)?.content ?? "";
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, lastText]);
+
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(t);
+  }, [armed]);
+
+  const submit = () => {
+    const text = draft.trim();
+    if (!text || streaming) return;
+    setDraft("");
+    void campaignSend(text);
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const onlyGreeting = messages.length <= 1;
+
+  return (
+    <div className="story with-scene campaign-view">
+      <section className="chat">
+        <header className="chat-header">
+          <div className="title-wrap">
+            <h1 className="page-title">Quick campaign</h1>
+          </div>
+          <div className="actions">
+            {!onlyGreeting &&
+              (armed ? (
+                <button
+                  className="danger"
+                  onClick={() => {
+                    setArmed(false);
+                    setOpenId(null);
+                    void resetCampaign();
+                  }}
+                >
+                  Clear chat and cards?
+                </button>
+              ) : (
+                <button onClick={() => setArmed(true)}>Start over</button>
+              ))}
+          </div>
+        </header>
+
+        <div className="messages">
+          {messages.map((m, i) => {
+            const isUser = m.role === "user";
+            const live = streaming && i === messages.length - 1;
+            const { text, cards, writing } = isUser ? { text: m.content, cards: [], writing: false } : splitCampaignReply(m.content);
+            const isLast = i === messages.length - 1;
+            return (
+              <article key={i} className={`msg ${m.role}`}>
+                <div className="who">{isUser ? "You" : "Campaign builder"}</div>
+                <div className="bubble">
+                  {text ? <RichText text={text} /> : live && !writing ? <span className="typing">…</span> : null}
+                  {live && text && !writing && <span className="caret" />}
+                  {(cards.length > 0 || (live && writing)) && (
+                    <div className="written">
+                      {cards.map((c, k) => (
+                        <CardChip key={k} kind={c.kind} title={c.title} />
+                      ))}
+                      {live && writing && <span className="muted small busy">Writing a card…</span>}
+                    </div>
+                  )}
+                </div>
+                {!isUser && isLast && i > 1 && !streaming && (
+                  <div className="msg-tools">
+                    <button className="ghost" onClick={() => void campaignReroll()}>
+                      Reroll
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+          {onlyGreeting && (
+            <div className="seeds" aria-label="Story ideas">
+              {SEEDS.map((s) => (
+                <button
+                  key={s}
+                  className="chip"
+                  onClick={() => {
+                    setDraft(s);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          {!hasModel && (
+            <p className="muted small center">
+              The builder needs a model to talk to.{" "}
+              <button className="link" onClick={() => setView({ name: "settings" })}>
+                Connect one in Settings
+              </button>
+              .
+            </p>
+          )}
+          <div ref={endRef} />
+        </div>
+
+        <footer className="composer">
+          <textarea
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKey}
+            placeholder="Describe your idea, answer a question, or say yes to a card (Enter to send)"
+            rows={3}
+            aria-label="Your message"
+          />
+          {streaming ? (
+            <button onClick={campaignStop}>Stop</button>
+          ) : (
+            <button className="primary" onClick={submit} disabled={!draft.trim()}>
+              Send
+            </button>
+          )}
+        </footer>
+      </section>
+      <CampaignPane openId={openId} setOpenId={setOpenId} />
+    </div>
+  );
+}
+
+function CardChip({ kind, title }: { kind: CampaignKind; title: string }) {
+  return (
+    <span className="card-chip">
+      <span className={`type-badge ${kind}`}>{KIND_INFO[kind].label}</span>
+      {title !== KIND_INFO[kind].label && title}
+    </span>
+  );
+}
+
+/** Every card written so far, editable in place, and the button that makes the story. */
+function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId: (id: string | null) => void }) {
+  const cards = useStore((s) => s.campaign.cards);
+  const streaming = useStore((s) => s.campaignStreaming);
+  const { createCampaign, saveCampaignCard, setError } = useStore.getState();
+  const [creating, setCreating] = useState(false);
+  const plan = campaignPlan(cards);
+  const ready = plan.cards.length > 0 || !!plan.character || !!plan.opening;
+  const ordered = CAMPAIGN_KINDS.flatMap((k) => cards.filter((c) => c.kind === k));
+
+  const add = (kind: CampaignKind) => {
+    const card: CampaignCard = { id: newId(), kind, title: kind === "opening" ? "Opening scene" : "", content: "", personality: "", keywords: [] };
+    void saveCampaignCard(card);
+    setOpenId(card.id);
+  };
+
+  return (
+    <aside className="scene campaign-pane" aria-label="Campaign cards">
+      <div>
+        <button
+          className="primary wide-btn"
+          disabled={!ready || creating || streaming}
+          onClick={async () => {
+            setCreating(true);
+            try {
+              await createCampaign();
+            } catch (err) {
+              setError(`Couldn't create the campaign: ${err instanceof Error ? err.message : String(err)}`);
+            } finally {
+              setCreating(false);
+            }
+          }}
+        >
+          {creating ? "Creating…" : "Create campaign"}
+        </button>
+        <p className="muted small">
+          {ready
+            ? `Starts "${plan.title}", ${plan.character ? `with ${plan.character.name}` : "told by the Narrator"}${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}.`
+            : "Cards you agree on in the chat appear here."}
+        </p>
+      </div>
+
+      <div>
+        <div className="section-head">
+          <h2>Cards</h2>
+          <select className="small-select" aria-label="Add a card" value="" onChange={(e) => e.target.value && add(e.target.value as CampaignKind)}>
+            <option value="">Add…</option>
+            {CAMPAIGN_KINDS.filter((k) => !(["character", "premise", "opening"] as CampaignKind[]).includes(k) || !cards.some((c) => c.kind === k)).map((k) => (
+              <option key={k} value={k}>
+                {KIND_INFO[k].label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {ordered.length === 0 ? (
+          <p className="muted small">None yet.</p>
+        ) : (
+          <ul className="campaign-cards">
+            {ordered.map((c) => (
+              <li key={c.id} className={openId === c.id ? "open" : ""}>
+                <button className="card-row" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+                  <span className={`type-badge ${c.kind}`}>{KIND_INFO[c.kind].label}</span>
+                  <span className="card-title">{c.title || "Untitled"}</span>
+                  <span className="chev" aria-hidden>
+                    {openId === c.id ? "▾" : "▸"}
+                  </span>
+                </button>
+                {openId === c.id ? (
+                  <CampaignCardEditor key={c.id} card={c} onClose={() => setOpenId(null)} />
+                ) : (
+                  <p className="muted small clamp preview">{c.content || "Empty"}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {cards.length > 0 && missingParts(cards).length > 0 && (
+        <div>
+          <h2>Still open</h2>
+          <ul className="missing">
+            {missingParts(cards).map((m) => (
+              <li key={m} className="muted small">
+                {m}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/** Edits one card in place. Changes are kept when a field loses focus, so the builder sees them on the next message. */
+function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: () => void }) {
+  const { saveCampaignCard, deleteCampaignCard } = useStore.getState();
+  const [c, setC] = useState(card);
+  const [keywords, setKeywords] = useState(card.keywords.join(", "));
+  const [armed, setArmed] = useState(false);
+  // A newer version from the builder replaces what's open.
+  useEffect(() => {
+    setC(card);
+    setKeywords(card.keywords.join(", "));
+  }, [card]);
+  const commit = (patch: Partial<CampaignCard> = {}) => {
+    const next = { ...c, ...patch, keywords: keywords.split(",").map((k) => k.trim()).filter(Boolean) };
+    if (JSON.stringify(next) !== JSON.stringify(card)) void saveCampaignCard(next);
+  };
+  const info = KIND_INFO[c.kind];
+
+  return (
+    <div className="campaign-editor" onBlur={() => commit()}>
+      {c.kind !== "opening" && (
+        <label className="stack">
+          {c.kind === "character" ? "Name" : "Title"}
+          <input value={c.title} onChange={(e) => setC({ ...c, title: e.target.value })} />
+        </label>
+      )}
+      {c.kind === "character" && (
+        <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => setC({ ...c, personality: v })} />
+      )}
+      <LimitedField
+        label={c.kind === "character" ? "Description" : c.kind === "opening" ? "First message" : "Content"}
+        limit={info.limit}
+        rows={c.kind === "opening" ? 9 : 6}
+        value={c.content}
+        hint={info.hint}
+        onChange={(v) => setC({ ...c, content: v })}
+      />
+      {HAS_KEYWORDS.includes(c.kind) && (
+        <label className="stack">
+          Keywords <span className="muted small">(comma separated)</span>
+          <input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder={c.title} />
+        </label>
+      )}
+      <div className="row">
+        <button onClick={onClose}>Done</button>
+        {armed ? (
+          <button className="danger" onClick={() => void deleteCampaignCard(c.id)} onBlur={() => setArmed(false)} autoFocus>
+            Remove for good
+          </button>
+        ) : (
+          <button className="danger" onClick={() => setArmed(true)}>
+            Remove
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

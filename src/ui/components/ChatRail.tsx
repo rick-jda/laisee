@@ -3,6 +3,8 @@ import { messageText } from "../../db/repo";
 import type { Message } from "../../db/repo";
 import type { MemoryView } from "../memory";
 import { shortTokens, usageParts } from "../memory";
+import { contextAdvice } from "../../core/adapters/contextSize";
+import { useStore } from "../store";
 
 /**
  * A column of tick marks beside the chat, one per message, in place of a
@@ -96,7 +98,10 @@ function preview(text: string): string {
 
 /** "6.1k / 8k" with a thin bar showing what fills the model's context; opens the prompt inspector. */
 export function ContextMeter({ memory, onOpen }: { memory: MemoryView | null; onOpen: () => void }) {
+  const server = useStore((s) => (s.activeProfileId ? (s.serverContext[s.activeProfileId] ?? null) : null));
   if (!memory) return null;
+  const advice = contextAdvice(memory.prompt.contextSize, server);
+  const warn = advice?.level === "high";
   const p = memory.prompt;
   const parts = usageParts(p);
   const size = Math.max(1, p.contextSize);
@@ -108,12 +113,14 @@ export function ContextMeter({ memory, onOpen }: { memory: MemoryView | null; on
     `Setup, character and cards: ${parts.setup.toLocaleString()}`,
     `Chat history: ${parts.history.toLocaleString()} (${p.historyIncluded} of ${p.historyTotal} messages)`,
     `Kept free for the reply: ${parts.reply.toLocaleString()}`,
+    ...(advice && advice.level !== "ok" ? [`${advice.text} Change it under Settings.`] : []),
     out > 0 ? `${out} older ${out === 1 ? "message is" : "messages are"} out of the model's memory.` : "Every message fits.",
     "Click for the full breakdown.",
   ].join("\n");
   return (
-    <button className="context-meter" onClick={onOpen} title={title} aria-label={`Context: about ${used.toLocaleString()} of ${p.contextSize.toLocaleString()} tokens used. Open the prompt inspector.`}>
+    <button className={`context-meter ${warn ? "warn" : ""}`} onClick={onOpen} title={title} aria-label={`Context: about ${used.toLocaleString()} of ${p.contextSize.toLocaleString()} tokens used. Open the prompt inspector.`}>
       <span className="meter-text">
+        {warn && "⚠ "}
         {shortTokens(used)} / {shortTokens(p.contextSize)}
       </span>
       <span className="meter-bar" aria-hidden="true">

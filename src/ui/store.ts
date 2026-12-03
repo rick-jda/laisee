@@ -13,6 +13,7 @@ import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, t
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
+import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { withFace } from "../core/expressions";
@@ -96,6 +97,10 @@ interface State {
   setActiveProfile(id: string): Promise<void>;
   detect(): Promise<DetectedBackend[]>;
   testProfile(p: ConnectionProfile): Promise<string[]>;
+  /** What each connection's server reported about its context size, by profile id; null when it doesn't say. */
+  serverContext: Record<string, ServerContext | null>;
+  /** Asks a connection's server for its model's context size and remembers the answer. */
+  checkContextSize(p: ConnectionProfile): Promise<ServerContext | null>;
 
   importCharacter(file: File): Promise<Character | null>;
   /** Adds the bundled starter character (once) and starts a story with it. */
@@ -659,6 +664,8 @@ export const useStore = create<State>((set, get) => {
           view: profiles.length ? (get().characters.some((c) => !isNarrator(c.id)) || stories.length ? { name: "chat" } : { name: "characters" }) : { name: "settings" },
           ready: true,
         });
+        const active = get().profiles.find((p) => p.id === activeProfileId);
+        if (active) void get().checkContextSize(active);
         if (stories[0]) {
           await get().openStory(stories[0].id);
           if (profiles.length) set({ view: { name: "chat" } });
@@ -688,6 +695,7 @@ export const useStore = create<State>((set, get) => {
       await repo.saveProfile(p);
       set({ profiles: keepKeys(await repo.listProfiles(), [...get().profiles, { ...p, apiKey }]) });
       if (makeActive || !get().activeProfileId) await get().setActiveProfile(p.id);
+      void get().checkContextSize({ ...p, apiKey });
     },
 
     async deleteProfile(id) {
@@ -706,9 +714,19 @@ export const useStore = create<State>((set, get) => {
     async setActiveProfile(id) {
       await (await getRepo()).setSetting(ACTIVE_PROFILE, id);
       set({ activeProfileId: id });
+      const profile = get().profiles.find((p) => p.id === id);
+      if (profile) void get().checkContextSize(profile);
     },
 
     detect: () => detectBackends(httpFetch),
+
+    serverContext: {},
+    async checkContextSize(p) {
+      if (!isLocalUrl(p.baseUrl)) return null;
+      const info = await readContextSize(p, httpFetch);
+      set({ serverContext: { ...get().serverContext, [p.id]: info } });
+      return info;
+    },
 
     async testProfile(p) {
       if (!isLocalUrl(p.baseUrl)) throw new Error("Use an address on this computer, like http://127.0.0.1:11434/v1.");

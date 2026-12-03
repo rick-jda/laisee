@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { contextAdvice } from "../../core/adapters/contextSize";
 import { backendLabel, KNOWN_BACKENDS } from "../../core/backends";
 import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
@@ -21,7 +22,7 @@ type Status = { kind: "ok" | "err" | "busy"; text: string };
 export function SettingsView() {
   const profiles = useStore((s) => s.profiles);
   const activeProfileId = useStore((s) => s.activeProfileId);
-  const { saveProfile, deleteProfile, setActiveProfile, detect, testProfile, setView } = useStore.getState();
+  const { saveProfile, deleteProfile, setActiveProfile, detect, testProfile, checkContextSize, setView } = useStore.getState();
 
   const [editing, setEditing] = useState<ConnectionProfile>(
     () => profiles.find((p) => p.id === activeProfileId) ?? blank(),
@@ -32,6 +33,9 @@ export function SettingsView() {
   const [detectStatus, setDetectStatus] = useState<Status | null>(null);
   const [showKey, setShowKey] = useState(false);
   const isSaved = profiles.some((p) => p.id === editing.id);
+  const serverInfo = useStore((s) => s.serverContext[editing.id] ?? null);
+  const advice = contextAdvice(editing.contextSize, serverInfo);
+  const [filled, setFilled] = useState<number | null>(null);
   // Remembered from when the page opened, so the welcome stays up through setup.
   const [firstRun] = useState(profiles.length === 0);
 
@@ -86,7 +90,16 @@ export function SettingsView() {
     try {
       const list = await testProfile(editing);
       setModels(list);
+      const model = editing.model || list[0] || "";
       if (!editing.model && list[0]) update({ model: list[0] });
+      // Fill in the context size the server reports, for a new connection or one still on the default.
+      const info = await checkContextSize({ ...editing, model });
+      const fresh = !isSaved || editing.contextSize === blank().contextSize;
+      const fit = info?.setByApp ? (info.max && editing.contextSize > info.max ? info.max : null) : (info?.loaded ?? null);
+      if (fresh && fit && fit !== editing.contextSize) {
+        update({ contextSize: fit });
+        setFilled(fit);
+      } else setFilled(null);
       setStatus({ kind: "ok", text: `Connected. ${list.length} model${list.length === 1 ? "" : "s"} available.` });
     } catch (err) {
       setStatus({ kind: "err", text: err instanceof Error ? err.message : String(err) });
@@ -215,7 +228,10 @@ export function SettingsView() {
                 min={512}
                 step={512}
                 value={editing.contextSize}
-                onChange={(e) => update({ contextSize: Number(e.target.value) })}
+                onChange={(e) => {
+                  update({ contextSize: Number(e.target.value) });
+                  setFilled(null);
+                }}
               />
             </label>
             <label>
@@ -239,6 +255,26 @@ export function SettingsView() {
                 onChange={(e) => update({ temperature: Number(e.target.value) })}
               />
             </label>
+            {filled ? (
+              <span className="hint wide">Filled in from the server.</span>
+            ) : advice && advice.level !== "ok" ? (
+              <span className={`hint wide context-advice ${advice.level}`}>
+                {advice.text}{" "}
+                {advice.suggest && (
+                  <button type="button" className="link" onClick={() => update({ contextSize: advice.suggest! })}>
+                    Use {advice.suggest.toLocaleString("en-US")}
+                  </button>
+                )}
+              </span>
+            ) : advice ? (
+              <span className="hint wide">{advice.text}</span>
+            ) : (
+              <span className="hint wide">
+                {serverInfo === null && editing.id in useStore.getState().serverContext
+                  ? "This server doesn't report its context size; match what the model was loaded with."
+                  : "Press Test to read it from the server, where it reports one."}
+              </span>
+            )}
           </div>
 
           {status && <p className={`status ${status.kind}`}>{status.text}</p>}

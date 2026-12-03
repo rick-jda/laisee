@@ -190,20 +190,30 @@ export function VisualNovel() {
  * the down arrow while it has focus) for the next page, scroll or press the up
  * arrow to go back. Pages end on a whole line. A new message starts on page one.
  */
+/** Room kept under the text for the page counter, in pixels. */
+const PAGER_HEIGHT = 26;
+
 function PagedText({ children, live }: { children: React.ReactNode; live: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState({ at: 0, of: 1 });
 
   const step = useCallback(() => {
     const el = ref.current;
     if (!el) return 0;
-    const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
+    const line = lineHeightOf(el);
     return Math.max(line, Math.floor(el.clientHeight / line) * line);
   }, []);
 
   const measure = useCallback(() => {
     const el = ref.current;
-    if (!el) return;
+    const wrap = wrapRef.current;
+    if (!el || !wrap) return;
+    // The text shows whole lines only, so a page never ends on half a line.
+    const line = lineHeightOf(el);
+    const room = wrap.clientHeight - PAGER_HEIGHT;
+    const fit = `${Math.max(line, Math.floor(room / line) * line)}px`;
+    if (el.style.height !== fit) el.style.height = fit;
     const s = step();
     const of = Math.max(1, Math.ceil((el.scrollHeight - 2) / s));
     const at = Math.min(of - 1, Math.round(el.scrollTop / s));
@@ -214,10 +224,10 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
     measure();
   });
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    const wrap = wrapRef.current;
+    if (!wrap) return;
     const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    ro.observe(wrap);
     return () => ro.disconnect();
   }, [measure]);
 
@@ -229,7 +239,7 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
   const more = pages.at < pages.of - 1;
 
   return (
-    <div className="vn-text-wrap">
+    <div className="vn-text-wrap" ref={wrapRef}>
       <div
         ref={ref}
         className="vn-text"
@@ -254,7 +264,7 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
         {children}
       </div>
       {pages.of > 1 && (
-        <div className="vn-pager">
+        <div className="vn-pager" style={{ height: PAGER_HEIGHT }}>
           <button className="ghost" disabled={pages.at === 0} onClick={() => go(-1)} aria-label="Previous page">
             ▲
           </button>
@@ -317,4 +327,14 @@ function Log(props: { messages: Message[]; names: { char: string; user: string }
       </div>
     </div>
   );
+}
+
+/**
+ * The text's line height in whole pixels, set on the element so every line is
+ * exactly that tall and a page of N lines is exactly N times it.
+ */
+function lineHeightOf(el: HTMLElement): number {
+  const line = Math.round((parseFloat(getComputedStyle(el).fontSize) || 16) * 1.75);
+  if (el.style.lineHeight !== `${line}px`) el.style.lineHeight = `${line}px`;
+  return line;
 }

@@ -641,7 +641,7 @@ button.card-chip:hover { border-color: var(--accent); }
 /* Visual Novel view: a row of actions, then the stage (scene picture, sprites,
    and one large see-through text box), with Thoughts and the prompt box below. */
 .vn { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.vn-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 6px 24px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.vn-bar { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 6px 20px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .vn-bar > button:first-child { margin-right: 8px; padding: 3px 14px; }
 .vn-bar button { padding: 3px 8px; font-size: 13px; }
 .vn-bar button.danger { color: var(--danger); }
@@ -679,14 +679,13 @@ button.card-chip:hover { border-color: var(--accent); }
 .vn-name.user { color: #ffe3b8; }
 .vn-text-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .vn-text {
-  flex: 1;
-  min-height: 0;
+  flex: none;
   overflow-y: auto;
   scrollbar-width: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: calc(var(--chat-font) * 1.18);
-  line-height: 1.75;
+  line-height: 1.75; /* rounded to whole pixels in VisualNovel.tsx, so pages hold whole lines */
   cursor: default;
   outline: none;
 }
@@ -694,7 +693,7 @@ button.card-chip:hover { border-color: var(--accent); }
 .vn-text p { margin: 0 0 0.6em; }
 .vn-text em { color: #d9d3e6; }
 .vn-empty { opacity: 0.8; }
-.vn-pager { display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 12px; color: #cfc8dc; padding-top: 4px; }
+.vn-pager { margin-top: auto; display: flex; justify-content: flex-end; align-items: center; gap: 6px; font-size: 12px; color: #cfc8dc; }
 .vn-pager button { color: #e3d6ff; padding: 0 6px; font-size: 12px; }
 .vn-pager button:disabled { opacity: 0.3; }
 .vn-more { animation: vn-bob 1.2s ease-in-out infinite; }

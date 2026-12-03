@@ -4,6 +4,7 @@ import { backendLabel, KNOWN_BACKENDS } from "../../core/backends";
 import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
+import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
 import { useStore, type TextSize, type Theme, type ThoughtsPlace } from "../store";
 
 const blank = (): ConnectionProfile => ({
@@ -317,6 +318,7 @@ export function SettingsView() {
           </div>
         )}
         <PersonasCard />
+        <PicturesCard />
         <AppearanceCard />
       </div>
     </section>
@@ -419,6 +421,76 @@ function Command({ text, note }: { text: string; note: string }) {
       </button>
       <span className="muted small">{note}</span>
     </span>
+  );
+}
+
+/**
+ * The picture server for making portraits and expressions. Draw Things only for
+ * now: its HTTP API server needs no key, and it only listens on this Mac.
+ */
+function PicturesCard() {
+  const savedUrl = useStore((s) => s.imageServerUrl);
+  const savedStyle = useStore((s) => s.imageStyle);
+  const { setImageSettings, testImageServer } = useStore.getState();
+  const [url, setUrl] = useState(savedUrl);
+  const [style, setStyle] = useState(savedStyle);
+  const [status, setStatus] = useState<Status | null>(null);
+  useEffect(() => setUrl(savedUrl), [savedUrl]);
+  useEffect(() => setStyle(savedStyle), [savedStyle]);
+
+  const test = async () => {
+    setStatus({ kind: "busy", text: "Connecting…" });
+    try {
+      const info = await testImageServer(url);
+      await setImageSettings({ url });
+      setStatus({ kind: "ok", text: `Connected to Draw Things${info.model ? `, using ${info.model}` : ""}. Saved.` });
+    } catch (err) {
+      setStatus({ kind: "err", text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  return (
+    <div className="card pictures-card">
+      <h2>Pictures</h2>
+      <p className="muted">
+        Make portraits and expressions with Draw Things, running on this Mac. In Draw Things, open Settings, turn on <strong>API Server</strong>, and
+        choose <strong>HTTP</strong>. No key is needed. The model, picture size and steps are the ones set in Draw Things.
+      </p>
+      <div className="form">
+        <label className="wide">
+          Draw Things address
+          <div className="row">
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onBlur={() => url !== savedUrl && void setImageSettings({ url })}
+              placeholder={DEFAULT_IMAGE_URL}
+              spellCheck={false}
+            />
+            <button onClick={() => void test()}>Test</button>
+          </div>
+          <span className="hint">Usually {DEFAULT_IMAGE_URL}. Match the port shown under API Server in Draw Things.</span>
+        </label>
+        <label className="wide">
+          Style for every picture
+          <textarea
+            rows={2}
+            value={style}
+            onChange={(e) => setStyle(e.target.value)}
+            onBlur={() => style !== savedStyle && void setImageSettings({ style })}
+          />
+          <span className="hint">
+            Added before each character's look, so all pictures match. For example, add "anime style" or "oil painting".{" "}
+            {style !== DEFAULT_IMAGE_STYLE && (
+              <button type="button" className="link" onClick={() => void setImageSettings({ style: DEFAULT_IMAGE_STYLE })}>
+                Reset
+              </button>
+            )}
+          </span>
+        </label>
+      </div>
+      {status && <p className={`status ${status.kind}`}>{status.text}</p>}
+    </div>
   );
 }
 

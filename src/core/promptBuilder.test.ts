@@ -143,6 +143,25 @@ describe("buildPrompt", () => {
     expect(tiny.totalTokens).toBeLessThanOrEqual(tiny.budget);
   });
 
+  it("reports where the model's memory of the chat starts", () => {
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+      content: `message ${i} ${"z".repeat(50)}`,
+    }));
+    const full = buildPrompt(base({ history }));
+    expect(full.firstIncludedIndex).toBe(0);
+    expect(full.replyTokens).toBe(full.contextSize - full.budget);
+    const historyTokens = full.sections.find((s) => s.name.startsWith("Chat history"))!.tokens;
+    const fixed = full.totalTokens - historyTokens - full.sections.find((s) => s.name === "Example dialogue")!.tokens;
+    const tiny = buildPrompt(base({ history, contextSize: fixed + historyTokens - 200 + 500 }));
+    expect(tiny.firstIncludedIndex).toBe(10 - tiny.historyIncluded);
+    expect(tiny.turns.map((t) => t.content).join("\n")).toContain(history[tiny.firstIncludedIndex]!.content);
+    expect(tiny.turns.map((t) => t.content).join("\n")).not.toContain(history[tiny.firstIncludedIndex - 1]!.content);
+    // Nothing fits: memory starts after the last message.
+    const none = buildPrompt(base({ history, contextSize: 600 }));
+    expect(none.firstIncludedIndex).toBe(none.historyIncluded ? 10 - none.historyIncluded : 10);
+  });
+
   it("puts post-history instructions and the author's note on the last player message", () => {
     const r = buildPrompt(
       base({

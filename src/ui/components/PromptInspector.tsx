@@ -54,11 +54,24 @@ export function PromptInspector({ onClose }: { onClose: () => void }) {
               </tbody>
               <tfoot>
                 <tr>
-                  <td>Total, of {prompt.budget.toLocaleString()} available</td>
+                  <td>Prompt total, of {prompt.budget.toLocaleString()} available</td>
                   <td className="num">{prompt.totalTokens.toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td>Kept free for the reply</td>
+                  <td className="num">{prompt.replyTokens.toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td>Context size</td>
+                  <td className="num">{prompt.contextSize.toLocaleString()}</td>
                 </tr>
               </tfoot>
             </table>
+            <p className="muted small">
+              {prompt.historyIncluded < prompt.historyTotal
+                ? `The model sees the newest ${prompt.historyIncluded} of ${prompt.historyTotal} messages. The red line in the chat and the red tick beside it mark where its memory starts; older messages come back only as chronicle notes.`
+                : "Every chat message fits in the model's memory."}
+            </p>
             {prompt.turns.map((t, i) => (
               <div key={i} className="turn">
                 <div className="turn-role">{t.role}</div>

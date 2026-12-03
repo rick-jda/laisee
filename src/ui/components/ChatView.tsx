@@ -4,7 +4,9 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
+import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
+import { ChatRail, ContextMeter } from "./ChatRail";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
@@ -28,6 +30,8 @@ export function ChatView() {
   const [showScene, setShowScene] = useState(true);
   const [inspecting, setInspecting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const memory = useMemoryView();
 
   // Keep the newest text in view while it streams.
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
@@ -98,6 +102,7 @@ export function ChatView() {
             />
           </div>
           <div className="actions">
+            <ContextMeter memory={memory} onOpen={() => setInspecting(true)} />
             <ExportMenu />
             <button onClick={() => setInspecting(true)}>Inspect prompt</button>
             <button
@@ -116,7 +121,8 @@ export function ChatView() {
         </header>
         <ThoughtsStrip />
 
-        <div className="messages">
+        <div className="messages-wrap">
+        <div className={`messages ${messages.length > 1 ? "with-rail" : ""}`} ref={scrollerRef}>
           {messages.length === 0 ? (
             <div className="empty">
               {isNarrator(character?.id) ? (
@@ -143,8 +149,14 @@ export function ChatView() {
                 : portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : "");
               const big = isUser ? bigRight && !!portrait : bigLeft && !!portrait;
               const small = !big && (isUser ? !!persona : !!character);
-              return (
-                <article key={m.id} className={`msg ${m.role}`} style={{ gridTemplateColumns: columns, maxWidth: 760 + (bigLeft ? PORTRAIT + 12 : 0) + (bigRight ? PORTRAIT + 12 : 0) }}>
+              const memoryLine = m.id === memory?.firstInMemoryId && (
+                <div key={`memory:${m.id}`} className="memory-line" role="separator" title="The model only sees the messages below this line. Earlier ones come back only as chronicle notes, when they're relevant.">
+                  <span>The model's memory starts here</span>
+                </div>
+              );
+              return [
+                memoryLine,
+                <article key={m.id} data-msg-id={m.id} className={`msg ${m.role}`} style={{ gridTemplateColumns: columns, maxWidth: 760 + (bigLeft ? PORTRAIT + 12 : 0) + (bigRight ? PORTRAIT + 12 : 0) }}>
                   <div className="msg-portrait left">{!isUser && big && <Avatar src={portrait} name={charName} size={PORTRAIT} />}</div>
                   <div className="msg-body">
                   <div className="who">
@@ -218,11 +230,18 @@ export function ChatView() {
                   )}
                   </div>
                   <div className="msg-portrait right">{isUser && big && <Avatar src={portrait} name={userName} size={PORTRAIT} />}</div>
-                </article>
-              );
+                </article>,
+              ];
             })
           )}
+          {memory?.noneInMemory && (
+            <div className="memory-line" role="separator">
+              <span>None of the chat fits in the model's memory. Raise the context size or trim the cards.</span>
+            </div>
+          )}
           <div ref={endRef} />
+        </div>
+        <ChatRail messages={messages} scroller={scrollerRef} memory={memory} names={{ user: userName, char: charName }} />
         </div>
 
         <footer className="composer">

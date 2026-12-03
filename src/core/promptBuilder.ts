@@ -57,6 +57,16 @@ export interface BuiltPrompt {
   overrides: string[];
   historyIncluded: number;
   historyTotal: number;
+  /**
+   * Index in the input history of the oldest message sent, the point where the
+   * model's memory of the chat starts. Equals the history's length when no
+   * message fits. Messages before it are out of the model's view.
+   */
+  firstIncludedIndex: number;
+  /** The context size the prompt was built for, reply room included. */
+  contextSize: number;
+  /** Tokens kept free for the reply. */
+  replyTokens: number;
   exampleDialogueIncluded: boolean;
   totalTokens: number;
   budget: number;
@@ -235,6 +245,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     overrides,
     historyIncluded: kept.length,
     historyTotal: history.length,
+    firstIncludedIndex: kept.length ? kept[0]!.turn - 1 : input.history.length,
+    contextSize: input.contextSize,
+    replyTokens: input.contextSize - budget,
     exampleDialogueIncluded: withExamples,
     totalTokens: sum(sections),
     budget,

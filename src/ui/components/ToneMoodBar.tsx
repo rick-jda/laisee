@@ -138,7 +138,8 @@ function WriteInSelect(props: {
         aria-label={props.ariaLabel}
         title={props.title}
         value={selected}
-        className={selected === AUTO ? "auto" : "on"}
+        // A green border while a choice is shaping the prompt; plain on Auto.
+        className={selected === AUTO ? "auto" : value.trim() ? "on in-effect" : "on"}
         onChange={(e) => {
           const v = e.target.value;
           if (v === WRITE_IN) {
@@ -160,7 +161,7 @@ function WriteInSelect(props: {
       </select>
       {writing && (
         <input
-          className="tm-write-in"
+          className={`tm-write-in${value.trim() && text.trim() === value.trim() ? " in-effect" : ""}`}
           autoFocus={!text}
           value={text}
           placeholder={props.placeholder}

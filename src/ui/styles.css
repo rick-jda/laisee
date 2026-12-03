@@ -162,6 +162,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .tone-mood select { width: auto; padding: 3px 6px; font-size: 13px; }
 .tone-mood select.auto { color: var(--muted); }
 .tm-write-in { width: 220px; padding: 3px 6px; font-size: 13px; }
+/* "In effect": a tone, mood or author's note is being sent with every reply. */
+select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok); }
 
 /* Character's Thoughts: a slim strip between the header and the chat */
 .thoughts { border-bottom: 1px solid var(--border); padding: 6px 24px 8px; background: color-mix(in srgb, var(--user-bubble) 35%, var(--bg)); font-size: 13.5px; }

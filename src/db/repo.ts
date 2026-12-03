@@ -38,6 +38,27 @@ export interface Message {
   swipes: string[];
   activeSwipe: number;
   createdAt: number;
+  /**
+   * The mood the player had set in the chat header for the speaker when each
+   * version was written (same order as swipes; "" for none). It keeps the
+   * portrait a message showed once newer messages arrive.
+   */
+  moods?: string[];
+}
+
+/** The mood saved with the message's active version, or "". */
+export function messageMood(m: Message): string {
+  return m.moods?.[m.activeSwipe] ?? "";
+}
+
+/** The meta column for a message: only what's set. */
+function metaJson(moods: string[] | undefined): string {
+  return moods?.some((x) => x) ? JSON.stringify({ moods }) : "{}";
+}
+
+/** Moods lined up with swipes, padded with "". */
+function padMoods(moods: string[] | undefined, length: number): string[] {
+  return Array.from({ length }, (_, i) => moods?.[i] ?? "");
 }
 
 /** The text currently shown for a message, without the character's thoughts or a model's reasoning. */
@@ -197,7 +218,7 @@ export class Repo {
     return rows.map(toMessage);
   }
 
-  async addMessage(storyId: string, role: Role, text: string, parentId: string | null): Promise<Message> {
+  async addMessage(storyId: string, role: Role, text: string, parentId: string | null, mood = ""): Promise<Message> {
     const message: Message = {
       id: newId(),
       storyId,
@@ -206,32 +227,40 @@ export class Repo {
       swipes: [text],
       activeSwipe: 0,
       createdAt: this.now(),
+      ...(mood ? { moods: [mood] } : {}),
     };
     await this.db.execute(
-      `INSERT INTO messages (id, story_id, parent_id, role, swipes, active_swipe, created_at)
-       VALUES ($1, $2, $3, $4, $5, 0, $6)`,
-      [message.id, storyId, parentId, role, JSON.stringify(message.swipes), message.createdAt],
+      `INSERT INTO messages (id, story_id, parent_id, role, swipes, active_swipe, created_at, meta)
+       VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`,
+      [message.id, storyId, parentId, role, JSON.stringify(message.swipes), message.createdAt, metaJson(message.moods)],
     );
     await this.db.execute("UPDATE stories SET updated_at = $2 WHERE id = $1", [storyId, message.createdAt]);
     return message;
   }
 
-  /** Replaces the text of the message's active swipe. */
-  async setMessageText(message: Message, text: string): Promise<Message> {
+  /** Replaces the text of the message's active swipe; with `mood`, also the mood saved with it. */
+  async setMessageText(message: Message, text: string, mood?: string): Promise<Message> {
     const swipes = message.swipes.slice();
     swipes[message.activeSwipe] = text;
-    await this.db.execute("UPDATE messages SET swipes = $2 WHERE id = $1", [message.id, JSON.stringify(swipes)]);
-    return { ...message, swipes };
+    let moods = message.moods;
+    if (mood !== undefined) {
+      moods = padMoods(message.moods, swipes.length);
+      moods[message.activeSwipe] = mood;
+    }
+    await this.db.execute("UPDATE messages SET swipes = $2, meta = $3 WHERE id = $1", [message.id, JSON.stringify(swipes), metaJson(moods)]);
+    return { ...message, swipes, ...(moods ? { moods } : {}) };
   }
 
-  /** Adds a new alternative reply and shows it. */
-  async addSwipe(message: Message, text: string): Promise<Message> {
+  /** Adds a new alternative reply and shows it, with the mood in effect when it was written. */
+  async addSwipe(message: Message, text: string, mood = ""): Promise<Message> {
     const swipes = [...message.swipes, text];
-    const updated = { ...message, swipes, activeSwipe: swipes.length - 1 };
-    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3 WHERE id = $1", [
+    const moods = [...padMoods(message.moods, message.swipes.length), mood];
+    const updated = { ...message, swipes, activeSwipe: swipes.length - 1, moods };
+    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3, meta = $4 WHERE id = $1", [
       message.id,
       JSON.stringify(swipes),
       updated.activeSwipe,
+      metaJson(moods),
     ]);
     return updated;
   }
@@ -246,14 +275,16 @@ export class Repo {
   async removeSwipe(message: Message, index: number): Promise<Message> {
     if (message.swipes.length < 2) return message;
     const swipes = message.swipes.filter((_, i) => i !== index);
+    const moods = message.moods && padMoods(message.moods, message.swipes.length).filter((_, i) => i !== index);
     const a = message.activeSwipe;
     const activeSwipe = a > index ? a - 1 : Math.min(a, swipes.length - 1);
-    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3 WHERE id = $1", [
+    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3, meta = $4 WHERE id = $1", [
       message.id,
       JSON.stringify(swipes),
       activeSwipe,
+      metaJson(moods),
     ]);
-    return { ...message, swipes, activeSwipe };
+    return { ...message, swipes, activeSwipe, ...(moods ? { moods } : {}) };
   }
 
   async deleteMessage(id: string): Promise<void> {
@@ -563,6 +594,7 @@ interface MessageRow {
   swipes: string;
   active_swipe: number;
   created_at: number;
+  meta?: string | null;
 }
 
 const toProfile = (r: ProfileRow): ConnectionProfile => ({
@@ -608,7 +640,21 @@ function toMessage(r: MessageRow): Message {
     swipes,
     activeSwipe: active,
     createdAt: Number(r.created_at),
+    ...readMoods(r.meta, swipes.length),
   };
+}
+
+/** The saved moods from a message's meta column, ignoring anything malformed. */
+function readMoods(meta: string | null | undefined, length: number): { moods?: string[] } {
+  try {
+    const v: unknown = JSON.parse(meta || "{}");
+    const list = v && typeof v === "object" ? (v as { moods?: unknown }).moods : undefined;
+    if (!Array.isArray(list)) return {};
+    const moods = padMoods(list.map((x) => (typeof x === "string" ? x : "")), length);
+    return moods.some((x) => x) ? { moods } : {};
+  } catch {
+    return {};
+  }
 }
 
 const toCharacter = (r: CharacterRow): Character => ({

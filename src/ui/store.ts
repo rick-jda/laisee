@@ -22,7 +22,7 @@ import { faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
-import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
+import { messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
@@ -357,10 +357,15 @@ export const useStore = create<State>((set, get) => {
       }
       return null;
     }
-    if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim());
+    // The mood the player set for the character now is saved with the reply, so the
+    // portrait it shows now stays once newer replies arrive.
+    const story = activeStory();
+    const speaker = story ? storyCharacter(story.characterId, get().characters) : null;
+    const mood = story && speaker ? (story.moods[speaker.id] ?? "").trim() : "";
+    if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood);
     else if (mode === "continue") {
-      finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)));
-    } else finalMsg = await repo.setMessageText(target, added);
+      finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target));
+    } else finalMsg = await repo.setMessageText(target, added, mood);
     set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null });
     return messageText(finalMsg);
   }
@@ -1309,7 +1314,9 @@ export const useStore = create<State>((set, get) => {
       const story = activeStory()!;
 
       const last = get().messages.at(-1) ?? null;
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null);
+      // Your persona's mood is saved with your message, so its portrait stays as it was.
+      const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
+      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood);
       set({ messages: [...get().messages, userMsg], error: null });
 
       // Name an untitled story after the player's first line.

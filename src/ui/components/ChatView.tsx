@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
-import { messageText, rawMessageText } from "../../db/repo";
+import { messageMood, messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
@@ -180,8 +180,8 @@ export function ChatView() {
               // The opening message's alternatives are greetings; later ones are rerolls.
               const altLabel = i === 0 && !isUser ? "greetings" : "versions";
               const portrait = isUser
-                ? personaPortraitFor(persona, messageText(m), m.id === lastUser?.id ? personaMood : "")
-                : portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : "");
+                ? personaPortraitFor(persona, messageText(m), m.id === lastUser?.id ? personaMood : messageMood(m))
+                : portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : messageMood(m));
               const big = isUser ? bigRight && !!portrait : bigLeft && !!portrait;
               const small = !big && (isUser ? !!persona : !!character);
               const memoryLine = m.id === memory?.firstInMemoryId && (

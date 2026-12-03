@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryDb } from "../test/sqlite";
-import { messageText, Repo } from "./repo";
+import { messageMood, messageText, Repo } from "./repo";
 
 function repoWithClock() {
   let t = 1000;
@@ -74,5 +74,34 @@ describe("Repo", () => {
     const expressions = [{ name: "smug", image: "data:image/png;base64,AAAA" }];
     await repo.saveCharacter({ ...base, expressions });
     expect((await repo.getCharacter("c1"))!.expressions).toEqual(expressions);
+  });
+
+  it("keeps the mood each message was written under, per version, across reloads", async () => {
+    const repo = repoWithClock();
+    const story = await repo.createStory("Moods");
+    const mine = await repo.addMessage(story.id, "user", "*grins*", null, "smug");
+    let reply = await repo.addMessage(story.id, "assistant", "", mine.id);
+    reply = await repo.setMessageText(reply, "<laisee-face>none</laisee-face>\nHi.", "angry");
+    reply = await repo.addSwipe(reply, "Hello.", "");
+    reply = await repo.setMessageText(reply, "Hello there."); // an edit keeps the saved moods
+    let [a, b] = await repo.listMessages(story.id);
+    expect(messageMood(a!)).toBe("smug");
+    expect(b!.moods).toEqual(["angry", ""]);
+    expect(messageMood(b!)).toBe("");
+    b = await repo.setActiveSwipe(b!, 0);
+    expect(messageMood(b)).toBe("angry");
+    b = await repo.removeSwipe(b, 0);
+    [a, b] = await repo.listMessages(story.id);
+    expect(b!.swipes).toEqual(["Hello there."]);
+    expect(b!.moods).toBeUndefined();
+  });
+
+  it("reads messages saved before moods were kept", async () => {
+    const repo = repoWithClock();
+    const story = await repo.createStory("Old");
+    await repo.addMessage(story.id, "assistant", "Hi.", null);
+    const [m] = await repo.listMessages(story.id);
+    expect(m!.moods).toBeUndefined();
+    expect(messageMood(m!)).toBe("");
   });
 });

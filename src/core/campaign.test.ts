@@ -267,3 +267,37 @@ describe("playing as the main character", () => {
     expect(system).toContain("speak and act for them");
   });
 });
+
+describe("persona cards", () => {
+  it("reads a persona block under its usual names", () => {
+    for (const type of ["persona", "Player character", "your_character", "**Persona**"]) {
+      expect(parseCardBlock(`type: ${type}\ntitle: Ash\ncontent: A courier with a bad knee.`)).toMatchObject({ kind: "persona", title: "Ash", content: "A courier with a bad knee." });
+    }
+  });
+
+  it("keeps one persona per campaign: writing another replaces it", () => {
+    const base = mergeCards([], [{ kind: "persona", title: "Ash", content: "Courier.", personality: "", keywords: [] }], id);
+    const out = mergeCards(base, [{ kind: "persona", title: "Rook", content: "Thief.", personality: "", keywords: [] }], id);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ id: base[0]!.id, title: "Rook" });
+  });
+
+  it("goes to the plan as the player's persona, not as a narrative card", () => {
+    const plan = campaignPlan([
+      { id: "p", kind: "persona", title: " Ash ", content: "{{char}} is a courier.", personality: "", keywords: [] },
+      { id: "l", kind: "location", title: "Harbour", content: "Wet.", personality: "", keywords: [] },
+    ]);
+    expect(plan.persona).toEqual({ name: "Ash", description: "{{user}} is a courier." });
+    expect(plan.cards.map((c) => c.title)).toEqual(["Harbour"]);
+  });
+
+  it("leaves an empty persona card out", () => {
+    expect(campaignPlan([{ id: "p", kind: "persona", title: "Ash", content: " ", personality: "", keywords: [] }]).persona).toBeNull();
+  });
+
+  it("is explained to the builder and listed with the cards written so far", () => {
+    const prompt = builderSystemPrompt([{ id: "p", kind: "persona", title: "Ash", content: "Courier.", personality: "", keywords: [] }]);
+    expect(prompt).toContain("- persona: the player's own character");
+    expect(prompt).toContain("[persona] Ash\nCourier.");
+  });
+});

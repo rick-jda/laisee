@@ -86,7 +86,7 @@ export function App() {
         )}
         {view.name === "expressions" && <ExpressionsView key={view.id} id={view.id} />}
         {view.name === "cards" && (
-          <CardsView key={view.id ?? "all"} initialId={view.id ?? null} />
+          <CardsView key={view.create ? `new-${view.create}` : (view.id ?? "all")} initialId={view.id ?? null} create={view.create} />
         )}
         {view.name === "chat" && <ChatView />}
         {view.name === "campaign" && <CampaignView />}

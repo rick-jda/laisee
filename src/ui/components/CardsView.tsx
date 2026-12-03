@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type NarrativeCard } from "../../core/cards/types";
+import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type NarrativeCard, type Persona } from "../../core/cards/types";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
+import { PersonaEditor } from "./PersonaEditor";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -14,11 +15,31 @@ const blank = (type: CardType): NarrativeCard => ({
   priority: 0,
 });
 
-export function CardsView({ initialId }: { initialId: string | null }) {
+/** A persona with nothing in it yet. */
+const blankPersona = (): Persona => ({ id: newId(), name: "", description: "" });
+
+type Filter = CardType | "all" | "persona";
+type Open = { kind: "card"; card: NarrativeCard } | { kind: "persona"; persona: Persona } | null;
+
+/**
+ * The Library's cards: narrative cards and the player's own personas. Personas
+ * live in their own table, but they're made and edited here like any other card.
+ */
+export function CardsView({ initialId, create }: { initialId: string | null; create?: "persona" }) {
   const cards = useStore((s) => s.cards);
-  const [filter, setFilter] = useState<CardType | "all">("all");
-  const [editing, setEditing] = useState<NarrativeCard | null>(() => cards.find((c) => c.id === initialId) ?? null);
-  const shown = filter === "all" ? cards : cards.filter((c) => c.type === filter);
+  const personas = useStore((s) => s.personas);
+  const defaultPersonaId = useStore((s) => s.defaultPersonaId);
+  const [filter, setFilter] = useState<Filter>(() => (create === "persona" || personas.some((p) => p.id === initialId) ? "persona" : "all"));
+  const [open, setOpen] = useState<Open>(() => {
+    if (create === "persona") return { kind: "persona", persona: blankPersona() };
+    const card = cards.find((c) => c.id === initialId);
+    if (card) return { kind: "card", card };
+    const persona = personas.find((p) => p.id === initialId);
+    return persona ? { kind: "persona", persona } : null;
+  });
+  const shown = filter === "all" ? cards : filter === "persona" ? [] : cards.filter((c) => c.type === filter);
+  const shownPersonas = filter === "all" || filter === "persona" ? personas : [];
+  const openId = open?.kind === "card" ? open.card.id : open?.persona.id;
 
   return (
     <section className="page">
@@ -28,31 +49,51 @@ export function CardsView({ initialId }: { initialId: string | null }) {
           <select
             aria-label="New card type"
             value=""
-            onChange={(e) => e.target.value && setEditing(blank(e.target.value as CardType))}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              setOpen(v === "persona" ? { kind: "persona", persona: blankPersona() } : { kind: "card", card: blank(v as CardType) });
+            }}
           >
             <option value="">New card…</option>
-            {CARD_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {CARD_TYPE_INFO[t].label}
-              </option>
-            ))}
+            <option value="persona">Persona (who you play)</option>
+            <optgroup label="Story cards">
+              {CARD_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {CARD_TYPE_INFO[t].label}
+                </option>
+              ))}
+            </optgroup>
           </select>
         </div>
       </header>
       <div className="split">
         <div className="list-pane">
           <div className="chips" role="tablist" aria-label="Filter by type">
-            {(["all", ...CARD_TYPES] as const).map((t) => (
+            {(["all", "persona", ...CARD_TYPES] as const).map((t) => (
               <button key={t} role="tab" aria-selected={filter === t} className={filter === t ? "chip on" : "chip"} onClick={() => setFilter(t)}>
-                {t === "all" ? "All" : CARD_TYPE_INFO[t].label}
+                {t === "all" ? "All" : t === "persona" ? "Personas" : CARD_TYPE_INFO[t].label}
               </button>
             ))}
           </div>
-          {shown.length === 0 && <p className="muted small pad">No cards here yet. Use New card to add one.</p>}
+          {shown.length === 0 && shownPersonas.length === 0 && (
+            <p className="muted small pad">
+              {filter === "persona" ? "No personas yet. Use New card, then Persona, to make the character you play." : "No cards here yet. Use New card to add one."}
+            </p>
+          )}
           <ul className="card-list">
+            {shownPersonas.map((p) => (
+              <li key={p.id}>
+                <button className={openId === p.id ? "on" : ""} onClick={() => setOpen({ kind: "persona", persona: p })}>
+                  <span className="type-badge persona">Persona</span>
+                  <span className="card-title">{p.name || "Unnamed"}</span>
+                  {p.id === defaultPersonaId && <span className="muted small">default</span>}
+                </button>
+              </li>
+            ))}
             {shown.map((c) => (
               <li key={c.id}>
-                <button className={editing?.id === c.id ? "on" : ""} onClick={() => setEditing(c)}>
+                <button className={openId === c.id ? "on" : ""} onClick={() => setOpen({ kind: "card", card: c })}>
                   <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
                   <span className="card-title">{c.title || "Untitled"}</span>
                   {c.activation === "off" && <span className="muted small">off</span>}
@@ -63,12 +104,15 @@ export function CardsView({ initialId }: { initialId: string | null }) {
           </ul>
         </div>
         <div className="edit-pane">
-          {editing ? (
-            <CardEditor key={editing.id} card={editing} onDone={(c) => setEditing(c)} />
+          {open?.kind === "card" ? (
+            <CardEditor key={open.card.id} card={open.card} onDone={(c) => setOpen(c ? { kind: "card", card: c } : null)} />
+          ) : open?.kind === "persona" ? (
+            <PersonaEditor key={open.persona.id} persona={open.persona} onDone={(p) => setOpen(p ? { kind: "persona", persona: p } : null)} />
           ) : (
             <div className="empty">
               <p>Pick a card to edit, or make a new one.</p>
               <p className="muted small">Cards you attach to a story shape every reply. Attach them from the scene panel in a story.</p>
+              <p className="muted small">A persona is the character you play. Pick one for each story under Playing as, in the scene panel.</p>
             </div>
           )}
         </div>

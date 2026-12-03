@@ -48,7 +48,8 @@ export type View =
   | { name: "characters" }
   | { name: "character"; id: string | null }
   | { name: "expressions"; id: string }
-  | { name: "cards"; id?: string | null }
+  /** id opens that card or persona; create: "persona" opens a new persona. */
+  | { name: "cards"; id?: string | null; create?: "persona" }
   | { name: "campaign" };
 
 interface State {
@@ -1085,7 +1086,13 @@ export const useStore = create<State>((set, get) => {
       if (!plan.cards.length && !plan.character && !plan.opening) return;
       if (get().campaignStreaming) get().campaignStop();
       const repo = await getRepo();
-      const personaId = get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null;
+      // A persona card is saved to the player's personas, and the story is played as it.
+      const written = plan.persona ? { id: newId(), ...plan.persona } : null;
+      if (written) {
+        await repo.savePersona(written);
+        if (!get().defaultPersonaId) await get().setDefaultPersona(written.id);
+      }
+      const personaId = written?.id ?? (get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null);
       const play = mode === "play" ? playAsPlan(get().campaign.cards) : null;
       let storyId: string;
       if (play) {
@@ -1100,21 +1107,28 @@ export const useStore = create<State>((set, get) => {
         await get().openStory(storyId);
         const how =
           summary.how === "model"
-            ? ` ${persona.name}'s card was summarized into a short persona${summary.cut ? " (and cut at a sentence, as the summary ran long)" : ""}; review it in Settings.`
+            ? ` ${persona.name}'s card was summarized into a short persona${summary.cut ? " (and cut at a sentence, as the summary ran long)" : ""}; review it under Narrative cards.`
             : summary.how === "cut"
-              ? ` No model answered, so ${persona.name}'s description was cut at a sentence to fit a persona; edit it in Settings.`
+              ? ` No model answered, so ${persona.name}'s description was cut at a sentence to fit a persona; edit it under Narrative cards.`
               : "";
-        set({ notice: { text: `Created "${play.title}". You're playing as ${persona.name}, and the Narrator tells the story.${how}` } });
+        const kept = written ? ` Your persona card ${written.name} was saved to your personas too.` : "";
+        set({
+          notice: {
+            text: `Created "${play.title}". You're playing as ${persona.name}, and the Narrator tells the story.${how}${kept}`,
+            actions: [{ label: "Edit persona", run: () => get().setView({ name: "cards", id: persona.id }) }],
+          },
+        });
         return;
       }
       if (plan.character) {
         // The character owns the cards, like an imported card's lorebook: every
         // story started with it gets them, starts in its first location, and
         // opens with the opening scene as its greeting.
-        // Talking to the main character starts with no persona, so a persona left over
-        // from another story doesn't wander in; the player can pick one in the scene panel.
+        // Talking to the main character starts with no persona (unless the campaign wrote
+        // one), so a persona left over from another story doesn't wander in; the player
+        // can pick one in the scene panel.
         const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
-        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: null })).id;
+        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: written?.id ?? null })).id;
       } else {
         storyId = await narratorStory(plan, personaId);
       }
@@ -1122,7 +1136,13 @@ export const useStore = create<State>((set, get) => {
       set({ campaign: emptyCampaign() });
       await saveCampaign();
       await get().openStory(storyId);
-      set({ notice: { text: `Created "${plan.title}" with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}.` } });
+      const as = written ? ` You're playing as ${written.name}, now saved to your personas.` : "";
+      set({
+        notice: {
+          text: `Created "${plan.title}" with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}.${as}`,
+          ...(written ? { actions: [{ label: "Edit persona", run: () => get().setView({ name: "cards", id: written.id }) }] } : {}),
+        },
+      });
     },
   };
 });

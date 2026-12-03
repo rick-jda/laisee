@@ -57,8 +57,8 @@ export function ScenePanel() {
           ))}
         </select>
         {personas.length === 0 && (
-          <button className="link small" onClick={() => setView({ name: "settings" })}>
-            Create a persona in Settings
+          <button className="link small" onClick={() => setView({ name: "cards", create: "persona" })}>
+            Create a persona
           </button>
         )}
       </section>

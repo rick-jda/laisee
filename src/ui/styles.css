@@ -122,7 +122,12 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .connection-text { display: flex; flex-direction: column; min-width: 0; }
 .connection-text .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-text { flex: 1; }
-.connection .gear { color: var(--muted); font-size: 16px; }
+.sidebar-foot { display: flex; gap: 8px; align-items: stretch; }
+.sidebar-foot .connection { flex: 1; min-width: 0; }
+.connection-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; flex: none; }
+.settings-btn .gear { font-size: 18px; line-height: 1; color: var(--accent); }
+.settings-btn.active { border-color: var(--accent); color: var(--accent); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.on { background: var(--ok); }
 

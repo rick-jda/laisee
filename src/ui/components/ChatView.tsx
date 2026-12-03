@@ -10,7 +10,7 @@ import { ChatRail, ContextMeter } from "./ChatRail";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
-import { readThoughtsPlace, saveThoughtsPlace, ThoughtsStrip, type ThoughtsPlace } from "./ThoughtsStrip";
+import { ThoughtsStrip } from "./ThoughtsStrip";
 import { ToneMoodBar } from "./ToneMoodBar";
 
 /** Size of the large portraits beside messages, in pixels. */
@@ -24,16 +24,12 @@ export function ChatView() {
   const character = story ? storyCharacter(story.characterId, characters) : null;
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
   const thoughtsOn = useStore((s) => s.thoughtsOn);
+  const thoughtsPlace = useStore((s) => s.thoughtsPlace);
   const { setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [showScene, setShowScene] = useState(true);
   const [inspecting, setInspecting] = useState(false);
-  const [thoughtsPlace, setThoughtsPlace] = useState<ThoughtsPlace>(readThoughtsPlace);
-  const moveThoughts = (place: ThoughtsPlace) => {
-    setThoughtsPlace(place);
-    saveThoughtsPlace(place);
-  };
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const memory = useMemoryView();
@@ -124,7 +120,7 @@ export function ChatView() {
           </div>
           <ToneMoodBar />
         </header>
-        {thoughtsPlace === "top" && <ThoughtsStrip place="top" onMove={moveThoughts} />}
+        {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
         <div className="messages-wrap">
         <div className={`messages ${messages.length > 1 ? "with-rail" : ""}`} ref={scrollerRef}>
@@ -249,7 +245,7 @@ export function ChatView() {
         <ChatRail messages={messages} scroller={scrollerRef} memory={memory} names={{ user: userName, char: charName }} />
         </div>
 
-        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" onMove={moveThoughts} />}
+        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" />}
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           <textarea
             value={draft}

@@ -4,38 +4,19 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { isAside, splitReply } from "../../core/thoughts";
 import { rawMessageText } from "../../db/repo";
-import { useStore } from "../store";
+import { useStore, type ThoughtsPlace } from "../store";
 import { Avatar } from "./Avatar";
 
 const COLLAPSED = "laisee.thoughtsCollapsed";
-const PLACE = "laisee.thoughtsPlace";
-
-/** Where the Thoughts strip sits: under the chat header, or docked just above the prompt box. */
-export type ThoughtsPlace = "top" | "composer";
-
-export function readThoughtsPlace(): ThoughtsPlace {
-  try {
-    return localStorage.getItem(PLACE) === "top" ? "top" : "composer";
-  } catch {
-    return "composer";
-  }
-}
-
-export function saveThoughtsPlace(place: ThoughtsPlace) {
-  try {
-    localStorage.setItem(PLACE, place);
-  } catch {
-    // Not remembered; that's fine.
-  }
-}
 
 /**
- * Character's Thoughts: a slim strip above the chat with the inner thoughts
+ * Character's Thoughts: a slim strip, just above the prompt box or under the
+ * story header (Settings > Appearance), with the inner thoughts
  * that came with the latest reply. In a Narrator story it shows whoever spoke
  * last, or the Narrator's aside when nobody else is in the scene. Spoiler mode
  * blurs it until the player taps it.
  */
-export function ThoughtsStrip({ place, onMove }: { place: ThoughtsPlace; onMove: (place: ThoughtsPlace) => void }) {
+export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
   const on = useStore((s) => s.thoughtsOn);
   const spoiler = useStore((s) => s.thoughtsSpoiler);
   const messages = useStore((s) => s.messages);
@@ -88,14 +69,6 @@ export function ThoughtsStrip({ place, onMove }: { place: ThoughtsPlace; onMove:
           <span className="thoughts-mood">{aside ? "Mood" : `${who || "Their"}'s mood`}: {thought.mood}</span>
         )}
         <span className="thoughts-tools">
-          <button
-            className="small-btn"
-            onClick={() => onMove(place === "top" ? "composer" : "top")}
-            title={place === "top" ? "Move the thoughts down, just above where you type" : "Move the thoughts back up, under the story header"}
-            aria-label={place === "top" ? "Move thoughts above the prompt box" : "Move thoughts under the story header"}
-          >
-            {place === "top" ? "↓" : "↑"}
-          </button>
           <button
             className={`small-btn ${spoiler ? "on" : ""}`}
             aria-pressed={spoiler}

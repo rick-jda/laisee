@@ -103,6 +103,28 @@ describe("keywords and moods", () => {
     expect(findExpression(kit, "veryangry")?.image).toBe("data:veryangry");
   });
 
+  it("tells adjectives apart and never joins words across phrases", () => {
+    const moods = {
+      id: "m",
+      expressions: [
+        { name: "slightlyangry", image: "data:slightly" },
+        { name: "veryangry", image: "data:very" },
+        { name: "angry", image: "data:angry" },
+      ],
+    };
+    const pick = (mood: string) => findExpression(moods, mood)?.image;
+    expect(pick("Shocked, slightly angry")).toBe("data:slightly");
+    expect(pick("SLIGHTLY-ANGRY")).toBe("data:slightly");
+    expect(pick("Very angry")).toBe("data:very");
+    expect(pick("a little angry")).toBe("data:angry");
+    expect(pick("Calm. Very, angry")).toBe("data:angry");
+    expect(pick("very; angry")).toBe("data:angry");
+    expect(pick("Furious, very")).toBeUndefined();
+    // Each *action* is its own phrase: emphasis on "very" doesn't join a later action.
+    expect(pick(actionText("I'm *very* tired. *angry glare*"))).toBe("data:angry");
+    expect(pick(actionText("*frowns, slightly angry*"))).toBe("data:slightly");
+  });
+
   it("lets the player's mood win over the reply's tag, and falls back when it matches nothing", () => {
     const raw = "<laisee-face>miserable</laisee-face>Hi";
     expect(portraitFor(kit, raw, "Angry and miserable")).toBe("data:angry");

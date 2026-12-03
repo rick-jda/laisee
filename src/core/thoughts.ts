@@ -180,11 +180,56 @@ export function isPlayersThought(t: Thought, playerName: string): boolean {
   const who = t.who.trim().toLowerCase();
   if (!who) return false;
   if (["{{user}}", "you", "yourself", "player", "the player"].includes(who)) return true;
-  const name = playerName.trim().toLowerCase();
-  if (!name) return false;
-  // "John" for a persona called "John Carter", or the other way round.
+  return namesMatch(who, playerName);
+}
+
+/** True when two names are the same person: "John" for "John Carter", or the other way round. */
+export function namesMatch(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (!x || !y) return false;
   const words = (s: string) => s.split(/\s+/).filter(Boolean);
-  return who === name || words(name).includes(who) || words(who).includes(name);
+  return x === y || words(y).includes(x) || words(x).includes(y);
+}
+
+/**
+ * The pick that changes what the model is asked: none when it's empty or the
+ * story's own character, who is already who the thoughts follow by default.
+ */
+export function effectiveFocus(focus: string, characterName: string, narrator: boolean): string {
+  const f = focus.trim();
+  if (!f || (!narrator && namesMatch(f, characterName))) return "";
+  return f;
+}
+
+/**
+ * Who the thoughts box can switch to: the story's own character, the story's
+ * NPCs, and anyone else the model has written thoughts for so far (a
+ * blank-start story's characters only have names in the chat). Never the
+ * player's persona or the narrator. Newest thinkers come last.
+ */
+export function thoughtsCandidates(opts: {
+  character: string;
+  npcs: string[];
+  messages: { role: string; raw: string }[];
+  playerName: string;
+}): string[] {
+  const out: string[] = [];
+  const add = (name: string) => {
+    const n = name.trim();
+    if (!n || /^(the )?narrator$/i.test(n) || (opts.playerName && namesMatch(n, opts.playerName))) return;
+    if (["{{user}}", "{{char}}", "you", "player", "the player"].includes(n.toLowerCase())) return;
+    if (out.some((o) => namesMatch(o, n))) return;
+    out.push(n);
+  };
+  add(opts.character);
+  opts.npcs.forEach(add);
+  for (const m of opts.messages) {
+    if (m.role !== "assistant") continue;
+    const t = splitReply(m.raw).thought;
+    if (t?.who) add(t.who);
+  }
+  return out;
 }
 
 /** True when a thought is a narrator's aside rather than someone's inner voice. */
@@ -220,8 +265,24 @@ export function historyForPrompt<T extends { role: string; content: string }>(hi
 }
 
 /** What the system prompt asks for when thoughts are on. */
-export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }): string {
+export function thoughtsInstruction(opts: { narrator: boolean; moods: string[]; focus?: string }): string {
   const moods = opts.moods.slice(0, 12).join(", ");
+  const focus = opts.focus?.trim();
+  if (focus) {
+    // The player picked whose thoughts to follow: always theirs, whoever else is in the scene.
+    return [
+      "## Inner thoughts",
+      `End every reply with a private block holding ${focus}'s inner thoughts, in exactly this format:`,
+      `<${INNER_TAG}>`,
+      `who: ${focus}`,
+      `mood: one word for how ${focus} feels, such as ${moods}`,
+      `thoughts: one to three sentences in first person, as ${focus} would think them ("I…", never "he", "she" or "they" for ${focus}): what ${focus} notices, feels, wants, or is hiding.`,
+      `</${INNER_TAG}>`,
+      `Always write ${focus}'s thoughts, never anyone else's, even when someone else did most of the talking. If ${focus} isn't in the reply, write what ${focus} is thinking about wherever they are right now.`,
+      `Never write {{user}}'s thoughts: those belong to the player. The tag is always <${INNER_TAG}>, word for word; never put a name in it.`,
+      `{{user}} can't hear these thoughts, so ${focus} never says them aloud and nobody reacts to them. Write nothing after the block.`,
+    ].join("\n");
+  }
   if (opts.narrator) {
     return [
       "## Inner thoughts",
@@ -251,6 +312,12 @@ export function thoughtsInstruction(opts: { narrator: boolean; moods: string[] }
 /** A short reminder that travels with the player's newest message, where small models look hardest. */
 export const THOUGHTS_REMINDER = `End your reply with the <${INNER_TAG}> block, each label on its own line, thoughts in first person.`;
 
+/** The reminder, naming the character the player picked for the thoughts box, if any. */
+export function thoughtsReminder(focus = ""): string {
+  const f = focus.trim();
+  return f ? `End your reply with the <${INNER_TAG}> block for ${f}, each label on its own line, thoughts in first person.` : THOUGHTS_REMINDER;
+}
+
 /**
  * The fallback request for a reply that came back without thoughts: a short
  * second call that writes just the block.
@@ -262,14 +329,19 @@ export function thoughtsTurns(ctx: {
   playerMessage: string;
   reply: string;
   moods: string[];
+  /** The character the player picked for the thoughts box; empty is Auto. */
+  focus?: string;
 }): ChatTurn[] {
-  const who = ctx.narrator
+  const focus = ctx.focus?.trim() ?? "";
+  const who = focus
+    ? `${focus}, whether or not ${focus} appears in the reply`
+    : ctx.narrator
     ? `the last person, other than ${ctx.playerName}, who spoke or acted in the reply (never ${ctx.playerName}). If nobody but the narrator appears, write "who: Narrator", no mood, and one sentence hinting at something ${ctx.playerName} can't see yet, without giving it away`
     : ctx.characterName;
   return [
     {
       role: "system",
-      content: `You write the private inner thoughts of a character in an interactive story. Answer with only this block and nothing else:\n<${INNER_TAG}>\n${ctx.narrator ? "who: their name\n" : ""}mood: one word, such as ${ctx.moods.slice(0, 12).join(", ")}\nthoughts: one to three sentences in first person ("I…", never "he", "she" or "they" for themselves)\n</${INNER_TAG}>`,
+      content: `You write the private inner thoughts of a character in an interactive story. Answer with only this block and nothing else:\n<${INNER_TAG}>\n${focus ? `who: ${focus}\n` : ctx.narrator ? "who: their name\n" : ""}mood: one word, such as ${ctx.moods.slice(0, 12).join(", ")}\nthoughts: one to three sentences in first person ("I…", never "he", "she" or "they" for themselves)\n</${INNER_TAG}>`,
     },
     {
       role: "user",

@@ -280,6 +280,20 @@ describe("character's thoughts", () => {
     expect(r.sections.find((s) => s.name === "Inner thoughts")).toBeTruthy();
   });
 
+  it("asks for the picked character's thoughts instead, by name", () => {
+    const r = buildPrompt(base({ history, thoughts: true, thoughtsFocus: "Ash" }));
+    const sys = systemOf(r);
+    expect(sys).toContain("Ash's inner thoughts");
+    expect(sys).toContain("who: Ash");
+    expect(sys).not.toContain("Mira's inner thoughts");
+    expect(r.turns.at(-1)!.content).toContain("<laisee-inner> block for Ash");
+  });
+
+  it("treats picking the story's own character as Auto", () => {
+    const r = buildPrompt(base({ history, thoughts: true, thoughtsFocus: "Mira" }));
+    expect(systemOf(r)).toBe(systemOf(buildPrompt(base({ history, thoughts: true }))));
+  });
+
   it("doesn't let thoughts fire keyword cards", () => {
     const guild = card({ title: "Guild", content: "The guild rules the city.", keywords: ["Guild"] });
     const r = buildPrompt(base({ history, cards: [guild], thoughts: true }));

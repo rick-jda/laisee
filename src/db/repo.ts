@@ -21,6 +21,8 @@ export interface Story {
   tone: string;
   /** Moods the player set, by character or NPC card id; missing is Auto. */
   moods: MoodMap;
+  /** Whose inner thoughts the thoughts box follows, by name; empty is Auto. */
+  thoughtsFocus: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -141,6 +143,7 @@ export class Repo {
       authorNote: "",
       tone: "",
       moods: {},
+      thoughtsFocus: "",
       createdAt: t,
       updatedAt: t,
     };
@@ -178,7 +181,7 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "tone" | "moods">>,
+    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "tone" | "moods" | "thoughtsFocus">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
@@ -188,6 +191,7 @@ export class Repo {
       currentLocationId: "current_location_id",
       tone: "tone",
       moods: "moods",
+      thoughtsFocus: "thoughts_focus",
     };
     const sets: string[] = [];
     const params: unknown[] = [id];
@@ -532,6 +536,7 @@ interface StoryRow {
   author_note: string;
   tone: string;
   moods: string;
+  thoughts_focus?: string;
   created_at: number;
   updated_at: number;
 }
@@ -618,6 +623,7 @@ const toStory = (r: StoryRow): Story => ({
   authorNote: r.author_note,
   tone: r.tone ?? "",
   moods: parseMoods(r.moods),
+  thoughtsFocus: r.thoughts_focus ?? "",
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });

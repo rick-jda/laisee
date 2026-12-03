@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { expressionKeyword } from "../../core/expressions";
-import { LOOK_LIMIT, VARIANT_STRENGTH, portraitPrompt, randomSeed, type ImageLook } from "../../core/imageGen";
+import { LOOK_LIMIT, PLACE_NEGATIVE, PLACE_VARIANT_STRENGTH, VARIANT_STRENGTH, placePrompt, portraitPrompt, randomSeed, type ImageLook } from "../../core/imageGen";
 import { useStore } from "../store";
 
 /** What a picture is for: the main portrait, or the expression with this keyword. */
@@ -26,6 +26,8 @@ export interface PictureMakerProps {
   request: { target: PictureTarget; n: number } | null;
   onKeepMain(image: string): Promise<void>;
   onKeepExpression(name: string, image: string): Promise<void>;
+  /** A character or persona (the default), or a place: a location card's main image and variants. */
+  subject?: "character" | "place";
 }
 
 /**
@@ -35,6 +37,7 @@ export interface PictureMakerProps {
  * main portrait, so the set looks like one person.
  */
 export function PictureMaker(p: PictureMakerProps) {
+  const place = p.subject === "place";
   const { getLook, saveLook, describeLook, drawPicture, stopPicture, setView, setError } = useStore.getState();
   const style = useStore((s) => s.imageStyle);
   const serverUrl = useStore((s) => s.imageServerUrl);
@@ -80,7 +83,7 @@ export function PictureMaker(p: PictureMakerProps) {
   const fill = async () => {
     setFilling(true);
     try {
-      const text = await describeLook({ name: p.name, description: p.description, personality: p.personality });
+      const text = await describeLook({ name: p.name, description: p.description, personality: p.personality }, place ? "place" : "character");
       setPrompt(text);
       return await commitPrompt(text);
     } finally {
@@ -98,13 +101,21 @@ export function PictureMaker(p: PictureMakerProps) {
     const useSeed = seed ?? current.seed;
     const expression = target.kind === "expression" ? target.name : undefined;
     const start = target.kind === "expression" && fromMain && p.avatar ? await asPng(p.avatar) : undefined;
+    // A place's keyword has lost its spaces ("greattree"); the words typed for it are kept in its look.
+    if (place && expression && expressionKeyword(newName) === expression && newName.trim() !== expression) {
+      current = { ...current, words: { ...current.words, [expression]: newName.trim() } };
+      setLook(current);
+      await saveLook(p.id, current);
+    }
+    const variant = expression ? (current.words?.[expression] ?? expression) : undefined;
     setDrawing(target);
     try {
       const image = await drawPicture({
-        prompt: portraitPrompt({ style, look: current.prompt, name: p.name, expression }),
+        prompt: place ? placePrompt({ style, look: current.prompt, name: p.name, variant }) : portraitPrompt({ style, look: current.prompt, name: p.name, expression }),
+        negativePrompt: place ? PLACE_NEGATIVE : undefined,
         seed: useSeed,
         initImage: start,
-        strength: VARIANT_STRENGTH,
+        strength: place ? PLACE_VARIANT_STRENGTH : VARIANT_STRENGTH,
       });
       if (image) setDraft({ target, image, seed: useSeed });
     } catch (err) {
@@ -136,7 +147,8 @@ export function PictureMaker(p: PictureMakerProps) {
   };
 
   const newKey = expressionKeyword(newName);
-  const label = (t: PictureTarget) => (t.kind === "main" ? "main portrait" : t.name);
+  const label = (t: PictureTarget) => (t.kind === "main" ? (place ? "main image" : "main portrait") : t.name);
+  const variantWord = place ? "variant" : "expression";
 
   return (
     <div className="card picture-maker" ref={panel}>
@@ -150,13 +162,15 @@ export function PictureMaker(p: PictureMakerProps) {
         </span>
       </div>
       <label className="stack">
-        <span className="small muted">{p.name}'s look</span>
+        <span className="small muted">{place ? `How ${p.name} looks` : `${p.name}'s look`}</span>
         <textarea
           rows={2}
           value={prompt}
           maxLength={LOOK_LIMIT}
           disabled={!look || filling}
-          placeholder={filling ? "Reading the card…" : "young woman, long silver hair, green eyes, black leather coat"}
+          placeholder={
+            filling ? "Reading the card…" : place ? "ancient pine forest, mossy ground, mist between the trees, morning light" : "young woman, long silver hair, green eyes, black leather coat"
+          }
           onChange={(e) => setPrompt(e.target.value)}
           onBlur={() => void commitPrompt()}
         />
@@ -170,7 +184,7 @@ export function PictureMaker(p: PictureMakerProps) {
           <button
             className="link"
             disabled={!look}
-            title="Gives this character a different face in new pictures"
+            title={place ? "Gives this place a different look in new pictures" : "Gives this character a different face in new pictures"}
             onClick={() => {
               if (!look) return;
               const next = { ...look, seed: randomSeed() };
@@ -184,30 +198,34 @@ export function PictureMaker(p: PictureMakerProps) {
       </div>
       <div className="picture-maker-row">
         <button className="primary" onClick={() => void draw({ kind: "main" })} disabled={!look || !!drawing}>
-          {p.avatar ? "Draw a new main portrait" : "Draw the main portrait"}
+          {p.avatar ? `Draw a new ${label({ kind: "main" })}` : `Draw the ${label({ kind: "main" })}`}
         </button>
         <span className="row">
           <input
             value={newName}
-            placeholder="smiling"
-            aria-label="Keyword for a new expression"
+            placeholder={place ? "Great Tree" : "smiling"}
+            aria-label={`Keyword for a new ${variantWord}`}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && newKey) void draw({ kind: "expression", name: newKey });
             }}
           />
           <button onClick={() => void draw({ kind: "expression", name: newKey })} disabled={!look || !!drawing || !newKey}>
-            Draw expression
+            Draw {variantWord}
           </button>
         </span>
       </div>
       {p.avatar ? (
         <label className="check">
           <input type="checkbox" checked={fromMain} onChange={(e) => setFromMain(e.target.checked)} />
-          Start expressions from the main portrait, so they look like the same person
+          {place ? "Start variants from the main image, so they look like the same place" : "Start expressions from the main portrait, so they look like the same person"}
         </label>
       ) : (
-        <p className="muted small">Draw the main portrait first: expressions start from it, so they look like the same person.</p>
+        <p className="muted small">
+          {place
+            ? "Draw the main image first: variants start from it, so they look like the same place."
+            : "Draw the main portrait first: expressions start from it, so they look like the same person."}
+        </p>
       )}
 
       {drawing && (
@@ -227,8 +245,8 @@ export function PictureMaker(p: PictureMakerProps) {
             <span className="muted small">
               {draft.target.kind === "main"
                 ? p.avatar
-                  ? "Keep it to replace the main portrait."
-                  : "Keep it as the main portrait."
+                  ? `Keep it to replace the ${label(draft.target)}.`
+                  : `Keep it as the ${label(draft.target)}.`
                 : "Keep it to add it, or replace the picture with this keyword."}
             </span>
             <div className="actions">

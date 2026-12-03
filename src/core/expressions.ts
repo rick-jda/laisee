@@ -162,7 +162,12 @@ export function cleanAlso(words: string[] | string, ownKeyword = ""): string[] {
  *    moodFamilies.ts), keeping the words before it, so "slightly amused"
  *    tries "slightlyhappy", then "happy". "Angry" never maps to "happy".
  */
-export function findExpression(character: Pick<Character, "id" | "expressions"> | null | undefined, mood: string): Expression | null {
+export function findExpression(
+  character: Pick<Character, "id" | "expressions"> | null | undefined,
+  mood: string,
+  options: FindOptions = {},
+): Expression | null {
+  const { families = true, lastPhraseFirst = false } = options;
   const list = usableExpressions(character);
   if (!list.length || !mood.trim()) return null;
   const byKey = new Map<string, Expression>();
@@ -171,6 +176,7 @@ export function findExpression(character: Pick<Character, "id" | "expressions"> 
   const phrases = moodPhrases(mood)
     .map(moodWords)
     .filter((w) => w.length);
+  if (lastPhraseFirst) phrases.reverse();
   for (const words of phrases) {
     const whole = byKey.get(expressionKeyword(words.join("")));
     if (whole) return whole;
@@ -182,6 +188,7 @@ export function findExpression(character: Pick<Character, "id" | "expressions"> 
       }
     }
   }
+  if (!families) return null;
   for (const words of phrases) {
     for (let i = 0; i < words.length; i++) {
       for (const relative of moodRelatives(words[i]!)) {
@@ -194,6 +201,13 @@ export function findExpression(character: Pick<Character, "id" | "expressions"> 
     }
   }
   return null;
+}
+
+export interface FindOptions {
+  /** Try near-synonyms from the same mood family when nothing matches. On by default; off for location variants. */
+  families?: boolean;
+  /** Read the phrases from last to first, so the latest mention in a passage wins. */
+  lastPhraseFirst?: boolean;
 }
 
 /**

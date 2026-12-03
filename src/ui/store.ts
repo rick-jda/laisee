@@ -19,6 +19,7 @@ import { readContextSize, type ServerContext } from "../core/adapters/contextSiz
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { withFace } from "../core/expressions";
+import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought } from "../core/thoughts";
 import { messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
@@ -57,8 +58,8 @@ export type View =
   | { name: "settings" }
   | { name: "characters" }
   | { name: "character"; id: string | null }
-  /** A character's expressions, or a persona's when persona is true. */
-  | { name: "expressions"; id: string; persona?: boolean }
+  /** A character's expressions, a persona's when persona is true, or a location card's pictures when location is true. */
+  | { name: "expressions"; id: string; persona?: boolean; location?: boolean }
   /**
    * id opens that card or persona; create: "persona" opens a new persona, filled in
    * from the character `from` when given.
@@ -135,8 +136,8 @@ interface State {
   /** A character's or persona's look for pictures (appearance tags and seed), made up on first use. */
   getLook(id: string): Promise<ImageLook>;
   saveLook(id: string, look: ImageLook): Promise<void>;
-  /** Asks the text model for a character's looks as picture tags; without one, uses the description's start. */
-  describeLook(src: { name: string; description: string; personality?: string }): Promise<string>;
+  /** Asks the text model for a character's (or a place's) looks as picture tags; without one, uses the description's start. */
+  describeLook(src: { name: string; description: string; personality?: string }, subject?: "character" | "place"): Promise<string>;
   /** Makes one picture with the picture server. Returns null when stopped. */
   drawPicture(r: ImageRequest): Promise<string | null>;
   stopPicture(): void;
@@ -167,6 +168,10 @@ interface State {
   openStory(id: string): Promise<void>;
   updateStory(fields: Parameters<Awaited<ReturnType<typeof getRepo>>["updateStory"]>[1]): Promise<void>;
   setStoryCard(cardId: string, attached: boolean): Promise<void>;
+  /** When the open story's scene arrived at its location, and the picture the player picked there (see core/locationImages). */
+  sceneLook: SceneLook | null;
+  /** Shows a variant of the current location ("main" for the main image) until something else is mentioned. */
+  pickLocationPicture(pick: string): Promise<void>;
   /** Sets the open story's tone; "" is Auto. */
   setTone(tone: string): Promise<void>;
   /** Sets a character's or NPC's mood in the open story; "" is Auto. */
@@ -462,7 +467,29 @@ export const useStore = create<State>((set, get) => {
     if (parsed.scene) await moveScene(parsed.scene);
   }
 
-  async function moveScene(scene: NonNullable<ReturnType<typeof parseExtraction>>["scene"] & object) {
+  /** When the player's latest message was written, or now when there is none. */
+  function lastPlayerMessageAt(): number {
+    const last = [...get().messages].reverse().find((m) => m.role === "user");
+    return last?.createdAt ?? Date.now();
+  }
+
+  /** Notes when the open story's scene arrived at a location, so only mentions from then on pick its picture. */
+  async function arriveAt(locationId: string | null, at: number) {
+    const story = activeStory();
+    if (!story) return;
+    await saveSceneLook(story.id, locationId ? { locationId, at, pick: "" } : null);
+  }
+
+  async function saveSceneLook(storyId: string, look: SceneLook | null) {
+    if (get().activeStoryId === storyId) set({ sceneLook: look });
+    await (await getRepo()).setSetting(sceneLookKey(storyId), look ? JSON.stringify(look) : "");
+  }
+
+  /**
+   * `since`: when the exchange that moved the scene began (the player's last
+   * message), so a landmark named in it ("we reach the Great Tree") shows at once.
+   */
+  async function moveScene(scene: NonNullable<ReturnType<typeof parseExtraction>>["scene"] & object, since = lastPlayerMessageAt()) {
     const story = activeStory();
     if (!story) return;
     const previous = story.currentLocationId;
@@ -479,7 +506,7 @@ export const useStore = create<State>((set, get) => {
           actions: [
             {
               label: "Move the scene there",
-              run: () => moveScene({ ...scene, cause: "story", reason: "" }),
+              run: () => moveScene({ ...scene, cause: "story", reason: "" }, since),
             },
           ],
         },
@@ -490,6 +517,7 @@ export const useStore = create<State>((set, get) => {
       if (scene.locationId === previous) return;
       if (!get().storyCardIds.includes(scene.locationId)) await get().setStoryCard(scene.locationId, true);
       await get().updateStory({ currentLocationId: scene.locationId });
+      await arriveAt(scene.locationId, since);
       set({ notice: { text: `Scene moved to ${scene.to}${why}.`, actions: [undo] } });
       return;
     }
@@ -514,6 +542,7 @@ export const useStore = create<State>((set, get) => {
               await get().saveCard(card);
               await get().setStoryCard(card.id, true);
               await get().updateStory({ currentLocationId: card.id });
+              await arriveAt(card.id, since);
               set({ notice: { text: `Created ${scene.to} and moved the scene there.`, actions: [{ label: "Edit card", run: () => get().setView({ name: "cards", id: card.id }) }, undo] } });
             },
           },
@@ -685,6 +714,7 @@ export const useStore = create<State>((set, get) => {
     lastPrompt: null,
     streamingId: null,
     chronicle: [],
+    sceneLook: null,
     chronicleEvery: 1,
     theme: "system",
     textSize: "medium",
@@ -896,9 +926,9 @@ export const useStore = create<State>((set, get) => {
       await repo.setSetting(lookKey(id), JSON.stringify(look));
     },
 
-    async describeLook(src) {
+    async describeLook(src, subject = "character") {
       try {
-        const text = cleanLook(stripReasoning(await backgroundCall(lookTurns(src), 200, 0.3)));
+        const text = cleanLook(stripReasoning(await backgroundCall(lookTurns(src, subject), 200, 0.3)));
         if (text) return text;
       } catch {
         // Fall back to the description below.
@@ -1113,14 +1143,23 @@ export const useStore = create<State>((set, get) => {
       for (const m of empty) await repo.deleteMessage(m.id);
       if (empty.length) messages = messages.filter((m) => !empty.includes(m));
       const chronicle = await repo.listChronicle(id);
-      set({ activeStoryId: id, messages, storyCardIds, chronicle, lastPrompt: null, view: { name: "chat" } });
+      const sceneLook = parseSceneLook(await repo.getSetting(sceneLookKey(id)));
+      set({ activeStoryId: id, messages, storyCardIds, chronicle, sceneLook, lastPrompt: null, view: { name: "chat" } });
     },
 
     async updateStory(fields) {
       const story = activeStory();
       if (!story) return;
       await (await getRepo()).updateStory(story.id, fields);
+      // A new location starts on its main image; only what's said from now on picks a variant.
+      if (fields.currentLocationId !== undefined && fields.currentLocationId !== story.currentLocationId) await arriveAt(fields.currentLocationId, Date.now());
       await refresh.stories();
+    },
+
+    async pickLocationPicture(pick) {
+      const story = activeStory();
+      if (!story?.currentLocationId) return;
+      await saveSceneLook(story.id, { locationId: story.currentLocationId, at: Date.now(), pick });
     },
 
     async setTone(tone) {

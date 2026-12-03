@@ -6,6 +6,8 @@ import {
   generateImage,
   lookTurns,
   parseLook,
+  PLACE_STYLE,
+  placePrompt,
   portraitPrompt,
   requestBody,
   testImageServer,
@@ -160,5 +162,26 @@ describe("looks", () => {
     const turns = lookTurns({ name: "Wren", description: "A fox-eared ranger with copper hair." });
     expect(turns[0]!.role).toBe("system");
     expect(turns[1]!.content).toContain("copper hair");
+  });
+});
+
+describe("pictures of places", () => {
+  it("keeps the style but drops its portrait-only tags", () => {
+    const p = placePrompt({ style: "anime style, portrait, head and shoulders, looking at viewer, soft lighting", look: "pine forest, mist", name: "Forest" });
+    expect(p).toBe(`anime style, soft lighting, ${PLACE_STYLE}, pine forest, mist`);
+  });
+
+  it("brings a variant to the front, and falls back to the name with no look", () => {
+    expect(placePrompt({ style: "", look: "", name: "Forest", variant: "great tree" })).toBe(`${PLACE_STYLE}, Forest, great tree in the foreground, great tree`);
+  });
+
+  it("asks the model for a place's looks", () => {
+    const turns = lookTurns({ name: "Forest", description: "Old pines." }, "place");
+    expect(turns[0]!.content).toContain("location card");
+    expect(turns[1]!.content).toContain("Place: Forest");
+  });
+
+  it("keeps a place's variant words in its look", () => {
+    expect(parseLook('{"prompt":"x","seed":3,"words":{"greattree":"great tree","bad":4}}')).toEqual({ prompt: "x", seed: 3, words: { greattree: "great tree" } });
   });
 });

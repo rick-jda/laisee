@@ -5,6 +5,8 @@ import { expressionKeyword, expressionNameFromFile, MAX_EXPRESSIONS } from "../c
 
 /** Longest side of a stored expression image, in pixels. Portraits show at 96 px at most. */
 const MAX_SIDE = 512;
+/** Longest side of a stored location picture: the Scene pane shows it about 270 px wide, twice that on a Retina screen. */
+export const PLACE_SIDE = 1024;
 const MAX_BYTES = 8 * 1024 * 1024;
 
 export interface AddResult {
@@ -20,7 +22,7 @@ export interface AddResult {
  * name becomes its keyword; a file whose keyword already exists replaces that
  * expression's image.
  */
-export async function addImageFiles(list: Expression[], files: File[], characterName: string): Promise<AddResult> {
+export async function addImageFiles(list: Expression[], files: File[], characterName: string, maxSide = MAX_SIDE): Promise<AddResult> {
   const next = [...list];
   const replaced: string[] = [];
   const problems: string[] = [];
@@ -40,7 +42,7 @@ export async function addImageFiles(list: Expression[], files: File[], character
       full++;
       continue;
     }
-    const image = await shrink(file);
+    const image = await shrink(file, maxSide);
     if (same >= 0) {
       next[same] = { ...next[same]!, image };
       replaced.push(name);
@@ -50,15 +52,15 @@ export async function addImageFiles(list: Expression[], files: File[], character
     }
   }
   if (tooBig.length) problems.push(`Skipped ${tooBig.join(", ")}: over 8 MB.`);
-  if (full) problems.push(`A character can have up to ${MAX_EXPRESSIONS} expressions, so ${full} ${full === 1 ? "image was" : "images were"} left out.`);
+  if (full) problems.push(`There can be up to ${MAX_EXPRESSIONS} pictures besides the main one, so ${full} ${full === 1 ? "image was" : "images were"} left out.`);
   return { next, replaced, added, problems };
 }
 
 /** One image file as a stored image, for replacing a single expression's picture. */
-export async function imageFromFile(file: File): Promise<string> {
+export async function imageFromFile(file: File, maxSide = MAX_SIDE): Promise<string> {
   if (!imageType(file.name) && !file.type.startsWith("image/")) throw new Error(`${file.name} isn't a PNG, JPEG, WebP or GIF image.`);
   if (file.size > MAX_BYTES) throw new Error(`${file.name} is over 8 MB.`);
-  return shrink(file);
+  return shrink(file, maxSide);
 }
 
 /**
@@ -96,13 +98,13 @@ async function expandZips(files: File[]): Promise<File[]> {
   return out;
 }
 
-/** Scales an image down to MAX_SIDE so the library stays small. Falls back to the file as-is. */
-async function shrink(file: File): Promise<string> {
+/** Scales an image down to maxSide so the library stays small. Falls back to the file as-is. */
+async function shrink(file: File, maxSide: number): Promise<string> {
   const original = () => file.arrayBuffer().then((b) => bytesToDataUrl(new Uint8Array(b), file.type || imageType(file.name) || "image/png"));
   if (file.type === "image/gif") return original();
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     if (scale === 1) {
       bitmap.close();
       return original();

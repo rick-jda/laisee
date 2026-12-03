@@ -480,7 +480,7 @@ function PicturesCard() {
             onBlur={() => style !== savedStyle && void setImageSettings({ style })}
           />
           <span className="hint">
-            Added before each character's look, so all pictures match. For example, add "anime style" or "oil painting".{" "}
+            Added before each character's look, so all pictures match. For example, add "anime style" or "oil painting". Pictures of places use it too, without the portrait words.{" "}
             {style !== DEFAULT_IMAGE_STYLE && (
               <button type="button" className="link" onClick={() => void setImageSettings({ style: DEFAULT_IMAGE_STYLE })}>
                 Reset

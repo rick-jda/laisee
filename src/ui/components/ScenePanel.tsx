@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import type { ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
-import { findExpression } from "../../core/expressions";
+import { findExpression, usableExpressions } from "../../core/expressions";
+import { locationPicture, MAIN_PICK } from "../../core/locationImages";
+import { rawMessageText } from "../../db/repo";
 import { isNarrator } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
 import { Avatar } from "./Avatar";
@@ -31,6 +33,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const attached = new Set(storyCardIds);
   const locations = cards.filter((c) => c.type === "location" && attached.has(c.id));
   const attachedCards = cards.filter((c) => attached.has(c.id));
+  const currentLocation = locations.find((c) => c.id === story.currentLocationId);
   // Characters and personas that can join as NPCs: not the story's own character, not who you're playing.
   const castCharacters = characters.filter((c) => !isNarrator(c.id) && c.id !== story.characterId);
   const castPersonas = personas.filter((p) => p.id !== story.personaId);
@@ -105,6 +108,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
           ))}
         </select>
         {locations.length === 0 && <p className="muted small">Attach location cards to switch between them here.</p>}
+        {currentLocation && <LocationPicture key={currentLocation.id} card={currentLocation} />}
       </section>
 
       <section>
@@ -341,5 +345,55 @@ function ChronicleItem({ entry, recalled }: { entry: ChronicleEntry; recalled: b
         <p className="small">{entry.summary}</p>
       )}
     </li>
+  );
+}
+
+/**
+ * The current location's picture: a variant when one was mentioned since the
+ * scene arrived, or the one the player picked, or the main image (see
+ * core/locationImages). The menu under it picks one by hand.
+ */
+function LocationPicture({ card }: { card: NarrativeCard }) {
+  const messages = useStore((s) => s.messages);
+  const look = useStore((s) => s.sceneLook);
+  const { pickLocationPicture, setView } = useStore.getState();
+  const variants = usableExpressions(card);
+  const pic = useMemo(
+    () => locationPicture(card, messages.map((m) => ({ createdAt: m.createdAt, raw: rawMessageText(m) })), look),
+    [card, messages, look],
+  );
+  const edit = () => setView({ name: "expressions", id: card.id, location: true });
+  if (!card.avatar && !variants.length) {
+    return (
+      <button className="link small" onClick={edit}>
+        Add pictures of {card.title}
+      </button>
+    );
+  }
+  return (
+    <div className="location-picture">
+      <button className="location-picture-img" title={`Change the pictures of ${card.title}`} onClick={edit}>
+        {pic.image ? <img src={pic.image} alt={pic.variant ? `${card.title}: ${pic.variant}` : card.title} /> : <span className="muted small">No main image</span>}
+      </button>
+      {variants.length > 0 && (
+        <>
+          <select aria-label="Picture shown" value={pic.variant || MAIN_PICK} onChange={(e) => void pickLocationPicture(e.target.value)}>
+            <option value={MAIN_PICK}>Main image</option>
+            {variants.map((v) => (
+              <option key={v.name} value={v.name}>
+                {v.name}
+              </option>
+            ))}
+          </select>
+          <span className="muted why">
+            {pic.why === "mention"
+              ? "Mentioned in the story. Stays until another variant comes up or the scene moves."
+              : pic.why === "picked"
+                ? "Your pick. Stays until a variant is mentioned or the scene moves."
+                : `Shows a variant when the story mentions it.`}
+          </span>
+        </>
+      )}
+    </div>
   );
 }

@@ -63,6 +63,9 @@ function answerFor(body) {
     const name = /Name: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "They";
     return `${name} keeps the lighthouse on Gull Rock, a weathered woman in her forties with salt-grey hair and a heavy oilskin coat. She came to the coast after the wreck that took her brother, and she wants to learn who put out the light that night.`;
   }
+  if (system.startsWith("You write prompts for an image generator") && system.includes("location card")) {
+    return "ancient pine forest, mossy ground, tall dark trunks, mist between the trees, shafts of morning light, ferns";
+  }
   if (system.startsWith("You write prompts for an image generator")) {
     return "woman in her late thirties, wiry build, weathered skin, dark hair tied back, sleeves rolled up, rope-burned hands, grey wool sweater";
   }

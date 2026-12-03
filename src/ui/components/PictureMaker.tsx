@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { expressionKeyword } from "../../core/expressions";
 import { LOOK_LIMIT, VARIANT_STRENGTH, portraitPrompt, randomSeed, type ImageLook } from "../../core/imageGen";
 import { useStore } from "../store";
@@ -46,6 +46,7 @@ export function PictureMaker(p: PictureMakerProps) {
   const [newName, setNewName] = useState("");
   const [fromMain, setFromMain] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -61,7 +62,11 @@ export function PictureMaker(p: PictureMakerProps) {
   }, [p.id]);
 
   useEffect(() => {
-    if (p.request) void draw(p.request.target);
+    if (!p.request) return;
+    // Asked for from an expression further down: bring the panel, with its preview, into view.
+    panel.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // A redraw wants a different picture, so it takes a new seed; the main portrait still keeps it alike.
+    void draw(p.request.target, randomSeed());
   }, [p.request?.n]);
 
   const commitPrompt = async (text = prompt): Promise<ImageLook | null> => {
@@ -120,7 +125,10 @@ export function PictureMaker(p: PictureMakerProps) {
           setLook(next);
           await saveLook(p.id, next);
         }
-      } else await p.onKeepExpression(draft.target.name, draft.image);
+      } else {
+        await p.onKeepExpression(draft.target.name, draft.image);
+        if (expressionKeyword(newName) === draft.target.name) setNewName("");
+      }
       setDraft(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -131,7 +139,7 @@ export function PictureMaker(p: PictureMakerProps) {
   const label = (t: PictureTarget) => (t.kind === "main" ? "main portrait" : t.name);
 
   return (
-    <div className="card picture-maker">
+    <div className="card picture-maker" ref={panel}>
       <div className="picture-maker-head">
         <h2>Make pictures</h2>
         <span className="muted small">

@@ -286,6 +286,11 @@ select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok);
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav button { text-align: left; background: transparent; border-color: transparent; }
 .nav button.active, .nav button:hover { background: var(--panel); border-color: var(--border); }
+.nav > button, .nav-sub > button { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nav-sub { display: flex; flex-direction: column; gap: 1px; margin-left: 12px; padding-left: 8px; border-left: 1px solid var(--border); }
+.nav-sub > button { padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.nav-sub > button.active { color: var(--text); }
+.nav-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .section-label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 6px 4px 0; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .section-head button { text-transform: none; letter-spacing: normal; font-weight: 500; }
@@ -356,7 +361,6 @@ button.more-btn:hover:not(:disabled), button.more-btn.on { color: var(--text); b
 /* Narrative cards */
 .split { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; }
 .list-pane { border-right: 1px solid var(--border); overflow-y: auto; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; }
 .chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .card-list { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -485,6 +489,7 @@ button.pane-toggle:hover:not(:disabled) { color: var(--text); border-color: var(
 button.card-chip:hover { border-color: var(--accent); }
 .card-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 10px 3px 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
 .type-badge.character { background: color-mix(in srgb, var(--accent) 24%, var(--panel)); }
+.type-badge.custom { background: color-mix(in srgb, var(--muted) 16%, var(--panel)); }
 .type-badge.opening { background: color-mix(in srgb, #9333ea 18%, var(--panel)); }
 .type-badge.persona { background: color-mix(in srgb, #0891b2 22%, var(--panel)); }
 .persona-editor .section-head { justify-content: flex-start; }
@@ -752,7 +757,7 @@ button.card-chip:hover { border-color: var(--accent); }
 /* Narrative cards: List / Cards switch, picture tiles, and the New card popup */
 button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .split.tiles-layout { grid-template-columns: 360px 1fr; }
-.list-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px 0 16px; }
+.list-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 12px 0 16px; }
 .icon-seg > button { flex: none; display: inline-grid; place-items: center; padding: 4px 8px; color: var(--muted); }
 .icon-seg > button.on { color: var(--accent); }
 .card-tiles { list-style: none; margin: 0; padding: 10px 12px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
@@ -763,6 +768,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .tile-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
 .tile-pic .draft-badge { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 500; color: var(--text); }
 .tile-pic.t-persona { --tint: #0891b2; }
+.tile-pic.t-character { --tint: var(--accent); }
 .tile-pic.t-premise { --tint: #d97706; }
 .tile-pic.t-location { --tint: #0d9488; }
 .tile-pic.t-lore { --tint: #2563eb; }
@@ -778,6 +784,19 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .new-card-option { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
 .new-card-option:hover, .new-card-option:focus-visible { border-color: var(--accent); }
 .new-card-option.persona-option { background: color-mix(in srgb, #0891b2 8%, var(--bg)); }
+.new-card-option.character-option { background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+
+/* Narrative cards: a character picked in the list, and NPCs listed under their character */
+.card-list li.nested { padding-left: 18px; position: relative; }
+.card-list li.nested::before { content: ""; position: absolute; left: 10px; top: 0; bottom: 50%; width: 6px; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); border-bottom-left-radius: 4px; }
+.character-panel { display: flex; flex-direction: column; gap: 12px; max-width: 640px; }
+.character-panel-top { display: flex; gap: 16px; align-items: center; }
+.character-panel-top h2 { margin: 4px 0; font-size: 20px; }
+.character-panel-top .muted { margin: 4px 0 0; }
+.character-panel-text { margin: 0; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 10; -webkit-box-orient: vertical; overflow: hidden; }
+.character-panel .actions { margin-top: 0; flex-wrap: wrap; }
+.linked-npcs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.linked-npcs .small-btn { display: inline-flex; align-items: center; gap: 6px; }
 .new-card-dialog .section-label { padding: 2px 0 0; }
 
 /* Forms: other looks or selves of a character (see core/forms.ts). */

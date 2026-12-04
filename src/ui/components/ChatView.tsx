@@ -64,7 +64,7 @@ export function ChatView() {
               New story
             </button>
             <button onClick={() => setView({ name: "campaign" })}>Build a campaign</button>
-            <button onClick={() => setView({ name: "characters" })}>Go to characters</button>
+            <button onClick={() => setView({ name: "cards", filter: "character" })}>Go to characters</button>
           </div>
         </div>
       </section>

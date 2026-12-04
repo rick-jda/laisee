@@ -71,7 +71,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
       <section className="page">
         <div className="page-body narrow">
           <p className="muted">This {location ? "location" : persona ? "persona" : "character"} no longer exists.</p>
-          <button onClick={() => setView(persona || location ? { name: "cards" } : { name: "characters" })}>{persona || location ? "Back to cards" : "Back to characters"}</button>
+          <button onClick={() => setView(persona || location ? { name: "cards" } : { name: "cards", filter: "character", id })}>{persona || location ? "Back to cards" : "Back to characters"}</button>
         </div>
       </section>
     );

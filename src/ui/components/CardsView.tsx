@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type NarrativeCard, type Persona } from "../../core/cards/types";
+import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type NarrativeCard, type Persona } from "../../core/cards/types";
+import { cardsIn, characterRows, libraryLabel, type LibraryFilter } from "../../core/library";
+import { fillMacros } from "../../core/macros";
+import { isNarrator, narratorFirst } from "../../core/narrator";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
@@ -21,40 +24,62 @@ const blank = (type: CardType): NarrativeCard => ({
 /** A persona with nothing in it yet. */
 const blankPersona = (): Persona => ({ id: newId(), name: "", description: "" });
 
-type Filter = CardType | "all" | "persona";
-type Open = { kind: "card"; card: NarrativeCard } | { kind: "persona"; persona: Persona } | null;
+type Open =
+  | { kind: "card"; card: NarrativeCard }
+  | { kind: "persona"; persona: Persona }
+  | { kind: "character"; id: string }
+  | null;
+
+/** One entry in the list or tile view. */
+type Item = {
+  id: string;
+  name: string;
+  picture: string;
+  type: CardType | "persona" | "character";
+  label: string;
+  flags: string[];
+  draft?: boolean;
+  /** Listed under the character it follows (an NPC linked to a character, in Characters). */
+  nested?: boolean;
+  open: Open;
+};
 
 /**
- * The Library's cards: narrative cards and the player's own personas. Personas
- * live in their own table, but they're made and edited here like any other card.
+ * The Library's cards: characters, the player's own personas, and narrative
+ * cards. Characters and personas live in their own tables, and characters keep
+ * their fuller editor (Expressions, Sprites, Forms), but all of them are listed
+ * here. The sidebar's entries under Narrative cards pick which kind is shown.
  */
 export function CardsView({
   initialId,
   create,
   from,
   attachTo = null,
+  filter = "all",
 }: {
   initialId: string | null;
   create?: "persona";
   /** A character to fill a new persona in from ("Turn into persona"). */
   from?: string;
   attachTo?: string | null;
+  filter?: LibraryFilter;
 }) {
   const cards = useStore((s) => s.cards);
   const personas = useStore((s) => s.personas);
+  const characters = useStore((s) => s.characters);
   const defaultPersonaId = useStore((s) => s.defaultPersonaId);
-  const { setLayout } = useStore.getState();
+  const { setLayout, setView, importCharacter, addStarter } = useStore.getState();
   const story = useStore((s) => (attachTo ? s.stories.find((x) => x.id === attachTo) : undefined));
-  const [filter, setFilter] = useState<Filter>(() => (create === "persona" || personas.some((p) => p.id === initialId) ? "persona" : "all"));
   const [open, setOpen] = useState<Open>(() => {
     if (create === "persona") return { kind: "persona", persona: blankPersona() };
     if (attachTo) return { kind: "card", card: blank("lore") };
     const card = cards.find((c) => c.id === initialId);
     if (card) return { kind: "card", card };
     const persona = personas.find((p) => p.id === initialId);
-    return persona ? { kind: "persona", persona } : null;
+    if (persona) return { kind: "persona", persona };
+    return characters.some((c) => c.id === initialId) ? { kind: "character", id: initialId! } : null;
   });
-  const openId = open?.kind === "card" ? open.card.id : open?.persona.id;
+  const openId = open?.kind === "card" ? open.card.id : open?.kind === "persona" ? open.persona.id : open?.id;
   // The persona this view was opened to create, which "Turn into persona" fills in.
   const firstPersonaId = useRef(open?.kind === "persona" ? open.persona.id : null);
   // Only the card (or persona) opened from the story's chat goes back to it. Picking another one leaves that mode.
@@ -66,19 +91,92 @@ export function CardsView({
     setOpen({ kind: "persona", persona: p });
     if (attachId === cardId) setAttachId(p.id);
   };
-  const shown = filter === "all" ? cards : filter === "persona" ? [] : cards.filter((c) => c.type === filter);
-  const shownPersonas = filter === "all" || filter === "persona" ? personas : [];
   const layout = useStore((s) => s.cardsLayout);
-  const characters = useStore((s) => s.characters);
   const [picking, setPicking] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const tiles = layout === "tiles";
-  const count = shown.length + shownPersonas.length;
+  const hasOwnCharacter = characters.some((c) => !isNarrator(c.id));
+
+  const characterItem = (c: Character): Item => ({
+    id: c.id,
+    name: c.name || "Unnamed",
+    picture: c.avatar || c.expressions?.[0]?.image || "",
+    type: "character",
+    label: "Character",
+    flags: isNarrator(c.id) ? ["built in"] : [],
+    open: { kind: "character", id: c.id },
+  });
+  const cardItem = (c: NarrativeCard, nested = false): Item => {
+    const looks = c.type === "npc" ? npcLooks(c, characters, personas) : c;
+    return {
+      id: c.id,
+      name: c.title || "Untitled",
+      picture: looks.avatar || looks.expressions?.[0]?.image || "",
+      type: c.type,
+      label: CARD_TYPE_INFO[c.type].label,
+      flags: [c.link ? "linked" : "", c.activation === "off" ? "off" : ""].filter(Boolean),
+      draft: c.draft,
+      nested,
+      open: { kind: "card", card: c },
+    };
+  };
+  const personaItem = (p: Persona): Item => ({
+    id: p.id,
+    name: p.name || "Unnamed",
+    picture: p.avatar || p.expressions?.[0]?.image || "",
+    type: "persona",
+    label: "Persona",
+    flags: p.id === defaultPersonaId ? ["default"] : [],
+    open: { kind: "persona", persona: p },
+  });
+  const items: Item[] =
+    filter === "character"
+      ? characterRows(characters, cards).map((r) => (r.kind === "character" ? characterItem(r.character) : cardItem(r.card, !!r.of)))
+      : [
+          ...(filter === "all" ? narratorFirst(characters).map(characterItem) : []),
+          ...(filter === "all" || filter === "persona" ? personas.map(personaItem) : []),
+          ...cardsIn(filter, cards).map((c) => cardItem(c)),
+        ];
+  const count = items.length;
+  const canImport = filter === "all" || filter === "character";
+
+  const importFiles = async (files: FileList | null) => {
+    let last: Character | null = null;
+    for (const file of Array.from(files ?? [])) last = (await importCharacter(file)) ?? last;
+    if (last) setOpen({ kind: "character", id: last.id });
+  };
 
   return (
-    <section className="page">
+    <section
+      className="page"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        void importFiles(e.dataTransfer.files);
+      }}
+    >
       <header className="page-header">
-        <h1>Narrative cards</h1>
+        <h1>{filter === "all" ? "Narrative cards" : libraryLabel(filter)}</h1>
         <div className="actions">
+          {canImport && (
+            <button onClick={() => fileInput.current?.click()} title="Import a character card (PNG, JSON or CHARX) made in another roleplay app">
+              Import character
+            </button>
+          )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".png,.json,.charx,image/png,application/json"
+            multiple
+            hidden
+            onChange={(e) => {
+              void importFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
           <button className="primary with-icon" onClick={() => setPicking(true)} aria-haspopup="dialog">
             <PlusIcon size={14} />
             New card
@@ -90,19 +188,13 @@ export function CardsView({
           onClose={() => setPicking(false)}
           onPick={(v) => {
             setPicking(false);
+            if (v === "character") return setView({ name: "character", id: null });
             setOpen(v === "persona" ? { kind: "persona", persona: blankPersona() } : { kind: "card", card: blank(v) });
           }}
         />
       )}
       <div className={tiles ? "split tiles-layout" : "split"}>
         <div className="list-pane">
-          <div className="chips" role="tablist" aria-label="Filter by type">
-            {(["all", "persona", ...CARD_TYPES] as const).map((t) => (
-              <button key={t} role="tab" aria-selected={filter === t} className={filter === t ? "chip on" : "chip"} onClick={() => setFilter(t)}>
-                {t === "all" ? "All" : t === "persona" ? "Personas" : CARD_TYPE_INFO[t].label}
-              </button>
-            ))}
-          </div>
           <div className="list-bar">
             <span className="muted small">
               {count} {count === 1 ? "card" : "cards"}
@@ -118,61 +210,43 @@ export function CardsView({
           </div>
           {count === 0 && (
             <p className="muted small pad">
-              {filter === "persona" ? "No personas yet. Use New card, then Persona, to make the character you play." : "No cards here yet. Use New card to add one."}
+              {filter === "persona"
+                ? "No personas yet. Use New card, then Persona, to make the character you play."
+                : filter === "all"
+                  ? "No cards here yet. Use New card to add one."
+                  : `No ${libraryLabel(filter).toLowerCase()} yet. Use New card to add one.`}
             </p>
           )}
           {tiles ? (
             <ul className="card-tiles">
-              {shownPersonas.map((p) => (
-                <li key={p.id}>
+              {items.map((it) => (
+                <li key={it.id}>
                   <CardTile
-                    on={openId === p.id}
-                    picture={p.avatar || p.expressions?.[0]?.image || ""}
-                    name={p.name || "Unnamed"}
-                    type="persona"
-                    label="Persona"
-                    flags={p.id === defaultPersonaId ? ["default"] : []}
-                    onClick={() => setOpen({ kind: "persona", persona: p })}
+                    on={openId === it.id}
+                    picture={it.picture}
+                    name={it.name}
+                    type={it.type}
+                    label={it.label}
+                    flags={it.flags}
+                    draft={it.draft}
+                    onClick={() => setOpen(it.open)}
                   />
                 </li>
               ))}
-              {shown.map((c) => {
-                const looks = c.type === "npc" ? npcLooks(c, characters, personas) : c;
-                return (
-                  <li key={c.id}>
-                    <CardTile
-                      on={openId === c.id}
-                      picture={looks.avatar || looks.expressions?.[0]?.image || ""}
-                      name={c.title || "Untitled"}
-                      type={c.type}
-                      label={CARD_TYPE_INFO[c.type].label}
-                      flags={[c.link ? "linked" : "", c.activation === "off" ? "off" : ""].filter(Boolean)}
-                      draft={c.draft}
-                      onClick={() => setOpen({ kind: "card", card: c })}
-                    />
-                  </li>
-                );
-              })}
             </ul>
           ) : (
             <ul className="card-list">
-              {shownPersonas.map((p) => (
-                <li key={p.id}>
-                  <button className={openId === p.id ? "on" : ""} onClick={() => setOpen({ kind: "persona", persona: p })}>
-                    <span className="type-badge persona">Persona</span>
-                    <span className="card-title">{p.name || "Unnamed"}</span>
-                    {p.id === defaultPersonaId && <span className="muted small">default</span>}
-                  </button>
-                </li>
-              ))}
-              {shown.map((c) => (
-                <li key={c.id}>
-                  <button className={openId === c.id ? "on" : ""} onClick={() => setOpen({ kind: "card", card: c })}>
-                    <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
-                    <span className="card-title">{c.title || "Untitled"}</span>
-                    {c.link && <span className="muted small">linked</span>}
-                    {c.activation === "off" && <span className="muted small">off</span>}
-                    {c.draft && <span className="draft-badge">draft</span>}
+              {items.map((it) => (
+                <li key={it.id} className={it.nested ? "nested" : undefined}>
+                  <button className={openId === it.id ? "on" : ""} onClick={() => setOpen(it.open)}>
+                    <span className={`type-badge ${it.type}`}>{it.label}</span>
+                    <span className="card-title">{it.name}</span>
+                    {it.flags.map((f) => (
+                      <span key={f} className="muted small">
+                        {f}
+                      </span>
+                    ))}
+                    {it.draft && <span className="draft-badge">draft</span>}
                   </button>
                 </li>
               ))}
@@ -202,16 +276,101 @@ export function CardsView({
                 if (p?.id !== attachId) setAttachId(null);
               }}
             />
+          ) : open?.kind === "character" ? (
+            <CharacterPanel key={open.id} id={open.id} onOpenCard={(c) => setOpen({ kind: "card", card: c })} />
+          ) : filter === "character" && !hasOwnCharacter ? (
+            <div className="empty drop">
+              <p>
+                <strong>Drop a character card here</strong>, or use Import character.
+              </p>
+              <p className="muted small">PNG and JSON cards in the Character Card V1, V2 and V3 formats work.</p>
+              <p className="muted small">New here? The starter story shows every kind of narrative card at work.</p>
+              <div className="row">
+                <button onClick={() => void addStarter()}>Play the starter story</button>
+                <button onClick={() => setView({ name: "campaign" })}>Build your own with Quick start</button>
+              </div>
+            </div>
           ) : (
             <div className="empty">
               <p>Pick a card to edit, or make a new one.</p>
-              <p className="muted small">Cards you attach to a story shape every reply. Attach them from the scene panel in a story.</p>
-              <p className="muted small">A persona is the character you play. Pick one for each story under Playing as, in the scene panel.</p>
+              {(filter === "all" || filter === "character") && (
+                <p className="muted small">A character is who a story is about. Start a story with one, or drop a character card here to import it.</p>
+              )}
+              {filter !== "character" && filter !== "persona" && (
+                <p className="muted small">Cards you attach to a story shape every reply. Attach them from the scene panel in a story.</p>
+              )}
+              {(filter === "all" || filter === "persona") && (
+                <p className="muted small">A persona is the character you play. Pick one for each story under Playing as, in the scene panel.</p>
+              )}
             </div>
           )}
         </div>
       </div>
     </section>
+  );
+}
+
+/** A character picked in the list: who they are, and the way into their own editor. */
+function CharacterPanel({ id, onOpenCard }: { id: string; onOpenCard: (c: NarrativeCard) => void }) {
+  const c = useStore((s) => s.characters.find((x) => x.id === id));
+  const allCards = useStore((s) => s.cards);
+  const { newStory, setView } = useStore.getState();
+  if (!c) return <p className="muted">This character no longer exists.</p>;
+  const npcs = allCards.filter((x) => x.type === "npc" && x.link?.kind === "character" && x.link.id === c.id);
+  const narrator = isNarrator(c.id);
+  const extras = [
+    c.expressions?.length ? `${c.expressions.length} expression${c.expressions.length === 1 ? "" : "s"}` : "",
+    c.sprites?.length || c.sprite ? `${(c.sprites?.length ?? 0) + (c.sprite ? 1 : 0)} sprite${(c.sprites?.length ?? 0) + (c.sprite ? 1 : 0) === 1 ? "" : "s"}` : "",
+    c.forms?.length ? `${c.forms.length} form${c.forms.length === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+
+  return (
+    <div className="character-panel">
+      <div className="character-panel-top">
+        <Avatar src={c.avatar} name={c.name} size={96} />
+        <div className="char-info">
+          <span className="type-badge character">Character</span>
+          <h2>{c.name}</h2>
+          {narrator && <span className="pill builtin">Built in</span>}
+          <p className="muted small">{extras.length ? extras.join(" · ") : "No expressions, sprites or forms yet."}</p>
+        </div>
+      </div>
+      <p className="small character-panel-text">{fillMacros(c.description, { char: c.name, user: "you" }) || "No description yet."}</p>
+      {c.tags.length > 0 && (
+        <div className="tags">
+          {c.tags.slice(0, 8).map((t) => (
+            <span key={t} className="pill">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="actions">
+        <button className="primary" onClick={() => void newStory(c.id)}>
+          Start story
+        </button>
+        <button onClick={() => setView({ name: "character", id: c.id })}>Edit character</button>
+        {!narrator && (
+          <button
+            onClick={() => setView({ name: "cards", create: "persona", from: c.id })}
+            title={`Make a persona from ${c.name}, so you can play as them. The model shortens the card; the card stays as it is.`}
+          >
+            Turn into persona
+          </button>
+        )}
+      </div>
+      <p className="muted small">Characters open in their own editor, with Expressions, Sprites and Forms.</p>
+      {npcs.length > 0 && (
+        <div className="linked-npcs small">
+          <span className="muted">Attached to stories as an NPC:</span>
+          {npcs.map((n) => (
+            <button key={n.id} className="small-btn" onClick={() => onOpenCard(n)}>
+              <span className="type-badge npc">NPC</span> {n.title}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -229,7 +388,7 @@ function CardTile({
   on: boolean;
   picture: string;
   name: string;
-  type: CardType | "persona";
+  type: CardType | "persona" | "character";
   label: string;
   flags: string[];
   draft?: boolean;
@@ -256,8 +415,8 @@ function CardTile({
   );
 }
 
-/** The New card popup: the same choices the old menu had, each with a line on what it's for. */
-function NewCardDialog({ onPick, onClose }: { onPick: (v: CardType | "persona") => void; onClose: () => void }) {
+/** The New card popup: Character and Persona first, then the story card types, each with a line on what it's for. */
+function NewCardDialog({ onPick, onClose }: { onPick: (v: CardType | "persona" | "character") => void; onClose: () => void }) {
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     first.current?.focus();
@@ -276,10 +435,16 @@ function NewCardDialog({ onPick, onClose }: { onPick: (v: CardType | "persona") 
           </button>
         </header>
         <div className="dialog-body">
-          <button ref={first} className="new-card-option persona-option" onClick={() => onPick("persona")}>
-            <span className="type-badge persona">Persona</span>
-            <span className="small">Who you play. Pick one for each story under Playing as.</span>
-          </button>
+          <div className="new-card-grid">
+            <button ref={first} className="new-card-option character-option" onClick={() => onPick("character")}>
+              <span className="type-badge character">Character</span>
+              <span className="small">Who the story is about. Opens the full editor, with Expressions, Sprites and Forms.</span>
+            </button>
+            <button className="new-card-option persona-option" onClick={() => onPick("persona")}>
+              <span className="type-badge persona">Persona</span>
+              <span className="small">Who you play. Pick one for each story under Playing as.</span>
+            </button>
+          </div>
           <div className="section-label">Story cards</div>
           <div className="new-card-grid">
             {CARD_TYPES.map((t) => (

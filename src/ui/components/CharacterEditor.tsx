@@ -88,7 +88,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
   return (
     <section className="page">
       <header className="page-header">
-        <button className="ghost" onClick={() => setView({ name: "characters" })}>
+        <button className="ghost" onClick={() => setView({ name: "cards", filter: "character", id: existing ? c.id : null })}>
           ← Characters
         </button>
         <div className="actions">
@@ -283,7 +283,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
                 className="danger"
                 onClick={async () => {
                   await deleteCharacter(c.id);
-                  setView({ name: "characters" });
+                  setView({ name: "cards", filter: "character" });
                 }}
               >
                 Delete {c.name} for good

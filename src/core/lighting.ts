@@ -21,8 +21,8 @@ export type { Lighting };
  *
  * Rather than laying a flat black, white or coloured sheet over the sprite
  * (which greys it out and makes it look foggy), each colour channel is scaled
- * the way a coloured light would: one colour matrix per stage, applied as an
- * SVG filter (see ui/components/SpriteLight).
+ * the way a coloured light would. The app relights each sprite once on a
+ * canvas and shows the result (see ui/relight).
  */
 
 /** No change: sprites as drawn. */

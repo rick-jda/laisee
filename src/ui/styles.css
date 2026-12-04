@@ -686,10 +686,8 @@ button.card-chip:hover { border-color: var(--accent); }
   object-fit: contain;
   object-position: bottom;
   animation: sprite-in 0.35s ease both;
-  /* --sprite-light is the location's lighting filter (see SpriteLight), applied before the shadow. */
-  filter: var(--sprite-light,) drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
+  filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
 }
-.sprite-light-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .vn-sprite.me { margin-right: auto; }
 .vn-sprite.me:only-child { margin-right: 0; }
 @keyframes sprite-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -867,7 +865,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
   max-width: 100%;
   object-fit: contain;
   object-position: bottom;
-  filter: var(--sprite-light,) drop-shadow(0 3px 10px rgb(0 0 0 / 0.35));
+  filter: drop-shadow(0 3px 10px rgb(0 0 0 / 0.35));
 }
 .light-preview-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .light-preview-info h2 { margin: 0; font-size: 1em; }
@@ -877,3 +875,20 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
   .light-preview { flex-direction: column; }
   .light-preview-stage { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 }
+
+/* "Relighting…" over a stage while sprites are being relit (see ui/relight). */
+.relighting {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(12 11 16 / 0.72);
+  color: #f4f2f8;
+  font-size: 0.8em;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.relighting.on { opacity: 1; }

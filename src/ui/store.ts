@@ -85,7 +85,17 @@ export type View =
   | { name: "settings" }
   | { name: "character"; id: string | null }
   /** A character's expressions, a persona's when persona is true, or a location card's pictures when location is true. */
-  | { name: "expressions"; id: string; persona?: boolean; location?: boolean; form?: string }
+  | {
+      name: "expressions";
+      id: string;
+      persona?: boolean;
+      location?: boolean;
+      form?: string;
+      /** A location variant's keyword to open at (its lighting in the preview). */
+      focus?: string;
+      /** "chat": opened from the story (the Visual Novel view), so Back returns there. */
+      back?: "chat";
+    }
   /** A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true. form: one of the character's Forms. */
   | { name: "sprites"; id: string; persona?: boolean; form?: string }
   /**

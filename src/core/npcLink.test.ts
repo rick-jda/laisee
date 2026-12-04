@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Character, Persona } from "./cards/types";
+import type { Character, NarrativeCard, Persona } from "./cards/types";
+import { spriteLook } from "./sprites";
 import {
   NPC_TARGET,
   cleanNpc,
@@ -110,5 +111,31 @@ describe("linked NPC cards", () => {
     expect(parseLink("")).toBeNull();
     expect(parseLink("{nope")).toBeNull();
     expect(parseLink('{"kind":"lore","id":"x"}')).toBeNull();
+  });
+});
+
+describe("NPC sprites", () => {
+  const frame = { size: 1, distance: 2, x: 0, y: 0, crop: { top: 0, right: 0, bottom: 0, left: 0 } };
+  it("gives a plain NPC card's own sprites, variants and framing to the stage", () => {
+    const card: NarrativeCard = {
+      id: "n1",
+      type: "npc",
+      title: "Hobb",
+      content: "",
+      activation: "keyword",
+      keywords: [],
+      priority: 0,
+      sprite: "data:image/png;base64,MAIN",
+      sprites: [{ name: "angry", image: "data:image/png;base64,ANGRY" }],
+      spriteFrame: frame,
+    };
+    const looks = npcLooks(card, [], []);
+    expect(looks.sprite).toBe("data:image/png;base64,MAIN");
+    expect(spriteLook(looks, "", "").image).toBe("data:image/png;base64,MAIN");
+    expect(spriteLook(looks, "", "").frame).toEqual(frame);
+    // The mood set for the NPC in the chat header picks a variant, which follows the main framing.
+    const angry = spriteLook(looks, "", "Very angry");
+    expect(angry.image).toBe("data:image/png;base64,ANGRY");
+    expect(angry.frame).toEqual(frame);
   });
 });

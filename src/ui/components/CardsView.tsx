@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type NarrativeCard, type Persona } from "../../core/cards/types";
+import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type Expression, type NarrativeCard, type Persona } from "../../core/cards/types";
 import { cardsIn, characterRows, libraryLabel, type LibraryFilter } from "../../core/library";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, narratorFirst } from "../../core/narrator";
@@ -11,6 +11,7 @@ import { Avatar } from "./Avatar";
 import { PersonaEditor } from "./PersonaEditor";
 import { ListIcon, PlusIcon, TilesIcon } from "./Icons";
 import { ShotsField } from "./ShotsView";
+import { shownImage } from "../../core/expressions";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -502,6 +503,34 @@ function CardEditor({
     setView({ name: "expressions", id: c.id, location: true });
   };
 
+  /**
+   * Opens an NPC's sprites: a linked NPC's are its source card's, so that card's Sprites page opens;
+   * otherwise saves what's typed so far (keeping a draft a draft) and opens the card's own.
+   */
+  const openSprites = async () => {
+    if (linked && source) {
+      setView(source.kind === "character" ? { name: "sprites", id: source.id } : { name: "sprites", id: source.id, persona: true });
+      return;
+    }
+    if (!c.title.trim()) {
+      setError("Give the NPC a name first.");
+      return;
+    }
+    // Pictures are edited on their own page, so keep whatever is saved there.
+    const fresh = useStore.getState().cards.find((x) => x.id === c.id);
+    await saveCard({
+      ...c,
+      title: c.title.trim(),
+      keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean),
+      shots: fresh?.shots ?? c.shots,
+      sprite: fresh ? fresh.sprite : c.sprite,
+      sprites: fresh ? fresh.sprites : c.sprites,
+      spriteFrame: fresh ? fresh.spriteFrame : c.spriteFrame,
+    });
+    if (attachTo && useStore.getState().activeStoryId === attachTo.id) await setStoryCard(c.id, true);
+    setView({ name: "sprites", id: c.id, card: true });
+  };
+
   /** Saves what's typed so far (keeping a draft a draft) and opens the card's Dynamic Shots. */
   const openShots = async () => {
     if (!c.title.trim()) {
@@ -522,8 +551,11 @@ function CardEditor({
     }
     // Saving by hand means the player has checked it, so it's no longer a draft.
     // Dynamic Shots are edited on their own page, so keep whatever is saved there.
-    const shots = useStore.getState().cards.find((x) => x.id === c.id)?.shots ?? c.shots;
-    const fields = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots };
+    // So are sprites.
+    const fresh = useStore.getState().cards.find((x) => x.id === c.id);
+    const shots = fresh?.shots ?? c.shots;
+    const pictures = fresh ? { sprite: fresh.sprite, sprites: fresh.sprites, spriteFrame: fresh.spriteFrame } : {};
+    const fields = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots, ...pictures };
     // A linked NPC keeps the name, text and link it has now; only its settings are the player's.
     const saved = linked ? { ...fields, title: linked.title, content: linked.content, link: linked.link } : fields;
     await saveCard(saved);
@@ -662,6 +694,15 @@ function CardEditor({
           </button>
         </div>
       )}
+      {c.type === "npc" && (
+        <NpcSpritesField
+          name={linked ? linked.title : c.title}
+          sprite={linked ? looks?.sprite : (stored?.sprite ?? c.sprite)}
+          sprites={linked ? looks?.sprites : (stored?.sprites ?? c.sprites)}
+          source={source ? { name: source.name } : null}
+          onOpen={() => void openSprites()}
+        />
+      )}
       <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />
       <div className="form two">
         <label>
@@ -706,6 +747,53 @@ function CardEditor({
             </button>
           ))}
       </div>
+    </div>
+  );
+}
+
+/** An NPC card's Sprites row: its own sprites, or (linked) its source card's, with a button to their page. */
+function NpcSpritesField({
+  name,
+  sprite,
+  sprites,
+  source,
+  onOpen,
+}: {
+  name: string;
+  sprite: string | undefined;
+  sprites: Expression[] | undefined;
+  /** The card a linked NPC takes its sprites from. */
+  source: { name: string } | null;
+  onOpen: () => void;
+}) {
+  const list = [...(shownImage(sprite) ? [{ name: "main", image: sprite! }] : []), ...(sprites ?? []).filter((e) => shownImage(e.image))];
+  const any = list.length > 0;
+  return (
+    <div className="field expressions-summary npc-sprites">
+      <div className="field-head">
+        <span>Sprites</span>
+        <button className="small-btn" onClick={onOpen}>
+          {source ? `${any ? "Edit" : "Add"} ${source.name}'s sprites` : any ? "Edit sprites" : "Add sprites"}
+        </button>
+      </div>
+      {any && (
+        <div className="expressions-strip sprites-strip">
+          {list.slice(0, 12).map((e, i) => (
+            <span key={i} className="expressions-chip" title={e.name}>
+              <img src={e.image} alt="" />
+              <code>{e.name}</code>
+            </span>
+          ))}
+          {list.length > 12 && <span className="muted small">+{list.length - 12} more</span>}
+        </div>
+      )}
+      <p className="field-note">
+        {source
+          ? `Linked, so ${name} stands on the Visual Novel and RPG stage with ${source.name}'s sprites, framing included.`
+          : any
+            ? `${name} steps onto the Visual Novel and RPG stage when a reply names them while this card is attached. The mood you set for ${name} in the chat header picks a variant.`
+            : `Full-body pictures of ${name || "this NPC"} for the Visual Novel and RPG views. They step onto the stage when a reply names them while this card is attached.`}
+      </p>
     </div>
   );
 }

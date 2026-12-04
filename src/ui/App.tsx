@@ -85,7 +85,7 @@ export function App() {
         )}
         {view.name === "expressions" && <ExpressionsView key={`${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} location={view.location ?? false} form={view.form} focus={view.focus} backToChat={view.back === "chat"} />}
         {view.name === "shots" && <ShotsView key={`shots:${view.kind}:${view.id}`} id={view.id} kind={view.kind} backToChat={view.back === "chat"} />}
-        {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} sprites form={view.form} />}
+        {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} npc={view.card ?? false} sprites form={view.form} />}
         {view.name === "cards" && (
           <CardsView
             key={view.create ? `new-${view.create}-${view.from ?? ""}-${view.attachTo ?? ""}` : view.attachTo ? `new-for-${view.attachTo}` : `${view.filter ?? "all"}:${view.id ?? ""}`}

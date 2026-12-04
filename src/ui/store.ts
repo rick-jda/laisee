@@ -118,8 +118,11 @@ export type View =
       /** "chat": opened from the story (the Visual Novel view), so Back returns there. */
       back?: "chat";
     }
-  /** A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true. form: one of the character's Forms. */
-  | { name: "sprites"; id: string; persona?: boolean; form?: string }
+  /**
+   * A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true,
+   * or an NPC card's when card is true. form: one of the character's Forms.
+   */
+  | { name: "sprites"; id: string; persona?: boolean; card?: boolean; form?: string }
   /** The Dynamic Shots of a character, persona or narrative card (any type). back "chat": opened from the story. */
   | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat" }
   /**

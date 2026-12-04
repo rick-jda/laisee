@@ -72,6 +72,11 @@ export function VisualNovel() {
   const index = messages.length - 1;
   const isUser = shown?.role === "user";
   const text = shown ? fillMacros(messageText(shown), names) : "";
+  // A reply opens with the line you wrote just before it, as the first words in the box, so
+  // the scene reads as one passage. Only the reply that answers you carries it: a Continue that
+  // adds a new reply, or a greeting, starts on its own, and Reroll or another version keeps it once.
+  const before = !isUser && index > 0 ? messages[index - 1] : undefined;
+  const lead = before?.role === "user" ? fillMacros(messageText(before), names).trim() : "";
 
   // Who stands on the stage. The story's character and NPCs follow the latest reply, so the
   // stage doesn't empty while your own message shows; you stand there only when you choose to.
@@ -194,11 +199,13 @@ export function VisualNovel() {
                   <p className="vn-empty">
                     {narrator ? "Set the scene to begin: who you are, where you are, and what you're doing." : "Write the opening line below to begin."}
                   </p>
-                ) : text ? (
-                  <RichText text={text} />
-                ) : live ? (
-                  <span className="typing">…</span>
-                ) : null}
+                ) : (
+                  <>
+                    {(lead || isUser) && <RichText text={lead || text} loose />}
+                    {lead && (text || live) && "\n\n"}
+                    {!isUser && text ? <RichText text={text} /> : !text && live ? <span className="typing">…</span> : null}
+                  </>
+                )}
                 {live && text && <span className="caret" />}
               </PagedText>
             )}
@@ -415,7 +422,7 @@ function Log(props: { messages: Message[]; names: { char: string; user: string }
         {props.messages.map((m) => (
           <article key={m.id} className={`vn-log-entry ${m.role}`}>
             <div className="vn-log-who">{m.role === "user" ? props.userName : props.charName}</div>
-            <RichText text={fillMacros(messageText(m), props.names)} />
+            <RichText text={fillMacros(messageText(m), props.names)} loose={m.role === "user"} />
           </article>
         ))}
         <div ref={end} />

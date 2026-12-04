@@ -315,6 +315,36 @@ export function actionText(text: string): string {
 }
 
 /**
+ * Splits plain text (no closed *pairs* left in it) into runs, marking the
+ * half-open actions the same way actionText reads them: "*shakes head" or
+ * "very angry*", up to the nearest phrase break. The lone asterisk is dropped
+ * and spaces at the edge of an action stay outside it, so "*shakes head. No."
+ * shows as an action, then ". No.". Used to show the player's own lines.
+ */
+export function splitHalfOpen(text: string): { action: boolean; text: string }[] {
+  const out: { action: boolean; text: string }[] = [];
+  const push = (action: boolean, t: string) => {
+    if (t) out.push({ action, text: t });
+  };
+  let last = 0;
+  if (text.includes("*"))
+    for (const m of text.matchAll(HALF_OPEN_RE)) {
+      const at = m.index ?? 0;
+      const inner = m[1] ?? m[2] ?? "";
+      const lead = inner.length - inner.trimStart().length;
+      const words = inner.trim();
+      if (!words) continue;
+      push(false, text.slice(last, at) + inner.slice(0, lead));
+      push(true, words);
+      // Trailing spaces inside a leading-asterisk run go back to the plain text.
+      push(false, m[1] !== undefined ? inner.slice(lead + words.length) : "");
+      last = at + m[0].length;
+    }
+  push(false, text.slice(last));
+  return out;
+}
+
+/**
  * The portrait beside one of the player's own messages. The player writes
  * these, so there is no model tag to read. In order: the mood the player set
  * for their persona in the chat header (only where `mood` is passed, which is

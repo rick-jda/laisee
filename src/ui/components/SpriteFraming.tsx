@@ -48,6 +48,7 @@ export function SpriteFraming({
   follows,
   compares,
   onSave,
+  onSaveAll,
   onClose,
 }: {
   /** Whose sprite: "Lacy". */
@@ -62,6 +63,8 @@ export function SpriteFraming({
   compares: FrameCompare[];
   /** Saves the framing; null removes it (a variant then follows the main sprite again). */
   onSave: (frame: SpriteFrame | null) => void;
+  /** Gives this framing to every sprite of the owner (main and variants), when there's more than one. */
+  onSaveAll?: (frame: SpriteFrame) => void;
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState<SpriteFrame>(() => tidyFrame(value ?? NO_FRAME));
@@ -275,58 +278,32 @@ export function SpriteFraming({
           </div>
 
           <div className="framing-controls">
-            <label className="framing-slider">
-              <span className="slider-head">
-                <span>Size</span>
-                <span className="muted small">{Math.round(draft.size * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min={Math.log(SIZE_MIN)}
-                max={Math.log(SIZE_MAX)}
-                step={0.01}
-                value={Math.log(draft.size)}
-                onChange={(e) => change({ ...draft, size: Math.exp(Number(e.target.value)) })}
-                onDoubleClick={() => change({ ...draft, size: 1 })}
-                aria-label="Size"
-              />
-            </label>
-            <label className="framing-slider">
-              <span className="slider-head">
-                <span>Distance</span>
-                <span className="muted small">{draft.distance === 1 ? "Front of the stage" : `${draft.distance.toFixed(1)}× as far`}</span>
-              </span>
-              <input
-                type="range"
-                min={DISTANCE_MIN}
-                max={DISTANCE_MAX}
-                step={0.1}
-                value={draft.distance}
-                onChange={(e) => change({ ...draft, distance: Number(e.target.value) })}
-                onDoubleClick={() => change({ ...draft, distance: 1 })}
-                aria-label="Distance from the camera"
-              />
-            </label>
+            <ScaleSlider
+              label="Size"
+              readout={`${Math.round(draft.size * 100)}% of the stage`}
+              position={sizeToPos(draft.size)}
+              onPosition={(p) => change({ ...draft, size: posToSize(p) })}
+              home={sizeToPos(1)}
+            />
+            <ScaleSlider
+              label="Distance"
+              readout={draft.distance === 1 ? "Front of the stage" : `${draft.distance.toFixed(2).replace(/0$/, "")}× as far`}
+              position={(draft.distance - DISTANCE_MIN) / (DISTANCE_MAX - DISTANCE_MIN)}
+              onPosition={(p) => change({ ...draft, distance: DISTANCE_MIN + p * (DISTANCE_MAX - DISTANCE_MIN) })}
+              home={0}
+            />
             {autoNote && <p className="field-note warn framing-auto-note">{autoNote}</p>}
             {cropping && (
               <div className="framing-crops" role="group" aria-label="Crop">
                 {(["top", "bottom", "left", "right"] as Edge[]).map((edge) => (
-                  <label key={edge} className="framing-slider">
-                    <span className="slider-head">
-                      <span>{edge[0]!.toUpperCase() + edge.slice(1)}</span>
-                      <span className="muted small">{Math.round(c[edge] * 100)}%</span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={CROP_MAX}
-                      step={0.005}
-                      value={c[edge]}
-                      onChange={(e) => change({ ...draft, crop: { ...c, [edge]: Number(e.target.value) } })}
-                      onDoubleClick={() => change({ ...draft, crop: { ...c, [edge]: 0 } })}
-                      aria-label={`Crop the ${edge}`}
-                    />
-                  </label>
+                  <ScaleSlider
+                    key={edge}
+                    label={edge[0]!.toUpperCase() + edge.slice(1)}
+                    readout={`${Math.round(c[edge] * 1000) / 10}% cut`}
+                    position={c[edge] / CROP_MAX}
+                    onPosition={(p) => change({ ...draft, crop: { ...c, [edge]: p * CROP_MAX } })}
+                    home={0}
+                  />
                 ))}
               </div>
             )}
@@ -379,7 +356,7 @@ export function SpriteFraming({
                 </span>
               </span>
               <span className="muted small framing-readout">
-                {isVariant && following ? "Framed like the main sprite until you change it. " : ""}Double-click a slider to reset it; arrow keys move, + and − resize.
+                {isVariant && following ? "Framed like the main sprite until you change it. " : ""}Sliders snap to every 10% (hold Shift to drag freely); type a number to set an exact place on the scale. Arrow keys move, + and − resize.
               </span>
             </div>
           </div>
@@ -399,6 +376,18 @@ export function SpriteFraming({
             </button>
           )}
           <span className="spacer" />
+          {onSaveAll && (
+            <button
+              className="ghost"
+              onClick={() => {
+                onSaveAll(draft);
+                onClose();
+              }}
+              title={`Save this framing for every one of ${name}'s sprites, so they all match`}
+            >
+              Save for all {name}'s sprites
+            </button>
+          )}
           <button className="ghost" onClick={onClose}>
             Cancel
           </button>
@@ -419,3 +408,114 @@ export function SpriteFraming({
 }
 
 const clampCrop = (n: number) => Math.max(0, Math.min(CROP_MAX, n));
+
+/** Size on a log scale, so halving and doubling take the same slider travel. */
+const LOG_MIN = Math.log(SIZE_MIN);
+const LOG_SPAN = Math.log(SIZE_MAX) - LOG_MIN;
+const sizeToPos = (size: number) => (Math.log(size) - LOG_MIN) / LOG_SPAN;
+const posToSize = (p: number) => Math.exp(LOG_MIN + p * LOG_SPAN);
+
+/** Snap ticks every this much of a scale. */
+const TICK = 0.1;
+/** How close the handle must come to a tick to snap onto it. */
+const SNAP = 0.015;
+
+/** A position snapped onto the nearest tick (or the scale's home) when it's close enough. */
+export function snapPosition(p: number, home: number): number {
+  const tick = Math.round(p / TICK) * TICK;
+  if (Math.abs(p - home) <= SNAP) return home;
+  if (Math.abs(p - tick) <= SNAP) return Math.round(tick * 1000) / 1000;
+  return p;
+}
+
+const toPct = (p: number) => Math.round(Math.max(0, Math.min(1, p)) * 1000) / 10;
+
+/**
+ * One of the framing scales: a slider with tick marks every 10% that the
+ * handle snaps onto (hold Shift for a free drag), plus a field to type an
+ * exact place on the scale, 0 to 100%, so the same value can be given to
+ * every comparable sprite. Double-click the slider to send it home.
+ */
+function ScaleSlider({
+  label,
+  readout,
+  position,
+  onPosition,
+  home,
+}: {
+  label: string;
+  /** The setting in its own terms: "145% of the stage". */
+  readout: string;
+  /** Where the setting sits on the scale, 0 to 1. */
+  position: number;
+  onPosition: (p: number) => void;
+  /** Where double-click returns to (and a tick it also snaps onto): size 100%, the front of the stage, no crop. */
+  home: number;
+}) {
+  const free = useRef(false);
+  const [typed, setTyped] = useState<string | null>(null);
+  const shown = toPct(position);
+  const commit = () => {
+    if (typed === null) return;
+    const n = Number(typed.replace(/[%\s]/g, "").replace(",", "."));
+    if (typed.trim() && Number.isFinite(n)) onPosition(Math.max(0, Math.min(100, n)) / 100);
+    setTyped(null);
+  };
+  const ticks = Array.from({ length: Math.round(1 / TICK) + 1 }, (_, i) => i * TICK);
+  return (
+    <div className="framing-slider">
+      <span className="slider-head">
+        <span>{label}</span>
+        <span className="muted small">{readout}</span>
+      </span>
+      <div className="scale-row">
+        <div className="scale-track">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.001}
+            value={position}
+            onPointerDown={(e) => (free.current = e.shiftKey)}
+            onPointerMove={(e) => (free.current = e.shiftKey)}
+            onKeyDown={() => (free.current = true)}
+            onChange={(e) => {
+              const p = Number(e.target.value);
+              onPosition(free.current ? p : snapPosition(p, home));
+            }}
+            onDoubleClick={() => onPosition(home)}
+            aria-label={label}
+            aria-valuetext={readout}
+          />
+          <span className="scale-ticks" aria-hidden>
+            {ticks.map((t) => (
+              <span key={t} className={`scale-tick${t === 0.5 ? " mid" : ""}`} style={{ left: `${t * 100}%` }} />
+            ))}
+            {!ticks.some((t) => Math.abs(t - home) < 0.001) && <span className="scale-tick home" style={{ left: `${home * 100}%` }} title="Default" />}
+          </span>
+        </div>
+        <label className="scale-field">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={typed ?? String(shown)}
+            onChange={(e) => setTyped(e.target.value)}
+            placeholder={String(shown)}
+            // Focusing clears the field for a fresh number; leaving it empty keeps the value.
+            onFocus={() => setTyped("")}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setTyped(null);
+              }
+            }}
+            aria-label={`${label}, place on the scale in percent`}
+          />
+          <span className="muted small">%</span>
+        </label>
+      </div>
+    </div>
+  );
+}

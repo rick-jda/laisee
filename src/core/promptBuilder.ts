@@ -12,6 +12,7 @@ import { PACING_INSTRUCTION } from "./pacing";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
 import { castNames, castSection } from "./cast";
+import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL } from "./lead";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn, Role } from "./types";
@@ -132,6 +133,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   add("Style", STYLE_INSTRUCTION);
   // 1d. Cast: who exists, so the model doesn't invent named characters or crowd the scene.
   add("Cast", castSection(castNames(input.character, input.persona, input.cards)));
+  // 1e. Lead: the player's newest turn sets the direction.
+  add("Lead", LEAD_INSTRUCTION);
   // 2. Rules and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
@@ -225,7 +228,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const formNotes = formsHere.map((t) => formReminder(t.character, forms[t.id], t.name));
 
   // 11. Post-history instructions and author's note travel with the last player message.
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, ...formNotes, NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
+  const playerTurn = endsWithPlayerTurn(input.history);
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
     .map(fill)
     .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
@@ -240,6 +244,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const history = historyForPrompt(input.history, Boolean(input.thoughts), faces.length > 0)
     .map((m, i) => ({ role: m.role, content: fill(m.content), turn: i + 1 }))
     .filter((m) => m.content);
+  // The player's newest message is labeled as their turn, in the prompt only.
+  const newest = history.at(-1);
+  if (playerTurn && newest?.role === "user") newest.content = `${fill(PLAYER_TURN_LABEL)}\n${newest.content}`;
 
   // 8b. Chronicle: what happened earlier that has scrolled out of view.
   let recalled: ChronicleEntry[] = [];

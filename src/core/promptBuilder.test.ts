@@ -101,7 +101,7 @@ describe("buildPrompt", () => {
     const big = card({ title: "Low", content: "x".repeat(300), keywords: ["door"], priority: 1 });
     const important = card({ title: "High", content: "y".repeat(300), keywords: ["door"], priority: 9 });
     const r = buildPrompt(
-      base({ cards: [big, important], contextSize: 2500, triggeredShare: 0.16, history: [{ role: "user", content: "I knock on the door." }] }),
+      base({ cards: [big, important], contextSize: 2900, triggeredShare: 0.138, history: [{ role: "user", content: "I knock on the door." }] }),
     );
     // Room for one 300-character card in a 400-token share.
     expect(r.firedCardIds).toEqual([important.id, big.id]);
@@ -176,7 +176,7 @@ describe("buildPrompt", () => {
     );
     expect(r.turns.at(-1)).toEqual({
       role: "user",
-      content: `Any rooms?\n\n[Keep replies under 150 words. Mira is hiding something. ${NO_REPEAT_REMINDER}]`,
+      content: `[Ash's turn]\nAny rooms?\n\n[Keep replies under 150 words. Mira is hiding something. Start from Ash's turn and its immediate consequences, not from your previous reply. ${NO_REPEAT_REMINDER}]`,
     });
   });
 
@@ -191,7 +191,7 @@ describe("buildPrompt", () => {
       }),
     );
     expect(r.turns.map((t) => t.role)).toEqual(["system", "user", "assistant", "user"]);
-    expect(r.turns.at(-1)!.content.startsWith("One\n\nTwo")).toBe(true);
+    expect(r.turns.at(-1)!.content.startsWith("One\n\n[Ash's turn]\nTwo")).toBe(true);
   });
 
   it("recalls chronicle entries that scrolled out of view, after the cards", () => {
@@ -205,7 +205,7 @@ describe("buildPrompt", () => {
     const r = buildPrompt(
       base({
         history,
-        contextSize: 2100,
+        contextSize: 2500,
         chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"]), entry(4, "It rained.", ["rain"])],
         cards: [card({ title: "Lantern", content: "A cursed lamp.", keywords: ["lantern"] })],
       }),

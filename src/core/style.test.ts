@@ -17,6 +17,6 @@ describe("style in the prompt", () => {
 
   it("reminds the model not to repeat itself on the newest player message", () => {
     const r = buildPrompt({ ...base, character: null, history });
-    expect(r.turns.at(-1)).toEqual({ role: "user", content: `Hi.\n\n[${NO_REPEAT_REMINDER}]` });
+    expect(r.turns.at(-1)!.content.endsWith(` ${NO_REPEAT_REMINDER}]`)).toBe(true);
   });
 });

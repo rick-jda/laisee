@@ -7,7 +7,7 @@ export interface Figure {
   key: string;
   name: string;
   image: string;
-  /** "me" stands at the left edge; the story's own character in the middle. */
+  /** "me" stands first, on the left; the story's own character in the middle. */
   role: "me" | "npc" | "main";
 }
 

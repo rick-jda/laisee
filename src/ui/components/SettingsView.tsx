@@ -393,7 +393,7 @@ function Welcome({ found, connected }: { found: boolean; connected: boolean }) {
             <button className="primary" disabled={!connected} onClick={() => void addStarter()}>
               Play the starter story
             </button>
-            <button disabled={!connected} onClick={() => setView({ name: "characters" })}>
+            <button disabled={!connected} onClick={() => setView({ name: "cards", filter: "character" })}>
               Import a character card
             </button>
           </span>

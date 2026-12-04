@@ -13,6 +13,7 @@ import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
+import type { LibraryFilter } from "../core/library";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
@@ -82,7 +83,6 @@ export interface Notice {
 export type View =
   | { name: "chat" }
   | { name: "settings" }
-  | { name: "characters" }
   | { name: "character"; id: string | null }
   /** A character's expressions, a persona's when persona is true, or a location card's pictures when location is true. */
   | { name: "expressions"; id: string; persona?: boolean; location?: boolean; form?: string }
@@ -93,8 +93,9 @@ export type View =
    * from the character `from` when given.
    * attachTo: a story id. Opens a new card that's added to that story when saved (or a
    * new persona that becomes its Playing as), then returns to its chat.
+   * filter: which kind of card the list shows (the sidebar's entries under Narrative cards); all when left out.
    */
-  | { name: "cards"; id?: string | null; create?: "persona"; from?: string; attachTo?: string }
+  | { name: "cards"; id?: string | null; create?: "persona"; from?: string; attachTo?: string; filter?: LibraryFilter }
   | { name: "campaign" };
 
 interface State {
@@ -881,7 +882,7 @@ export const useStore = create<State>((set, get) => {
           stories,
           activeProfileId,
           defaultPersonaId: savedPersona,
-          view: profiles.length ? (get().characters.some((c) => !isNarrator(c.id)) || stories.length ? { name: "chat" } : { name: "characters" }) : { name: "settings" },
+          view: profiles.length ? (get().characters.some((c) => !isNarrator(c.id)) || stories.length ? { name: "chat" } : { name: "cards", filter: "character" }) : { name: "settings" },
           ready: true,
         });
         const active = get().profiles.find((p) => p.id === activeProfileId);

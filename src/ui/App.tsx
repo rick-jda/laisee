@@ -3,7 +3,6 @@ import { CampaignView } from "./components/CampaignView";
 import { CardsView } from "./components/CardsView";
 import { ExpressionsView } from "./components/ExpressionsView";
 import { CharacterEditor } from "./components/CharacterEditor";
-import { CharactersView } from "./components/CharactersView";
 import { ChatView } from "./components/ChatView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
@@ -80,7 +79,6 @@ export function App() {
           )}
         </div>
         {view.name === "settings" && <SettingsView />}
-        {view.name === "characters" && <CharactersView />}
         {view.name === "character" && (
           <CharacterEditor key={view.id ?? "new"} id={view.id} />
         )}
@@ -88,11 +86,12 @@ export function App() {
         {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} sprites form={view.form} />}
         {view.name === "cards" && (
           <CardsView
-            key={view.create ? `new-${view.create}-${view.from ?? ""}-${view.attachTo ?? ""}` : view.attachTo ? `new-for-${view.attachTo}` : (view.id ?? "all")}
+            key={view.create ? `new-${view.create}-${view.from ?? ""}-${view.attachTo ?? ""}` : view.attachTo ? `new-for-${view.attachTo}` : `${view.filter ?? "all"}:${view.id ?? ""}`}
             initialId={view.id ?? null}
             create={view.create}
             from={view.from}
             attachTo={view.attachTo ?? null}
+            filter={view.filter ?? (view.create === "persona" ? "persona" : "all")}
           />
         )}
         {view.name === "chat" && <ChatView />}

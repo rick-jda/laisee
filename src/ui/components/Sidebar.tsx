@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { useStore } from "../store";
+import { LIBRARY_KINDS, libraryCounts, libraryLabel, type LibraryFilter } from "../../core/library";
+import { useStore, type View } from "../store";
+
+/** The Library entry a view belongs to: a character's editor and pictures sit under Characters. */
+function libraryEntry(view: View): LibraryFilter | null {
+  if (view.name === "cards") return view.filter ?? (view.create === "persona" ? "persona" : "all");
+  if (view.name === "character") return "character";
+  if (view.name === "expressions" || view.name === "sprites") return view.persona ? "persona" : "location" in view && view.location ? "location" : "character";
+  return null;
+}
 
 export function Sidebar() {
   const stories = useStore((s) => s.stories);
@@ -9,6 +18,11 @@ export function Sidebar() {
   const activeProfileId = useStore((s) => s.activeProfileId);
   const { openStory, deleteStory, setView, newStory } = useStore.getState();
   const profile = profiles.find((p) => p.id === activeProfileId);
+  const characters = useStore((s) => s.characters.length);
+  const personas = useStore((s) => s.personas.length);
+  const cards = useStore((s) => s.cards);
+  const counts = libraryCounts(characters, personas, cards);
+  const entry = libraryEntry(view);
   // Deleting takes two clicks: the first arms the button, the second deletes.
   const [armed, setArmed] = useState<string | null>(null);
 
@@ -27,15 +41,23 @@ export function Sidebar() {
       </button>
       <div className="section-label">Library</div>
       <nav className="nav" aria-label="Library">
-        <button
-          className={view.name === "characters" || view.name === "character" ? "active" : ""}
-          onClick={() => setView({ name: "characters" })}
-        >
-          Characters
-        </button>
-        <button className={view.name === "cards" ? "active" : ""} onClick={() => setView({ name: "cards" })}>
+        <button className={entry === "all" ? "active" : ""} aria-current={entry === "all" ? "page" : undefined} onClick={() => setView({ name: "cards" })}>
           Narrative cards
+          <span className="nav-count">{counts.all}</span>
         </button>
+        <div className="nav-sub" role="group" aria-label="Narrative cards by type">
+          {LIBRARY_KINDS.map((k) => (
+            <button
+              key={k}
+              className={entry === k ? "active" : ""}
+              aria-current={entry === k ? "page" : undefined}
+              onClick={() => setView({ name: "cards", filter: k })}
+            >
+              {libraryLabel(k)}
+              <span className="nav-count">{counts[k] || ""}</span>
+            </button>
+          ))}
+        </div>
       </nav>
       <div className="section-label section-head">
         Stories

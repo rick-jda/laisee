@@ -294,6 +294,12 @@ export function ExpressionsView({
     await saveFrameQuiet(key, frame);
     setNotice(frame ? "Framing saved." : key === "main" ? "Framing removed." : "Now framed like the main sprite.");
   };
+  /** One framing for the main sprite and every variant: the variants drop their own and follow the main sprite. */
+  const saveFrameAll = async (frame: SpriteFrame) => {
+    await persist(list.map((e) => ({ ...e, frame: undefined })));
+    await saveFrameQuiet("main", frame);
+    setNotice(`Framing saved for all ${character.name}'s sprites.`);
+  };
   const saveFrameQuiet = async (key: string, frame: SpriteFrame | null) => {
     if (key !== "main") {
       const at = Number(key.slice(1));
@@ -388,6 +394,7 @@ export function ExpressionsView({
         follows={item ? !parseOwnFrame(item.frame) : undefined}
         compares={compares}
         onSave={(f) => void saveFrame(framing!, f)}
+        onSaveAll={list.some((e) => shownImage(e.image)) ? (f) => void saveFrameAll(f) : undefined}
         onClose={() => setFraming(null)}
       />
     );

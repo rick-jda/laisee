@@ -402,7 +402,7 @@ function LocationPicture({ card }: { card: NarrativeCard }) {
 }
 
 /**
- * Chat or Visual Novel: how the story is shown. In the Visual Novel view a
+ * Chat, Visual Novel or RPG: how the story is shown. In the Visual Novel and RPG views a
  * switch puts your own sprite on the stage too, and a note points to where
  * sprites are added when the story's character has none.
  */
@@ -413,16 +413,26 @@ function ViewSwitch() {
   const character = useStore((s) => storyCharacter(story.characterId, s.characters));
   const persona = useStore((s) => s.personas.find((p) => p.id === story.personaId));
   const { setLayout, setView } = useStore.getState();
-  const vn = mode === "vn";
+  // RPG mode is the Visual Novel stage with choices, so it has the same options here.
+  const vn = mode !== "chat";
   return (
     <section>
       <h2>View</h2>
       <div className="segmented" role="radiogroup" aria-label="How the story is shown">
-        <button role="radio" aria-checked={!vn} className={!vn ? "on" : ""} onClick={() => void setLayout({ chatMode: "chat" })}>
+        <button role="radio" aria-checked={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => void setLayout({ chatMode: "chat" })}>
           Chat
         </button>
-        <button role="radio" aria-checked={vn} className={vn ? "on" : ""} onClick={() => void setLayout({ chatMode: "vn" })}>
+        <button role="radio" aria-checked={mode === "vn"} className={mode === "vn" ? "on" : ""} onClick={() => void setLayout({ chatMode: "vn" })}>
           Visual novel
+        </button>
+        <button
+          role="radio"
+          aria-checked={mode === "rpg"}
+          className={mode === "rpg" ? "on" : ""}
+          onClick={() => void setLayout({ chatMode: "rpg" })}
+          title="The scene with up to three choices for your next move, offered by the model each turn, and your own move written in beside them"
+        >
+          RPG
         </button>
       </div>
       {vn && (

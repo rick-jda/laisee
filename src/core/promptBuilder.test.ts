@@ -290,6 +290,20 @@ describe("character's thoughts", () => {
     expect(r.turns.at(-1)!.content).toContain("<laisee-inner> block for Ash");
   });
 
+  it("asks for RPG choices last, after the thoughts block, and never sends old options back", () => {
+    const withOptions = history.map((m) => (m.role === "assistant" ? { ...m, content: `${m.content}\n\n<laisee-choices>\n1. I run.\n</laisee-choices>` } : m));
+    const r = buildPrompt(base({ history: withOptions, thoughts: true, choices: true }));
+    const sys = systemOf(r);
+    expect(sys.indexOf("## Choices")).toBeGreaterThan(sys.indexOf("## Inner thoughts"));
+    expect(sys).toContain("write only the <laisee-choices> block");
+    expect(sys.trimEnd().endsWith("word for word.")).toBe(true);
+    expect(r.turns.at(-1)!.content).toContain("add the <laisee-choices> block");
+    expect(r.turns.slice(1).map((t) => t.content).join("\n")).not.toContain("I run.");
+    expect(r.sections.map((s) => s.name)).toContain("Choices");
+    const off = buildPrompt(base({ history }));
+    expect(off.turns.map((t) => t.content).join("\n")).not.toContain("laisee-choices");
+  });
+
   it("treats picking the story's own character as Auto", () => {
     const r = buildPrompt(base({ history, thoughts: true, thoughtsFocus: "Mira" }));
     expect(systemOf(r)).toBe(systemOf(buildPrompt(base({ history, thoughts: true }))));

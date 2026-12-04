@@ -16,6 +16,7 @@ import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { LibraryFilter } from "../core/library";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
+import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
@@ -85,8 +86,12 @@ export type Theme = "system" | "light" | "dark";
 export type TextSize = "small" | "medium" | "large";
 /** Where Character's Thoughts sits: just above the prompt box (default) or under the story header. */
 export type ThoughtsPlace = "composer" | "top";
-/** How a story is shown: chat bubbles, or one text box over the scene with sprites (Visual Novel). */
-export type ChatMode = "chat" | "vn";
+/**
+ * How a story is shown: chat bubbles, one text box over the scene with sprites
+ * (Visual Novel), or the scene with the text on a soft shade and choices to
+ * pick from (RPG).
+ */
+export type ChatMode = "chat" | "vn" | "rpg";
 /** How the Narrative cards screen lists its cards: compact rows, or tiles with each card's picture. */
 export type CardsLayout = "list" | "tiles";
 
@@ -383,7 +388,7 @@ export const useStore = create<State>((set, get) => {
     };
     try {
       // With thoughts on, leave room for the block after a full-length reply.
-      const room = { ...profile, maxTokens: profile.maxTokens + (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0) };
+      const room = { ...profile, maxTokens: profile.maxTokens + extraReplyTokens() };
       for await (const piece of streamChat(room, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
         added += piece;
         // Repaint at most once per frame while tokens pour in.
@@ -452,6 +457,8 @@ export const useStore = create<State>((set, get) => {
   async function afterReply(playerText: string, reply: string | null, terms: string[]) {
     const storyId = get().activeStoryId;
     try {
+      // RPG choices first: the player is waiting on them to carry on.
+      if (reply && get().chatMode === "rpg") await fillMissingChoices(playerText);
       if (reply && get().thoughtsOn) await fillMissingThought(playerText);
       if (reply) {
         const replies = get().messages.filter((m) => m.role === "assistant").length;
@@ -514,6 +521,44 @@ export const useStore = create<State>((set, get) => {
     if (!thought || get().activeStoryId !== story.id || !now || rawMessageText(now) !== raw) return;
     const updated = await (await getRepo()).setMessageText(now, withThought(raw, thought));
     set({ messages: get().messages.map((m) => (m.id === now.id ? updated : m)) });
+  }
+
+  /**
+   * RPG mode: a reply that came back without options (small models forget the
+   * block, and a long reply can run out of room) gets them from a short second
+   * call, tucked onto its end.
+   */
+  async function fillMissingChoices(playerText: string) {
+    const story = activeStory();
+    const target = get().messages.at(-1);
+    if (!story || !target || target.role !== "assistant") return;
+    const raw = rawMessageText(target);
+    if (splitReply(raw).choices?.length) return;
+    const { characters, personas } = get();
+    const character = storyCharacter(story.characterId, characters);
+    set({ busy: "Thinking of choices…" });
+    const choices = parseChoicesAnswer(
+      await backgroundCall(
+        choicesTurns({
+          characterName: isNarrator(character?.id) ? "Narrator" : (character?.name ?? "The character"),
+          playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
+          playerMessage: playerText,
+          reply: splitReply(raw).text,
+        }),
+        160,
+        0.8,
+      ),
+    );
+    // The player may have moved on (another story, a reroll, an edit) while this ran.
+    const now = get().messages.find((m) => m.id === target.id);
+    if (!choices.length || get().activeStoryId !== story.id || !now || rawMessageText(now) !== raw) return;
+    const updated = await (await getRepo()).setMessageText(now, withChoices(raw, choices));
+    set({ messages: get().messages.map((m) => (m.id === now.id ? updated : m)) });
+  }
+
+  /** Room asked for beyond the reply itself: the thoughts block, and RPG mode's choices. */
+  function extraReplyTokens(): number {
+    return (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0) + (get().chatMode === "rpg" ? CHOICES_EXTRA_TOKENS : 0);
   }
 
   /** Shortens a character card or persona into an NPC's text with the model, or cuts it without one. */
@@ -912,7 +957,7 @@ export const useStore = create<State>((set, get) => {
           backdropOn: backdropOn !== "0",
           backdropStrength: readFraction(backdropStrength, DEFAULT_BACKDROP_STRENGTH),
           bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
-          chatMode: chatMode === "vn" ? "vn" : "chat",
+          chatMode: chatMode === "vn" || chatMode === "rpg" ? chatMode : "chat",
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           vnFade: readVnFade(vnFade),
@@ -1425,7 +1470,8 @@ export const useStore = create<State>((set, get) => {
         thoughts: get().thoughtsOn,
         thoughtsFocus: story.thoughtsFocus,
         contextSize: profile.contextSize,
-        maxTokens: profile.maxTokens + (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0),
+        maxTokens: profile.maxTokens + extraReplyTokens(),
+        choices: get().chatMode === "rpg",
         chronicle,
       });
     },
@@ -1517,6 +1563,8 @@ export const useStore = create<State>((set, get) => {
       const edited = splitReply(text);
       let next = before?.thought && !edited.thought ? withThought(text, before.thought) : text;
       if (before?.face && !edited.face) next = withFace(next, before.face);
+      // RPG choices stay too.
+      if (before?.choices?.length && !edited.choices) next = withChoices(next, before.choices);
       const updated = await (await getRepo()).setMessageText(m, next);
       set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
     },

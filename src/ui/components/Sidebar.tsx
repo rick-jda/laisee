@@ -14,7 +14,10 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="brand">LAISEE</div>
+      <div className="brand">
+        <div className="brand-mark">LAISEE</div>
+        <div className="brand-full">Local AI Story Engine and Editor</div>
+      </div>
       <button
         className={`quick-start ${view.name === "campaign" ? "active" : ""}`}
         onClick={() => setView({ name: "campaign" })}

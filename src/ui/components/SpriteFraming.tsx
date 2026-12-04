@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  autoFrame,
   CROP_MAX,
   DISTANCE_MAX,
   DISTANCE_MIN,
@@ -12,6 +13,8 @@ import {
   type SpriteFrame,
 } from "../../core/framing";
 import { framedPicture } from "./VnFigures";
+import { findFigure } from "../figureBox";
+import forestUrl from "../../assets/test-images/forest.png";
 
 /** Another sprite to stand beside the one being framed, to match heights against. */
 export interface FrameCompare {
@@ -66,6 +69,21 @@ export function SpriteFraming({
   const [following, setFollowing] = useState(!!follows);
   const [cropping, setCropping] = useState(false);
   const [beside, setBeside] = useState(() => compares[0]?.key ?? "");
+  // What stands behind the stage: black, as the spec asks, or the test forest to see the sprite in a scene.
+  const [behind, setBehind] = useState<"black" | "forest">("black");
+  const [autoNote, setAutoNote] = useState("");
+  const [autoBusy, setAutoBusy] = useState(false);
+  const runAuto = async () => {
+    setAutoBusy(true);
+    const found = await findFigure(image);
+    setAutoBusy(false);
+    if (!found) {
+      setAutoNote(`Auto needs a see-through background to find ${name}'s edges. Frame this one by hand.`);
+      return;
+    }
+    setAutoNote("");
+    change({ ...autoFrame(found.box, found.aspect) });
+  };
   const [aspect, setAspect] = useState(0);
   const slot = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -192,7 +210,8 @@ export function SpriteFraming({
           </p>
           <div
             ref={stage}
-            className={`framing-stage ${cropping ? "cropping" : ""}`}
+            className={`framing-stage ${cropping ? "cropping" : ""} behind-${behind}`}
+            style={behind === "forest" ? ({ backgroundImage: `url("${forestUrl}")` } as CSSProperties) : undefined}
             tabIndex={0}
             onKeyDown={onKeyDown}
             aria-label={`Framing stage. Arrow keys move ${name}; plus and minus change the size.`}
@@ -288,6 +307,7 @@ export function SpriteFraming({
                 aria-label="Distance from the camera"
               />
             </label>
+            {autoNote && <p className="field-note warn framing-auto-note">{autoNote}</p>}
             {cropping && (
               <div className="framing-crops" role="group" aria-label="Crop">
                 {(["top", "bottom", "left", "right"] as Edge[]).map((edge) => (
@@ -311,6 +331,14 @@ export function SpriteFraming({
               </div>
             )}
             <div className="framing-buttons">
+              <button
+                className="primary"
+                disabled={autoBusy}
+                onClick={() => void runAuto()}
+                title={`Centre ${name}, head at the same height as every other auto-framed sprite, feet on the floor`}
+              >
+                {autoBusy ? "Finding…" : "Auto"}
+              </button>
               <button className={cropping ? "on" : ""} aria-pressed={cropping} onClick={() => setCropping((v) => !v)} title="Drag the edges of the picture to cut them away">
                 {cropping ? "Done cropping" : "Crop"}
               </button>
@@ -339,6 +367,17 @@ export function SpriteFraming({
                   ))}
                 </select>
               </label>
+              <span className="framing-behind" role="group" aria-label="Behind the stage">
+                <span className="small muted">Behind</span>
+                <span className="segmented">
+                  <button className={behind === "black" ? "on" : ""} aria-pressed={behind === "black"} onClick={() => setBehind("black")}>
+                    Black
+                  </button>
+                  <button className={behind === "forest" ? "on" : ""} aria-pressed={behind === "forest"} onClick={() => setBehind("forest")} title="The test forest, to see the sprite in a scene">
+                    Forest
+                  </button>
+                </span>
+              </span>
               <span className="muted small framing-readout">
                 {isVariant && following ? "Framed like the main sprite until you change it. " : ""}Double-click a slider to reset it; arrow keys move, + and − resize.
               </span>

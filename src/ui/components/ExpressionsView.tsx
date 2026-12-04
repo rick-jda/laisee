@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
-import type { Expression } from "../../core/cards/types";
-import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS } from "../../core/expressions";
+import type { CharacterForm, Expression } from "../../core/cards/types";
+import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS, NO_IMAGE, shownImage } from "../../core/expressions";
+import { mergeLooks } from "../../core/forms";
 import { findVariant } from "../../core/locationImages";
 import { findSprite } from "../../core/sprites";
 import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile, SPRITE_SIDE } from "../expressionFiles";
@@ -20,8 +21,10 @@ import { PictureMaker, type PictureTarget } from "./PictureMaker";
  * own page: a main sprite and variants picked by the same moods as
  * expressions (see core/sprites).
  */
-export function ExpressionsView({ id, persona = false, location = false, sprites = false }: { id: string; persona?: boolean; location?: boolean; sprites?: boolean }) {
+export function ExpressionsView({ id, persona = false, location = false, sprites = false, form: formId }: { id: string; persona?: boolean; location?: boolean; sprites?: boolean; form?: string }) {
   const ownCharacter = useStore((s) => (persona || location ? undefined : s.characters.find((c) => c.id === id)));
+  // One of the character's Forms: its own pictures, with the default card's behind any it doesn't have.
+  const ownForm: CharacterForm | undefined = formId ? ownCharacter?.forms?.find((f) => f.id === formId) : undefined;
   const ownPersona = useStore((s) => (persona ? s.personas.find((p) => p.id === id) : undefined));
   const ownCard = useStore((s) => (location ? s.cards.find((c) => c.id === id) : undefined));
   // A persona or a location works like a character here: a name, a main picture and keyword pictures.
@@ -30,9 +33,19 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
     (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [], sprite: ownPersona.sprite, sprites: ownPersona.sprites }) ??
     (ownCard && { id: ownCard.id, name: ownCard.title, avatar: ownCard.avatar ?? "", expressions: ownCard.expressions ?? [] });
   // On the Sprites page the main picture is the main sprite and the list is the sprite variants.
-  const character = owner && (sprites ? { id: owner.id, name: owner.name, avatar: owner.sprite ?? "", expressions: owner.sprites ?? [] } : owner);
+  const base = owner && (sprites ? { id: owner.id, name: owner.name, avatar: owner.sprite ?? "", expressions: owner.sprites ?? [] } : owner);
+  const character =
+    formId && base
+      ? ownForm && { id: base.id, name: `${base.name} (${ownForm.name.trim() || "Form"})`, avatar: (sprites ? ownForm.sprite : ownForm.avatar) ?? "", expressions: (sprites ? ownForm.sprites : ownForm.expressions) ?? [] }
+      : base;
   const { saveCharacter, savePersona, saveCard, setView, setNotice, setError } = useStore.getState();
   const back = () => setView(persona || location ? { name: "cards", id } : { name: "character", id });
+  /** Saves a change to the Form being edited. */
+  const saveForm = async (patch: Partial<CharacterForm>) => {
+    const fresh = useStore.getState().characters.find((c) => c.id === id);
+    if (!fresh || !formId) return;
+    await saveCharacter({ ...fresh, forms: (fresh.forms ?? []).map((f) => (f.id === formId ? { ...f, ...patch } : f)) });
+  };
   // Location pictures are scenery shown wide in the Scene pane, so they're kept larger than portraits.
   const side = location ? PLACE_SIDE : sprites ? SPRITE_SIDE : undefined;
   const itemWord = location ? "variant" : sprites ? "sprite" : "expression";
@@ -75,7 +88,8 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
     setList(tidy);
     setDrafts({});
     setAlsoDrafts({});
-    if (sprites) {
+    if (formId) await saveForm(sprites ? { sprites: tidy } : { expressions: tidy });
+    else if (sprites) {
       if (ownPersona) await savePersona({ ...ownPersona, sprites: tidy });
       else if (ownCharacter) await saveCharacter({ ...ownCharacter, sprites: tidy });
     } else if (ownPersona) await savePersona({ ...ownPersona, expressions: tidy });
@@ -102,6 +116,16 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
   };
 
   const replaceImage = async (index: number, file: File | undefined) => {
+    if (file && index < 0 && inherited[-1 - index]) {
+      // A default picture this Form takes its own of, under the same keyword.
+      try {
+        const image = await imageFromFile(file, side);
+        await persist([...list, { name: expressionKeyword(inherited[-1 - index]!.name), image }]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (!file || !list[index]) return;
     try {
       const image = await imageFromFile(file, side);
@@ -113,6 +137,10 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
 
   /** Sets (or with no image, clears) the main portrait, saved at once like the expressions. */
   const setPortrait = async (avatar: string) => {
+    if (formId) {
+      await saveForm(sprites ? { sprite: avatar } : { avatar });
+      return;
+    }
     if (sprites) {
       if (ownPersona) await savePersona({ ...ownPersona, sprite: avatar });
       else if (ownCharacter) await saveCharacter({ ...ownCharacter, sprite: avatar });
@@ -155,6 +183,10 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
     void persist(list.map((e, j) => (j === i ? { ...e, also: cleanAlso(alsoDrafts[i]!) } : e)));
   };
 
+  // On a Form's page: the default card's pictures this Form doesn't have its own of.
+  const ownKeys = new Set(list.map((e) => expressionKeyword(e.name)));
+  const inheritedKeys = new Set((formId ? (base?.expressions ?? []) : []).map((e) => expressionKeyword(e.name)).filter(Boolean));
+  const inherited = formId ? (base?.expressions ?? []).filter((e) => { const k = expressionKeyword(e.name); return k && !ownKeys.has(k); }) : [];
   const counts = new Map<string, number>();
   list.forEach((_, i) => {
     const k = expressionKeyword(keywordAt(i));
@@ -172,8 +204,8 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
     : location
       ? findVariant({ id: character.id, expressions: list }, trial)
       : sprites
-        ? findSprite({ id: character.id, sprites: list, expressions: owner?.expressions ?? [] }, trial)
-        : findExpression({ ...character, expressions: list }, trial);
+        ? findSprite({ id: character.id, sprites: formId ? mergeLooks(list, base?.expressions) : list, expressions: formId ? mergeLooks(ownForm?.expressions, owner?.expressions) : (owner?.expressions ?? []) }, trial)
+        : findExpression({ ...character, expressions: formId ? mergeLooks(list, base?.expressions) : list }, trial);
 
   return (
     <section
@@ -230,7 +262,13 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
       />
 
       <div className="page-body">
-        <h1 className="expressions-title">{location ? `Pictures of ${character.name}` : sprites ? `${character.name}'s sprites` : `${character.name}'s expressions`}</h1>
+        <h1 className="expressions-title">{formId ? `${character.name}: ${sprites ? "sprites" : "expressions"}` : location ? `Pictures of ${character.name}` : sprites ? `${character.name}'s sprites` : `${character.name}'s expressions`}</h1>
+        {formId && (
+          <p className="muted expressions-intro">
+            Pictures for this form only. Any keyword it doesn't have uses {base?.name}'s default picture, listed further down. Choose <strong>No image</strong> on any of
+            them to show nothing instead.
+          </p>
+        )}
         <p className="muted expressions-intro">
           {sprites ? (
             <>
@@ -263,9 +301,9 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
         <PictureMaker
           id={character.id}
           name={character.name}
-          description={ownCharacter?.description ?? ownPersona?.description ?? ownCard?.content ?? ""}
+          description={[ownCharacter?.description ?? ownPersona?.description ?? ownCard?.content ?? "", ownForm?.appearance ?? ""].filter(Boolean).join("\n\n")}
           personality={ownCharacter?.personality}
-          avatar={character.avatar}
+          avatar={shownImage(character.avatar) || shownImage(base?.avatar)}
           request={redraw}
           subject={location ? "place" : sprites ? "sprite" : "character"}
           onKeepMain={async (image) => {
@@ -308,19 +346,42 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
               title={`${character.avatar ? "Replace" : "Choose"} the ${mainLabel} (or drop an image on it)`}
               onClick={() => portraitInput.current?.click()}
             >
-              {character.avatar ? <img src={character.avatar} alt={mainTitle} /> : <span className="expression-empty">+ Add {location ? "image" : sprites ? "sprite" : "portrait"}</span>}
+              {character.avatar === NO_IMAGE ? (
+                <span className="expression-empty">No image</span>
+              ) : character.avatar ? (
+                <img src={character.avatar} alt={mainTitle} />
+              ) : formId && shownImage(base?.avatar) ? (
+                <img className="inherited" src={base!.avatar} alt={`${mainTitle} (default)`} />
+              ) : (
+                <span className="expression-empty">+ Add {location ? "image" : sprites ? "sprite" : "portrait"}</span>
+              )}
             </button>
             <div className="expression-info">
-              <strong>{mainTitle}</strong>
+              <strong>
+                {mainTitle}
+                {formId && !character.avatar ? <span className="pill">Default</span> : formId && character.avatar === NO_IMAGE ? <span className="pill">No image</span> : null}
+              </strong>
               <span className="field-note">
-                {location ? "Shows when the scene arrives here and no variant is in view." : "Shows when no keyword matches."} Click the picture or drop an image on it to
-                change it.
+                {formId
+                  ? !character.avatar
+                    ? `Uses ${base?.name}'s ${mainLabel}. Click it or drop an image to give this form its own, or choose No image.`
+                    : character.avatar === NO_IMAGE
+                      ? `This form shows no ${mainLabel}${sprites ? "" : " (just the letter)"}, even though ${base?.name} has one.`
+                      : `This form's own ${mainLabel}. Click the picture or drop an image on it to change it.`
+                  : `${location ? "Shows when the scene arrives here and no variant is in view." : "Shows when no keyword matches."} Click the picture or drop an image on it to change it.`}
               </span>
-              {character.avatar ? (
-                <button className="ghost small-btn remove" onClick={() => void setPortrait("")} aria-label={`Remove the ${mainLabel}`}>
-                  Remove
-                </button>
-              ) : null}
+              <span className="expression-buttons">
+                {formId && character.avatar !== NO_IMAGE && (
+                  <button className="ghost small-btn" onClick={() => void setPortrait(NO_IMAGE)} title={`Show no ${mainLabel} in this form, instead of ${base?.name}'s`}>
+                    No image
+                  </button>
+                )}
+                {character.avatar ? (
+                  <button className={`ghost small-btn${formId ? "" : " remove"}`} onClick={() => void setPortrait("")} aria-label={formId ? `Use ${base?.name}'s ${mainLabel}` : `Remove the ${mainLabel}`}>
+                    {formId ? "Use default" : "Remove"}
+                  </button>
+                ) : null}
+              </span>
             </div>
           </li>
           {list.map((e, i) => {
@@ -351,7 +412,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
                       replaceInput.current?.click();
                     }}
                   >
-                    <img src={e.image} alt={key || itemWord} />
+                    {e.image === NO_IMAGE ? <span className="expression-empty">No image</span> : <img src={e.image} alt={key || itemWord} />}
                   </button>
                   <div className="expression-info">
                     <label className="stack">
@@ -389,8 +450,21 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
                       >
                         Redraw
                       </button>
-                      <button className="ghost small-btn remove" onClick={() => void persist(list.filter((_, j) => j !== i))} aria-label={`Remove ${key || itemWord}`}>
-                        Remove
+                      {e.image !== NO_IMAGE && (
+                        <button
+                          className="ghost small-btn"
+                          title={`Show no picture for ${key || `this ${itemWord}`}${formId ? "" : `, rather than the ${mainLabel}`}`}
+                          onClick={() => void persist(list.map((x, j) => (j === i ? { ...x, image: NO_IMAGE } : x)))}
+                        >
+                          No image
+                        </button>
+                      )}
+                      <button
+                        className={`ghost small-btn${formId && inheritedKeys.has(key) ? "" : " remove"}`}
+                        onClick={() => void persist(list.filter((_, j) => j !== i))}
+                        aria-label={formId && inheritedKeys.has(key) ? `Use ${base?.name}'s ${key}` : `Remove ${key || itemWord}`}
+                      >
+                        {formId && inheritedKeys.has(key) ? "Use default" : "Remove"}
                       </button>
                     </span>
                   </div>
@@ -412,7 +486,54 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
             );
           })}
         </ul>
-        {list.length === 0 && (
+        {formId && inherited.length > 0 && (
+          <div className="form-inherited">
+            <div className="field-head">
+              <h2>From {base?.name}'s default form</h2>
+              <button
+                className="small-btn"
+                title={`Show no picture for every keyword below while in this form`}
+                onClick={() => void persist([...list, ...inherited.map((e) => ({ name: e.name, image: NO_IMAGE }))])}
+              >
+                No image for all
+              </button>
+            </div>
+            <p className="muted small">
+              This form uses these until you give it its own. Choose No image to show nothing for one, rather than {base?.name}'s picture.
+            </p>
+            <ul className="expressions-list inherited-list">
+              {inherited.map((e) => {
+                const key = expressionKeyword(e.name);
+                return (
+                  <li key={key} className="expression-card inherited">
+                    <div className="expression-main">
+                      <span className="expression-img">{e.image === NO_IMAGE ? <span className="expression-empty">No image</span> : <img src={e.image} alt={key} />}</span>
+                      <div className="expression-info">
+                        <code>{key}</code>
+                        <span className="pill">Default</span>
+                        <span className="expression-buttons">
+                          <button className="ghost small-btn" onClick={() => void persist([...list, { name: key, image: NO_IMAGE }])}>
+                            No image
+                          </button>
+                          <button
+                            className="ghost small-btn"
+                            onClick={() => {
+                              replaceAt.current = -1 - inherited.indexOf(e);
+                              replaceInput.current?.click();
+                            }}
+                          >
+                            Replace
+                          </button>
+                        </span>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {list.length === 0 && !formId && (
           <p className="muted">
             {location
               ? `No variants yet. ${character.name} always shows the main image.`
@@ -494,9 +615,10 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
           <div className="expressions-try-result">
             {hit ? (
               <>
-                <img src={hit.image} alt="" />
+                {hit.image === NO_IMAGE ? <span className="expression-empty">No image</span> : <img src={hit.image} alt="" />}
                 <span>
                   Shows <code>{hit.name}</code>
+                  {hit.image === NO_IMAGE ? ", set to No image" : ""}
                 </span>
               </>
             ) : (

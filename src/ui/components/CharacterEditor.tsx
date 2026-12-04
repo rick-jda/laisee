@@ -9,6 +9,7 @@ import { getRepo, saveFile } from "../../platform";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { LimitedField } from "./LimitedField";
+import { FormsEditor } from "./FormsEditor";
 
 const blank = (): Character => ({
   id: newId(),
@@ -47,7 +48,8 @@ export function CharacterEditor({ id }: { id: string | null }) {
     const tags = tagText.split(",").map((t) => t.trim()).filter(Boolean);
     const alternateGreetings = c.alternateGreetings.filter((g) => g.trim());
     const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: expressionKeyword(e.name) })).filter((e) => e.image);
-    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions });
+    const forms = (c.forms ?? []).map((f, i) => ({ ...f, name: f.name.trim() || `Form ${i + 1}` }));
+    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions, forms });
     setNotice(`Saved ${c.name.trim()}.`);
     return true;
   };
@@ -195,6 +197,16 @@ export function CharacterEditor({ id }: { id: string | null }) {
               <p className="field-note">Full-body pictures for the Visual Novel view, picked by the same keywords as expressions.</p>
             )}
           </div>
+        )}
+
+        {!isNarrator(c.id) && (
+          <FormsEditor
+            c={c}
+            update={update}
+            openPictures={async (formId, sprites) => {
+              if (await save()) setView({ name: sprites ? "sprites" : "expressions", id: c.id, form: formId });
+            }}
+          />
         )}
 
         <LimitedField label="Description" limit="character.description" rows={8} value={c.description} onChange={(v) => update({ description: v })} hint="Who they are, how they look, what they want. Use {{char}} and {{user}} for names." />

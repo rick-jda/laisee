@@ -4,6 +4,8 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { messageMood, messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
+import { formAt, useStoryForms } from "../forms";
+import { formDisplayName, withForm } from "../../core/forms";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
 import { DeleteButton } from "./DeleteButton";
@@ -44,6 +46,7 @@ export function ChatView() {
   const backdropStrength = useStore((s) => s.backdropStrength);
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
   const backdrop = useLocationPicture(useCurrentLocation())?.image ?? "";
+  const forms = useStoryForms();
 
   // Keep the newest text in view while it streams.
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
@@ -86,16 +89,22 @@ export function ChatView() {
   // The header and the latest reply show the character's current look: the mood the player set, else the reply's own expression.
   const lastReply = [...messages].reverse().find((m) => m.role === "assistant");
   const playerMood = character ? (story.moods[character.id] ?? "") : "";
-  const headerPortrait = portraitFor(character, lastReply ? rawMessageText(lastReply) : "", playerMood);
+  // A character with Forms looks (and is named) as the Form they were in; the latest reply follows the Form now.
+  const hasForms = !!character && forms.targets.some((t) => t.id === character.id);
+  const formOf = (i: number) => (!character || !hasForms ? undefined : messages[i]?.id === lastReply?.id ? forms.now[character.id] : formAt(messages, i, character.id));
+  const inForm = (i: number) => (character && hasForms ? withForm(character, formOf(i)) : character);
+  const nameAt = (i: number) => (character && hasForms ? formDisplayName(character, formOf(i)) : charName);
+  const lookNow = character && hasForms ? withForm(character, forms.now[character.id]) : character;
+  const headerPortrait = portraitFor(lookNow, lastReply ? rawMessageText(lastReply) : "", playerMood);
   const userName = persona?.name ?? "You";
   // With a portrait image, portraits sit large beside the messages (the character's on the left,
   // yours on the right) so expressions are easy to see; a letter placeholder stays small by the name.
-  const bigLeft = !!character?.avatar || !!character?.expressions?.length;
+  const bigLeft = !!character?.avatar || !!character?.expressions?.length || (hasForms && !!character?.forms?.some((f) => f.avatar || f.expressions?.length));
   const bigRight = !!persona?.avatar || !!persona?.expressions?.length;
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const personaMood = persona ? (story.moods[persona.id] ?? "") : "";
   // Hidden switchers still shape replies, so the toggle shows a green dot while anything is set.
-  const toneMoodSet = !!story.tone.trim() || Object.values(story.moods).some((m) => !!m?.trim());
+  const toneMoodSet = !!story.tone.trim() || Object.values(story.moods).some((m) => !!m?.trim()) || Object.keys(story.forms).length > 0;
   const columns = `${bigLeft ? `${PORTRAIT + 12}px` : "0px"} minmax(0, 1fr) ${bigRight ? `${PORTRAIT + 12}px` : "0px"}`;
 
   return (
@@ -181,7 +190,7 @@ export function ChatView() {
               const altLabel = i === 0 && !isUser ? "greetings" : "versions";
               const portrait = isUser
                 ? personaPortraitFor(persona, messageText(m), m.id === lastUser?.id ? personaMood : messageMood(m))
-                : portraitFor(character, rawMessageText(m), m.id === lastReply?.id ? playerMood : messageMood(m));
+                : portraitFor(inForm(i), rawMessageText(m), m.id === lastReply?.id ? playerMood : messageMood(m));
               const big = isUser ? bigRight && !!portrait : bigLeft && !!portrait;
               const small = !big && (isUser ? !!persona : !!character);
               const memoryLine = m.id === memory?.firstInMemoryId && (
@@ -192,11 +201,11 @@ export function ChatView() {
               return [
                 memoryLine,
                 <article key={m.id} data-msg-id={m.id} className={`msg ${m.role}`} style={{ gridTemplateColumns: columns, maxWidth: 760 + (bigLeft ? PORTRAIT + 12 : 0) + (bigRight ? PORTRAIT + 12 : 0) }}>
-                  <div className="msg-portrait left">{!isUser && big && <Avatar src={portrait} name={charName} size={PORTRAIT} />}</div>
+                  <div className="msg-portrait left">{!isUser && big && <Avatar src={portrait} name={nameAt(i)} size={PORTRAIT} />}</div>
                   <div className="msg-body">
                   <div className="who">
-                    {small && <Avatar src={portrait} name={isUser ? userName : charName} size={20} />}
-                    {isUser ? userName : charName}
+                    {small && <Avatar src={portrait} name={isUser ? userName : nameAt(i)} size={20} />}
+                    {isUser ? userName : nameAt(i)}
                   </div>
                   {isEditing ? (
                     <div className="edit-box">

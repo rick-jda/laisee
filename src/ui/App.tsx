@@ -84,8 +84,8 @@ export function App() {
         {view.name === "character" && (
           <CharacterEditor key={view.id ?? "new"} id={view.id} />
         )}
-        {view.name === "expressions" && <ExpressionsView key={view.id} id={view.id} persona={view.persona ?? false} location={view.location ?? false} />}
-        {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}`} id={view.id} persona={view.persona ?? false} sprites />}
+        {view.name === "expressions" && <ExpressionsView key={`${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} location={view.location ?? false} form={view.form} />}
+        {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} sprites form={view.form} />}
         {view.name === "cards" && (
           <CardsView
             key={view.create ? `new-${view.create}-${view.from ?? ""}-${view.attachTo ?? ""}` : view.attachTo ? `new-for-${view.attachTo}` : (view.id ?? "all")}

@@ -6,6 +6,8 @@ import { moodTargets } from "../../core/mood";
 import { effectiveFocus, isAside, isPlayersThought, namesMatch, splitReply, thoughtsCandidates } from "../../core/thoughts";
 import { rawMessageText } from "../../db/repo";
 import { useStore, type ThoughtsPlace } from "../store";
+import { useStoryForms } from "../forms";
+import { withForm } from "../../core/forms";
 import { Avatar } from "./Avatar";
 
 const COLLAPSED = "laisee.thoughtsCollapsed";
@@ -26,6 +28,7 @@ export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
   const streamingId = useStore((s) => s.streamingId);
   const busy = useStore((s) => s.busy);
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
+  const forms = useStoryForms();
   const characters = useStore((s) => s.characters);
   const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
   const allCards = useStore((s) => s.cards);
@@ -80,7 +83,7 @@ export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
           <span className="chev" aria-hidden>
             {collapsed ? "▸" : "▾"}
           </span>
-          {ownCharacter && character ? <Avatar src={portraitFor(character, last ? rawMessageText(last) : "", story.moods[character.id] ?? "")} name={character.name} size={18} /> : <span className="thoughts-icon" aria-hidden>{aside ? "✦" : "💭"}</span>}
+          {ownCharacter && character ? <Avatar src={portraitFor(withForm(character, forms.now[character.id]), last ? rawMessageText(last) : "", story.moods[character.id] ?? "")} name={character.name} size={18} /> : <span className="thoughts-icon" aria-hidden>{aside ? "✦" : "💭"}</span>}
           <span className="tm-label">{label}</span>
         </button>
         {thought?.mood && !pending && !collapsed && !hidden && (

@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import type { Character, NarrativeCard } from "./cards/types";
+import { NO_IMAGE, portraitFor } from "./expressions";
+import {
+  DEFAULT_FORM,
+  USER_KNOWS,
+  formLines,
+  formReminder,
+  formTargetsFor,
+  formsAfterReply,
+  formsInstruction,
+  formsJson,
+  formsNow,
+  hasForms,
+  mergeLooks,
+  parseForms,
+  resolveForm,
+  stripForms,
+  withForm,
+  type FormTarget,
+} from "./forms";
+import { buildPrompt } from "./promptBuilder";
+import { spriteFor } from "./sprites";
+import { visibleText } from "./thoughts";
+
+const elinor: Character = {
+  id: "el",
+  name: "Elinor",
+  description: "A noblewoman hunting her brother's killer.",
+  personality: "Proud, sharp.",
+  scenario: "",
+  firstMessage: "",
+  alternateGreetings: [],
+  exampleDialogue: "",
+  systemPrompt: "",
+  postHistoryInstructions: "",
+  creatorNotes: "",
+  creator: "",
+  characterVersion: "",
+  tags: [],
+  avatar: "data:image/png;base64,MAIN",
+  expressions: [
+    { name: "happy", image: "data:image/png;base64,HAPPY", also: ["glad"] },
+    { name: "angry", image: "data:image/png;base64,ANGRY" },
+  ],
+  sprite: "data:image/png;base64,SPRITE",
+  pronouns: "she/her",
+  forms: [
+    {
+      id: "f1",
+      name: "Disguise",
+      displayName: "Sir Ashby",
+      pronouns: "he/him",
+      appearance: "Short hair, a borrowed coat of arms.",
+      avatar: "data:image/png;base64,ASHBY",
+      expressions: [{ name: "happy", image: NO_IMAGE }],
+      secret: true,
+      knownBy: [USER_KNOWS, "Ruth"],
+    },
+    { id: "f2", name: "Werewolf", personality: "Feral.", sprite: NO_IMAGE },
+  ],
+  sourceData: {},
+};
+const plain: Character = { ...elinor, id: "pl", name: "Mira", forms: undefined, pronouns: undefined };
+const targets: FormTarget[] = [{ id: "el", name: "Elinor", character: elinor }];
+
+describe("forms", () => {
+  it("only counts named forms", () => {
+    expect(hasForms(elinor)).toBe(true);
+    expect(hasForms(plain)).toBe(false);
+    expect(hasForms({ forms: [{ id: "x", name: "  " }] })).toBe(false);
+  });
+
+  it("a form keeps its own pictures and borrows the rest", () => {
+    const ashby = withForm(elinor, "f1");
+    expect(ashby.avatar).toBe("data:image/png;base64,ASHBY");
+    expect(ashby.personality).toBe("Proud, sharp.");
+    // "happy" is No image in this form, but keeps the default's "also matches" words.
+    expect(portraitFor(ashby, "<laisee-face>glad</laisee-face>\nHi")).toBe("");
+    expect(portraitFor(ashby, "<laisee-face>angry</laisee-face>\nHi")).toBe("data:image/png;base64,ANGRY");
+    expect(portraitFor(ashby, "Hi")).toBe("data:image/png;base64,ASHBY");
+    const wolf = withForm(elinor, "f2");
+    expect(wolf.personality).toBe("Feral.");
+    expect(wolf.avatar).toBe(elinor.avatar);
+    expect(spriteFor(wolf, "")).toBe("");
+    expect(spriteFor(elinor, "")).toBe("data:image/png;base64,SPRITE");
+    expect(withForm(elinor, DEFAULT_FORM)).toBe(elinor);
+  });
+
+  it("No image on a default expression shows no picture rather than the main one", () => {
+    const c = { ...plain, expressions: [{ name: "tired", image: NO_IMAGE }] };
+    expect(portraitFor(c, "<laisee-face>tired</laisee-face>\nYawn")).toBe("");
+    expect(portraitFor(c, "Yawn")).toBe(c.avatar);
+  });
+
+  it("merges by keyword, own first", () => {
+    const m = mergeLooks([{ name: "Happy", image: "a" }], [{ name: "happy", image: "b", also: ["glad"] }, { name: "sad", image: "c" }]);
+    expect(m).toEqual([{ name: "Happy", image: "a", also: ["glad"] }, { name: "sad", image: "c" }]);
+  });
+
+  it("strips tags anywhere, half-written ones too", () => {
+    expect(stripForms("<laisee-form>Elinor: Disguise</laisee-form>\nShe pins her hair.")).toEqual({
+      text: "She pins her hair.",
+      switches: [{ who: "Elinor", form: "Disguise" }],
+    });
+    expect(stripForms("Text.\n<laisee-form>Werewolf\nMore.").switches).toEqual([{ who: "", form: "Werewolf" }]);
+    expect(stripForms("Hello <laisee-fo").text).toBe("Hello ");
+    expect(visibleText("<laisee-form>Disguise</laisee-form>\n<laisee-face>happy</laisee-face>\nHi")).toBe("Hi");
+  });
+
+  it("reads form names, display names and the default", () => {
+    expect(resolveForm(elinor, "disguise")).toBe("f1");
+    expect(resolveForm(elinor, "Sir Ashby")).toBe("f1");
+    expect(resolveForm(elinor, "Default")).toBe(DEFAULT_FORM);
+    expect(resolveForm(elinor, "Elinor")).toBe(DEFAULT_FORM);
+    expect(resolveForm(elinor, "dragon")).toBeNull();
+  });
+
+  it("on Auto a tag switches the form; a pick always wins", () => {
+    expect(formsAfterReply("<laisee-form>Elinor: Disguise</laisee-form>\nOff she goes.", {}, {}, targets)).toEqual({ el: "f1" });
+    expect(formsAfterReply("Nothing changes.", { el: "f1" }, {}, targets)).toEqual({ el: "f1" });
+    expect(formsAfterReply("<laisee-form>Werewolf</laisee-form>\nHowl.", { el: "f1" }, {}, targets)).toEqual({ el: "f2" });
+    expect(formsAfterReply("<laisee-form>Werewolf</laisee-form>\nHowl.", {}, { el: DEFAULT_FORM }, targets)).toEqual({ el: DEFAULT_FORM });
+  });
+
+  it("now: the pick, else the newest saved form, else the default", () => {
+    expect(formsNow([], {}, targets)).toEqual({ el: DEFAULT_FORM });
+    expect(formsNow([{ el: "f1" }, undefined], {}, targets)).toEqual({ el: "f1" });
+    expect(formsNow([{ el: "f1" }, { el: "f2" }], { el: "f1" }, targets)).toEqual({ el: "f1" });
+    // A deleted form falls back to the default.
+    expect(formsNow([{ el: "gone" }], {}, targets)).toEqual({ el: DEFAULT_FORM });
+  });
+
+  it("tells the model the form, the pronouns and the secret", () => {
+    const lines = formLines(elinor, "f1").join("\n");
+    expect(lines).toContain("Current form: Disguise. Elinor is appearing as Sir Ashby (he/him).");
+    expect(lines).toContain("Appearance in this form: Short hair");
+    expect(lines).toContain("Only {{user}} and Ruth know that Sir Ashby is really Elinor.");
+    expect(lines).toContain("calling them Sir Ashby and using he/him, never she/her");
+    expect(formLines(elinor, DEFAULT_FORM)).toEqual(["Current form: Default, Elinor as herself (she/her)."]);
+    expect(formLines(plain, DEFAULT_FORM)).toEqual([]);
+    expect(formReminder(elinor, "f1")).toBe("Elinor is in the Disguise form, appearing as Sir Ashby (he/him).");
+    expect(formsInstruction(targets)).toContain("- Elinor: Default (Elinor, she/her); Disguise (Sir Ashby, he/him); Werewolf");
+  });
+
+  it("round-trips through the stored column", () => {
+    expect(parseForms(formsJson(elinor))).toEqual({ pronouns: "she/her", forms: elinor.forms });
+    expect(formsJson(plain)).toBe("{}");
+    expect(parseForms("not json")).toEqual({});
+    expect(parseForms('{"forms":[{"id":"default","name":"x"},{"name":"no id"}]}')).toEqual({});
+  });
+
+  it("finds the story's character and linked NPCs with forms", () => {
+    const npc: NarrativeCard = { id: "n1", type: "npc", title: "Lady E", content: "", activation: "keyword", keywords: [], priority: 0, link: { kind: "character", id: "el", basis: "" } };
+    expect(formTargetsFor(plain, [npc], [plain, elinor], () => false).map((t) => t.id)).toEqual(["n1"]);
+    expect(formTargetsFor(elinor, [], [elinor], () => false).map((t) => t.id)).toEqual(["el"]);
+    expect(formTargetsFor(plain, [], [plain], () => false)).toEqual([]);
+  });
+});
+
+describe("forms in the prompt", () => {
+  const input = {
+    persona: { id: "p", name: "Ash", description: "A courier." },
+    cards: [],
+    currentLocationId: null,
+    history: [{ role: "user" as const, content: "Hello." }],
+    authorNote: "",
+    contextSize: 8000,
+    maxTokens: 300,
+  };
+
+  it("adds nothing for a character without forms", () => {
+    const r = buildPrompt({ ...input, character: plain });
+    expect(r.turns[0]!.content).not.toContain("Current form");
+    expect(r.turns[0]!.content).not.toContain("## Forms");
+  });
+
+  it("on Auto: the form, the switch instructions and a reminder", () => {
+    const r = buildPrompt({ ...input, character: elinor, formTargets: targets, forms: { el: "f1" }, formPicks: {} });
+    const system = r.turns[0]!.content;
+    expect(system).toContain("Current form: Disguise. Elinor is appearing as Sir Ashby (he/him).");
+    expect(system).toContain("Only Ash and Ruth know");
+    expect(system).toContain("## Forms");
+    expect(r.turns.at(-1)!.content).toContain("Elinor is in the Disguise form, appearing as Sir Ashby (he/him).");
+    expect(r.sections.some((s) => s.name === "Forms")).toBe(true);
+  });
+
+  it("a picked form has no switch instructions, and the form's personality is sent", () => {
+    const r = buildPrompt({ ...input, character: elinor, formTargets: targets, forms: { el: "f2" }, formPicks: { el: "f2" } });
+    const system = r.turns[0]!.content;
+    expect(system).not.toContain("## Forms");
+    expect(system).toContain("Personality: Feral.");
+    expect(system).not.toContain("Proud, sharp.");
+    expect(r.overrides).toContain("Current form: Werewolf (she/her).");
+  });
+});

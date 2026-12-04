@@ -1,5 +1,5 @@
 import type { Character, Expression, NarrativeCard } from "./cards/types";
-import { actionText, expressionKeyword, findExpression, NO_FACE, stripFace, usableExpressions } from "./expressions";
+import { actionText, expressionKeyword, findExpression, NO_FACE, shownImage, stripFace, usableExpressions } from "./expressions";
 import { matchesKeywords } from "./keywords";
 import { isNarrator } from "./narrator";
 
@@ -51,17 +51,19 @@ export function spriteFor(character: HasLooks | null | undefined, raw: string | 
   if (!character || isNarrator(character.id)) return "";
   const named = raw ? stripFace(raw).face : "";
   const face = expressionKeyword(named) === NO_FACE ? "" : named;
-  return (findSprite(character, playerMood) ?? findSprite(character, face))?.image || character.sprite || "";
+  const hit = findSprite(character, playerMood) ?? findSprite(character, face);
+  return shownImage(hit ? hit.image : character.sprite);
 }
 
 /** The player's sprite: their persona's mood, then a keyword in the *actions* of their latest message, then the main sprite. */
 export function personaSpriteFor(persona: HasLooks | null | undefined, text: string, mood = ""): string {
   if (!persona) return "";
-  return (findSprite(persona, mood) ?? findSprite(persona, actionText(text)))?.image || persona.sprite || "";
+  const hit = findSprite(persona, mood) ?? findSprite(persona, actionText(text));
+  return shownImage(hit ? hit.image : persona.sprite);
 }
 
 /** True when there's any sprite to show. */
-export const hasSprites = (o: HasSprites | null | undefined) => !!o && (!!o.sprite || (o.sprites ?? []).some((s) => s.image));
+export const hasSprites = (o: HasSprites | null | undefined) => !!o && (!!shownImage(o.sprite) || (o.sprites ?? []).some((s) => shownImage(s.image)));
 
 /**
  * The keywords the model may name in its hidden expression tag: the

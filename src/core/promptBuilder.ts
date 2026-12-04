@@ -2,6 +2,7 @@ import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
 import { EXPRESSION_REMINDER, expressionInstruction } from "./expressions";
 import { faceNames } from "./sprites";
+import { formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
 import { matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
@@ -41,6 +42,12 @@ export interface PromptInput {
   thoughts?: boolean;
   /** Whose thoughts the player picked for the thoughts box; empty is Auto. */
   thoughtsFocus?: string;
+  /** Everyone in the story with Forms: the story's character, and NPC cards that follow a character card. */
+  formTargets?: FormTarget[];
+  /** The Form each of them is in now, by id. */
+  forms?: FormMap;
+  /** The Forms the player picked; anyone missing is on Auto, and the model may switch them. */
+  formPicks?: FormPicks;
   countTokens?: (text: string) => number;
 }
 
@@ -95,10 +102,17 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     .map((c) => (c.type === "npc" && moods[c.id]?.trim() && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
   const overrides: string[] = [];
   const npcMood = (c: NarrativeCard) => (c.type === "npc" ? moodLine(c.title.trim(), moods[c.id] ?? "") : "");
-  /** A card's text, followed by its NPC's mood when the player set one. */
+  const formTargets = input.formTargets ?? [];
+  const forms = input.forms ?? {};
+  const npcForm = (c: NarrativeCard) => {
+    const t = c.type === "npc" ? formTargets.find((x) => x.id === c.id) : undefined;
+    return t ? formLines(t.character, forms[t.id], c.title) : [];
+  };
+  const sentNpcIds: string[] = [];
+  /** A card's text, followed by its NPC's form and mood. */
   const cardText = (c: NarrativeCard) => {
-    const mood = npcMood(c);
-    return `## ${c.title}\n${c.content}${mood ? `\n${mood}` : ""}`;
+    const extra = [...npcForm(c), npcMood(c)].filter(Boolean);
+    return `## ${c.title}\n${c.content}${extra.length ? `\n${extra.join("\n")}` : ""}`;
   };
   const sections: PromptSection[] = [];
   const blocks: string[] = [];
@@ -125,13 +139,19 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   if (ch) {
     const mood = moodLine(ch.name, moods[ch.id] ?? "");
     if (mood) overrides.push(fill(mood));
+    // A Form's personality stands in for the card's; with no Forms nothing changes.
+    const form = forms[ch.id];
+    const shaped = withForm(ch, form);
+    const formText = formLines(ch, form);
+    if (formText.length && input.formPicks?.[ch.id]) overrides.push(fill(formText[0]!));
     add(
       "Character",
       [
         `## ${ch.name}`,
         ch.description,
-        ch.personality && `Personality: ${ch.personality}`,
+        shaped.personality && `Personality: ${shaped.personality}`,
         ch.scenario && `Scenario: ${ch.scenario}`,
+        ...formText,
         mood,
       ]
         .filter(Boolean)
@@ -157,6 +177,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 7. Always-on lore, NPCs, items, custom
   for (const c of cards.filter((c) => c.activation === "always" && ALWAYS_SENT_TYPES.has(c.type))) {
     add(`${c.title}`, cardText(c));
+    sentNpcIds.push(c.id);
     if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
   const fixedTokens = sum(sections);
@@ -182,6 +203,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     }
     triggeredTokens += t;
     add(`${c.title} (keyword)`, text);
+    sentNpcIds.push(c.id);
     if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
 
@@ -193,13 +215,18 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
   const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus })) : "";
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;
+  // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
+  const formsHere = formTargets.filter((t) => t.id === ch?.id || sentNpcIds.includes(t.id));
+  const formsText = fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
+  const formsTokens = formsText ? count(formsText) : 0;
+  const formNotes = formsHere.map((t) => formReminder(t.character, forms[t.id], t.name));
 
   // 11. Post-history instructions and author's note travel with the last player message.
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, ...formNotes, NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
     .map(fill)
     .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
-  const noteTokens = (noteText ? count(noteText) : 0) + expressionTokens + thoughtsTokens;
+  const noteTokens = (noteText ? count(noteText) : 0) + expressionTokens + thoughtsTokens + formsTokens;
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
@@ -236,6 +263,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   }
   const historyTokens = kept.reduce((n, m) => n + count(m.content), 0);
   sections.push({ name: `Chat history (${kept.length} of ${history.length} messages)`, tokens: historyTokens });
+  if (formsText) {
+    blocks.push(formsText);
+    sections.push({ name: "Forms", tokens: formsTokens });
+  }
   if (expressionText) {
     blocks.push(expressionText);
     sections.push({ name: "Expression", tokens: expressionTokens });
@@ -244,7 +275,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     blocks.push(thoughtsText);
     sections.push({ name: "Inner thoughts", tokens: thoughtsTokens });
   }
-  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens });
+  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens - formsTokens });
 
   const turns = shapeTurns(blocks.join("\n\n"), kept, noteText);
   return {

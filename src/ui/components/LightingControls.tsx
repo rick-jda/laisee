@@ -1,7 +1,6 @@
 import type { CSSProperties } from "react";
 import { describeLighting, isNeutral, NO_LIGHTING, percent, type Lighting } from "../../core/lighting";
 import { NO_IMAGE } from "../../core/expressions";
-import forestUrl from "../../assets/test-images/forest.png";
 import lacyUrl from "../../assets/test-images/lacy.png";
 import { useSpriteLight } from "./SpriteLight";
 
@@ -83,60 +82,38 @@ export function LightSliders({
   );
 }
 
-/** A picture the preview can stand Lacy in front of. */
-export interface PreviewBackground {
-  key: string;
-  label: string;
-  image: string;
-}
-
-/** The test background that ships with the app, so the sliders can be tried before a location has pictures. */
-export const TEST_BACKGROUND: PreviewBackground = { key: "test:forest", label: "Test forest", image: forestUrl };
-
 /**
- * A small stage showing the test sprite (Lacy) in front of a background, lit
- * the way the Visual Novel view will light sprites there.
+ * A small stage showing the test sprite (Lacy) in front of the picture being
+ * edited, lit the way the Visual Novel view will light sprites there. With no
+ * picture yet, she stands on a plain grey stage.
  */
 export function LightPreview({
   light,
   target,
-  backgrounds,
-  background,
-  onBackground,
+  image,
 }: {
   light: Lighting;
-  /** The picture whose lighting is shown: "Main image" or a variant's keyword. */
+  /** The picture whose lighting is shown: "the main image" or a variant's keyword. */
   target: string;
-  backgrounds: PreviewBackground[];
-  background: string;
-  onBackground: (key: string) => void;
+  /** That picture, or "" when it has none yet. */
+  image: string;
 }) {
   const lit = useSpriteLight(light);
-  const bg = backgrounds.find((b) => b.key === background) ?? TEST_BACKGROUND;
-  const shown = bg.image && bg.image !== NO_IMAGE ? bg.image : "";
+  const shown = image && image !== NO_IMAGE ? image : "";
   return (
     <div className="light-preview">
-      <div className="light-preview-stage" style={shown ? ({ backgroundImage: `url("${shown}")` } as CSSProperties) : undefined}>
+      <div className={`light-preview-stage${shown ? "" : " empty"}`} style={shown ? ({ backgroundImage: `url("${shown}")` } as CSSProperties) : undefined}>
         {lit.filter}
         <img className="light-preview-sprite" src={lacyUrl} alt="Lacy, the test sprite" style={lit.css ? ({ "--sprite-light": lit.css } as CSSProperties) : undefined} />
       </div>
       <div className="light-preview-info">
         <h2>Lighting preview</h2>
         <p className="muted small">
-          Lacy stands in for your characters. She shows the lighting of <strong>{target}</strong>
-          {isNeutral(light) ? ", which is as drawn" : ` (${describeLighting(light).toLowerCase()})`}. Move any picture's sliders to preview it here; only
-          sprites change, never the background.
+          Lacy stands in for your characters, in front of <strong>{target}</strong>
+          {isNeutral(light) ? ", lit as drawn" : ` (${describeLighting(light).toLowerCase()})`}. Move a picture's sliders until she looks like she belongs
+          there; only sprites change, never the background.
         </p>
-        <label className="stack">
-          <span className="small muted">Background</span>
-          <select value={bg.key} onChange={(e) => onBackground(e.target.value)}>
-            {backgrounds.map((b) => (
-              <option key={b.key} value={b.key}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!shown && <p className="muted small">This picture has no image yet, so she stands on a plain stage.</p>}
       </div>
     </div>
   );

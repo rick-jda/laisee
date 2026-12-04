@@ -8,7 +8,7 @@ import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile, SPRITE_SIDE
 import { useStore } from "../store";
 import { PictureMaker, type PictureTarget } from "./PictureMaker";
 import { isNeutral, NO_LIGHTING, parseLighting, type Lighting } from "../../core/lighting";
-import { LightPreview, LightSliders, TEST_BACKGROUND } from "./LightingControls";
+import { LightPreview, LightSliders } from "./LightingControls";
 
 /**
  * One screen for all of a character's (or persona's) expressions: drop or pick
@@ -69,9 +69,8 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
   const [redraw, setRedraw] = useState<{ target: PictureTarget; n: number } | null>(null);
   // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
   const [lightDrafts, setLightDrafts] = useState<Record<string, Lighting>>({});
-  // Which picture's lighting the preview shows, and what Lacy stands in front of.
+  // Which picture the preview shows Lacy in front of, lit by its settings.
   const [previewKey, setPreviewKey] = useState("main");
-  const [previewBg, setPreviewBg] = useState(TEST_BACKGROUND.key);
 
   if (!character) {
     return (
@@ -369,12 +368,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
           <LightPreview
             light={lightOf(shownKey)}
             target={previewName}
-            backgrounds={[
-              TEST_BACKGROUND,
-              ...(previewOwn && previewOwn !== NO_IMAGE ? [{ key: "own", label: `Its own picture (${previewName})`, image: previewOwn }] : []),
-            ]}
-            background={previewBg}
-            onBackground={setPreviewBg}
+            image={previewOwn}
           />
         )}
 

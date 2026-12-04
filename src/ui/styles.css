@@ -872,7 +872,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .light-preview-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .light-preview-info h2 { margin: 0; font-size: 1em; }
 .light-preview-info p { margin: 0; }
-.light-preview-info select { max-width: 280px; }
+.light-preview-stage.empty { background: linear-gradient(#5a5a62, #2a2a30); }
 @media (max-width: 720px) {
   .light-preview { flex-direction: column; }
   .light-preview-stage { width: 100%; height: auto; aspect-ratio: 4 / 3; }

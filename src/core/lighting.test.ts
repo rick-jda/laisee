@@ -49,24 +49,28 @@ describe("sprite lighting", () => {
     expect(parseLighting("")).toBeNull();
   });
 
-  it("uses the variant's own lighting, not the main image's", () => {
+  it("uses the variant's own lighting, else the main image's", () => {
     const card = {
       light: { brightness: -40, warmth: 0 },
       expressions: [
         { name: "cellar", image: "x", light: { brightness: -90, warmth: 30 } },
         { name: "hall", image: "y" },
+        { name: "lamp", image: "z", light: { brightness: 0, warmth: 0 } },
       ],
     };
     expect(locationLighting(card, "")).toEqual({ brightness: -40, warmth: 0 });
     expect(locationLighting(card, "cellar")).toEqual({ brightness: -90, warmth: 30 });
-    expect(locationLighting(card, "hall")).toBeNull();
+    // Untouched: follows the main image. Set back to 0 by hand: as drawn, even under a dark main image.
+    expect(locationLighting(card, "hall")).toEqual({ brightness: -40, warmth: 0 });
+    expect(locationLighting(card, "lamp")).toBeNull();
     expect(locationLighting(null, "")).toBeNull();
   });
 
   it("keeps a variant's lighting when expressions are read back", () => {
     const [v] = parseExpressions(JSON.stringify([{ name: "cellar", image: "x", light: { brightness: -90, warmth: 30 } }]));
     expect(v).toEqual({ name: "cellar", image: "x", light: { brightness: -90, warmth: 30 } });
-    expect(parseExpressions(JSON.stringify([{ name: "a", image: "x", light: { brightness: 0, warmth: 0 } }]))[0]).toEqual({ name: "a", image: "x" });
+    // A variant set back to 0 keeps that, so it doesn't fall back to the main image's.
+    expect(parseExpressions(JSON.stringify([{ name: "a", image: "x", light: { brightness: 0, warmth: 0 } }]))[0]).toEqual({ name: "a", image: "x", light: { brightness: 0, warmth: 0 } });
   });
 
   it("describes a setting", () => {

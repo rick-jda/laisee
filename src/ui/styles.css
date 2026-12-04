@@ -103,7 +103,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
   padding: 16px 12px;
   min-height: 0;
 }
-.brand { font-weight: 700; letter-spacing: 0.08em; padding: 0 4px; }
+.brand { padding: 0 4px; }
+/* The full name sits under the wordmark at a quarter of its size. */
+.brand-mark { font-size: 40px; font-weight: 800; letter-spacing: 0.08em; line-height: 1; }
+.brand-full { font-size: 10px; letter-spacing: 0.02em; color: var(--muted); margin-top: 4px; white-space: nowrap; }
 .story-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 .story-row { display: flex; align-items: center; border-radius: 8px; }
 .story-row.active, .story-row:hover { background: var(--panel); }

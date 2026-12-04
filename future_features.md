@@ -54,6 +54,7 @@ Built: sprites (full-body pictures, a main one plus keyword variants picked by t
 - **Per-story view.** The view is one app-wide setting today; remember it per story.
 - **Sliding on stage.** When someone steps on or off, the others jump to their new places; let them slide there.
 - **More sprite lighting.** A soft fade when the lighting changes (a relit sprite switches at once today), lighting from a side (a gradient across the sprite for a fire on the left), and letting the model or a time-of-day setting nudge it ("dusk" warms and darkens every location).
+- **Pause the text box for stage changes.** When a sprite changes to another variant, a new sprite enters the frame, or a Dynamic Shot (below) is triggered, the text box hides for a moment and comes back about a second later, so the change gets the player's full attention. While it's hidden the prompt box can't be used. Applies to the Visual Novel view and RPG mode. The pause should follow the sprite fade setting in Settings > Appearance, so a faster fade means a shorter pause and Off means no pause at all.
 - **Background removal.** Draw Things draws sprites on a plain background; cut it out automatically so sprites stand in the scene without a box behind them.
 
 ## RPG mode
@@ -63,6 +64,17 @@ A third view beside Chat and Visual novel, where the player picks what to do nex
 - **Look.** A lighter take on the Visual Novel view: no hard-bordered text box. The text sits on a soft black gradient along the bottom of the screen, clear at the top and darkening to near-black at the bottom edge, with the text in white, centred over it. The reference picture (shared in the project thread) shows exactly this: a full-screen scene with sprites, and two lines of dialogue on the gradient at the bottom.
 - **Choices.** In RPG mode a prompt is added that asks the model to list response options the player can choose, up to a maximum of 3. They show as in the reference: a stack of rounded, dark see-through buttons with a small diamond marker on the left, on the right-hand side of the screen above the text. A fourth option, always there and always valid, is a write-in option that doubles as the prompt text box. The options never overlap the dialogue at the bottom of the screen.
 - **Controls.** The placement of the Log, Reroll, the text box opacity ("Box") button, the Tone and Mood switchers and character Thoughts follows the Visual Novel layout.
+
+## Dynamic Shots
+
+A new kind of card picture, separate from Expressions and Sprites: a special pose, a close-up or another "point of interest" shot that cuts in on top of the current background and sprites for a moment, to make Visual Novel and RPG mode scenes more cinematic. Dynamic Shots are off in Chat mode.
+
+- **Look.** By default the shot cuts in as a slanted triangular slice. The reference picture (shared in the project thread) shows the idea: a tight close-up of a character's face and raised arm, framed in a large angled wedge laid over the scene behind it. To set the shot apart from the scene, the background is lightly darkened with a see-through black or grey overlay while the shot is up. Settings offer a circle or a square instead of the triangle.
+- **Shape rules.** The triangle has a fixed shape and angle. Whatever the shape, it's a slice cut from inside the shot's own picture: it never shows anything outside the picture's edges, not even empty space.
+- **Any card.** A Dynamic Shot can be added to any card type: characters, locations, items, NPCs and the rest.
+- **Triggers.** Each Dynamic Shot has a whitelist of keywords, set in its settings, that trigger it.
+- **Cooldown.** After it fires, a shot can't fire again from any of its keywords for 5 turns by default. The number of turns can be raised in its settings.
+- **Temporary.** Unlike sprites, a shot doesn't stay. It sits over the scene only until the player sends their next prompt, picks the next response or uses Continue, and then it fades out.
 
 ## Platform
 

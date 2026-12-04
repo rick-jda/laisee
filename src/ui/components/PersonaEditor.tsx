@@ -65,7 +65,7 @@ export function PersonaEditor({
     // Expressions are edited on their own screen, so keep whatever is saved there.
     const current = useStore.getState().personas.find((x) => x.id === p.id);
     // Sprites too, on theirs.
-    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [], sprite: (current ? current.sprite : p.sprite) ?? "", sprites: (current ? current.sprites : p.sprites) ?? [] };
+    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [], sprite: (current ? current.sprite : p.sprite) ?? "", sprites: (current ? current.sprites : p.sprites) ?? [], spriteFrame: current ? current.spriteFrame : p.spriteFrame };
     await savePersona(saved);
     // Made from a story's chat: it becomes the story's persona, and the story carries on where it was.
     if (!quiet && attachTo && useStore.getState().activeStoryId === attachTo.id) {
@@ -113,7 +113,7 @@ export function PersonaEditor({
             ? `No model answered, so this is ${src.name}'s description cut at a sentence.`
             : `Copied from ${src.name}'s card, which was already short.`;
       // A main character's portrait and expressions come along, so the persona looks the same.
-      const looks = main ? { avatar: main.avatar, expressions: main.expressions ?? [], sprite: main.sprite ?? "", sprites: main.sprites ?? [] } : {};
+      const looks = main ? { avatar: main.avatar, expressions: main.expressions ?? [], sprite: main.sprite ?? "", sprites: main.sprites ?? [], spriteFrame: main.spriteFrame } : {};
       setP((x) => ({ ...x, name: src.name, description: summary.description, ...looks }));
       const pictures = main?.avatar || main?.expressions?.length ? " Its portrait and expressions were copied too." : "";
       setMadeFrom(`${how}${pictures} The card itself is unchanged. Adjust anything you like, then save.`);

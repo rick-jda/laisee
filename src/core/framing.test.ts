@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { parseExpressions } from "./expressions";
+import { describeFrame, frameFor, frameJson, frameLayout, HORIZON, isPlainFrame, NO_FRAME, parseFrame, parseOwnFrame, shownHeight, tidyFrame, withMainFrame } from "./framing";
+import { withForm } from "./forms";
+import { personaSpriteLook, spriteFor, spriteLook } from "./sprites";
+import type { Character, SpriteFrame } from "./cards/types";
+
+const frame = (p: Partial<SpriteFrame>): SpriteFrame => tidyFrame({ ...NO_FRAME, ...p });
+
+describe("sprite framing", () => {
+  it("does nothing by default, and stores nothing for it", () => {
+    expect(isPlainFrame(NO_FRAME)).toBe(true);
+    expect(parseFrame(NO_FRAME)).toBeNull();
+    expect(frameJson(NO_FRAME)).toBe("");
+    expect(frameLayout(NO_FRAME)).toEqual({ height: 1, bottom: 0, shift: 0 });
+  });
+
+  it("tidies stored framing into range and reads it back", () => {
+    const f = tidyFrame({ size: 99, distance: 0, x: -5, y: 2, crop: { top: 0.8, right: 0.1, bottom: 0.3, left: -1 } });
+    expect(f).toEqual({ size: 4, distance: 1, x: -1.5, y: 0.9, crop: { top: 0.45, right: 0.1, bottom: 0.3, left: 0 } });
+    expect(parseFrame(JSON.stringify(f))).toEqual(f);
+    expect(parseFrame("not json")).toBeNull();
+    expect(parseFrame("")).toBeNull();
+    expect(tidyFrame({ size: Number.NaN })).toEqual(NO_FRAME);
+  });
+
+  it("always leaves some of the picture showing", () => {
+    const f = tidyFrame({ crop: { top: 0.45, bottom: 0.45, left: 0.45, right: 0.45 } });
+    expect(f.crop.top + f.crop.bottom).toBeLessThanOrEqual(0.9);
+    expect(f.crop.left + f.crop.right).toBeLessThanOrEqual(0.9);
+  });
+
+  it("stands further back smaller, with the feet nearer the horizon", () => {
+    const back = frameLayout(frame({ distance: 2 }));
+    expect(back.height).toBe(0.5);
+    expect(back.bottom).toBeCloseTo(HORIZON / 2, 2);
+    // Far enough back, the feet reach toward the horizon but never pass it.
+    expect(frameLayout(frame({ distance: 4 })).bottom).toBeLessThan(HORIZON);
+    // Sideways shifts shrink with distance too.
+    expect(frameLayout(frame({ distance: 2, x: 0.4 })).shift).toBeCloseTo(0.2, 3);
+  });
+
+  it("keeps two characters of the same size at the same distance the same height", () => {
+    const a = frameLayout(frame({ size: 0.9, distance: 1.5 }));
+    const b = frameLayout(frame({ size: 0.9, distance: 1.5, x: 0.3 }));
+    expect(a.height).toBe(b.height);
+    expect(a.bottom).toBe(b.bottom);
+  });
+
+  it("lifts or sinks the picture as a share of its own height", () => {
+    // Half size: sinking by 10% of the picture is 5% of the frame.
+    expect(frameLayout(frame({ size: 0.5, y: -0.1 })).bottom).toBeCloseTo(-0.05, 3);
+  });
+
+  it("reports how much of the stage the visible part covers", () => {
+    expect(shownHeight(frame({ size: 1.2, crop: { top: 0, right: 0, bottom: 0.25, left: 0 } }))).toBeCloseTo(0.9, 3);
+  });
+
+  it("describes framing for the Sprites page", () => {
+    expect(describeFrame(null)).toMatch(/Not framed/);
+    expect(describeFrame(frame({ size: 0.85, distance: 1.5, crop: { top: 0.1, right: 0, bottom: 0, left: 0 } }))).toBe("Size 85% · 1.5× back · cropped");
+  });
+
+  it("lets a variant follow the main sprite's framing, or keep its own, even unframed", () => {
+    const main = frame({ size: 0.8 });
+    expect(frameFor({ spriteFrame: main }, { })).toEqual(main);
+    expect(frameFor({ spriteFrame: main }, { frame: frame({ size: 1.1 }) })?.size).toBe(1.1);
+    // Its own "as drawn" framing wins over the main sprite's, and stands unframed.
+    expect(frameFor({ spriteFrame: main }, { frame: NO_FRAME })).toBeNull();
+    expect(parseOwnFrame(NO_FRAME)).toEqual(NO_FRAME);
+    expect(frameFor({}, {})).toBeNull();
+  });
+
+  it("keeps a variant's framing through storage", () => {
+    const list = parseExpressions(JSON.stringify([{ name: "angry", image: "a", frame: { size: 0.7, distance: 1, x: 0, y: 0, crop: { top: 0, right: 0, bottom: 0, left: 0 } } }, { name: "sad", image: "b" }]));
+    expect(list[0]!.frame?.size).toBe(0.7);
+    expect("frame" in list[1]!).toBe(false);
+  });
+
+  it("gives the picture picked its framing", () => {
+    const mira = {
+      id: "mira",
+      expressions: [],
+      sprite: "body-main",
+      spriteFrame: frame({ size: 0.9 }),
+      sprites: [
+        { name: "angry", image: "body-angry", frame: frame({ size: 0.6 }) },
+        { name: "happy", image: "body-happy" },
+      ],
+    };
+    expect(spriteLook(mira, "<laisee-face>angry</laisee-face>\nHey.").frame?.size).toBe(0.6);
+    expect(spriteLook(mira, "<laisee-face>happy</laisee-face>\nHey.").frame?.size).toBe(0.9);
+    expect(spriteLook(mira, "No tag.")).toEqual({ image: "body-main", frame: mira.spriteFrame });
+    expect(spriteFor(mira, "No tag.")).toBe("body-main");
+    expect(personaSpriteLook({ ...mira, id: "ash" }, "*grins*", "angry").frame?.size).toBe(0.6);
+    expect(spriteLook({ id: "x", sprite: "", sprites: [] }, "")).toEqual({ image: "", frame: null });
+  });
+
+  it("frames a Form's own main sprite its own way, and the default card's variants the default way", () => {
+    const base = frame({ size: 0.9 });
+    const own = frame({ size: 0.7, distance: 2 });
+    const c = {
+      id: "elinor",
+      name: "Elinor",
+      sprite: "body-main",
+      spriteFrame: base,
+      sprites: [{ name: "angry", image: "body-angry" }],
+      forms: [
+        { id: "wolf", name: "Werewolf", sprite: "wolf-main", spriteFrame: own, sprites: [{ name: "happy", image: "wolf-happy" }] },
+        { id: "cloak", name: "Cloak", avatar: "cloak-face" },
+      ],
+    } as unknown as Character;
+    const wolf = withForm(c, "wolf");
+    expect(wolf.spriteFrame).toEqual(own);
+    expect(spriteLook(wolf, "<laisee-face>happy</laisee-face>\nGrr.").frame).toEqual(own);
+    // The default card's angry sprite, drawn for the default main sprite, keeps its framing.
+    expect(spriteLook(wolf, "<laisee-face>angry</laisee-face>\nGrr.").frame).toEqual(base);
+    // A Form with no sprite of its own shows the card's, framed as the card frames it.
+    expect(withForm(c, "cloak").spriteFrame).toEqual(base);
+    expect(withMainFrame(undefined, base)).toBeUndefined();
+  });
+});

@@ -825,7 +825,9 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Sprite lighting: sliders on each location picture and the preview with Lacy (see core/lighting). */
 .light-sliders { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); margin-top: 4px; width: 100%; }
-.light-sliders-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; }
+.light-sliders-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 26px; }
+.light-sliders-head > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.light-sliders-head button.hidden { visibility: hidden; }
 .light-slider { display: flex; flex-direction: column; gap: 2px; font-size: 0.9em; }
 .light-slider input[type="range"] { width: 100%; }
 .light-slider.brightness input[type="range"] { accent-color: #8a8f99; }
@@ -850,8 +852,9 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .light-preview-stage {
   position: relative;
   flex: 0 0 auto;
-  width: 280px;
-  aspect-ratio: 4 / 3;
+  align-self: flex-start;
+  width: 320px;
+  height: 240px;
   border-radius: calc(var(--radius) - 2px);
   overflow: hidden;
   background: #2a2a30 center / cover no-repeat;
@@ -861,6 +864,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 }
 .light-preview-sprite {
   height: 96%;
+  max-width: 100%;
   object-fit: contain;
   object-position: bottom;
   filter: var(--sprite-light,) drop-shadow(0 3px 10px rgb(0 0 0 / 0.35));
@@ -871,5 +875,5 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .light-preview-info select { max-width: 280px; }
 @media (max-width: 720px) {
   .light-preview { flex-direction: column; }
-  .light-preview-stage { width: 100%; }
+  .light-preview-stage { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 }

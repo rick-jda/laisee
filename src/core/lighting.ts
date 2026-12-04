@@ -62,8 +62,8 @@ const BRIGHTEST = 0.45;
 /** How far +100 brightness lifts the shadows, on a 0 to 1 scale. */
 const LIFT = 0.1;
 /** Each channel's gain under full warm (+100) and full cool (-100) light. */
-const WARM = [1.14, 0.98, 0.7] as const;
-const COOL = [0.76, 0.92, 1.16] as const;
+const WARM = [1.18, 0.97, 0.66] as const;
+const COOL = [0.7, 0.88, 1.2] as const;
 
 /**
  * The colour matrix for a lighting: gain per red, green and blue channel, and

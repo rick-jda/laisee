@@ -62,9 +62,12 @@ export function LightSliders({
         <span className="small">
           <strong>Sprite lighting</strong> <span className="muted">{describeLighting(value)}</span>
         </span>
-        {!isNeutral(value) && (
+        {/* Always laid out, so the sliders don't jump when it appears mid-drag. */}
+        {(
           <button
-            className="ghost small-btn"
+            className={`ghost small-btn${isNeutral(value) ? " hidden" : ""}`}
+            tabIndex={isNeutral(value) ? -1 : undefined}
+            aria-hidden={isNeutral(value) || undefined}
             onClick={() => {
               onChange(NO_LIGHTING);
               onCommit(NO_LIGHTING);

@@ -535,7 +535,7 @@ function AppearanceCard() {
           <select
             value={vnFade}
             onChange={(e) => void setLayout({ vnFade: e.target.value as VnFade })}
-            title="How quickly a sprite fades into a new mood or Form, and onto or off the stage. Off swaps at once; with Reduce motion turned on in your system settings, sprites always swap at once."
+            title="How quickly a sprite fades into a new mood or Form, and onto or off the stage. The text box steps aside for a matching moment while it happens. Off swaps at once with no pause; with Reduce motion turned on in your system settings, sprites always swap at once."
           >
             <option value="off">Off (swap at once)</option>
             <option value="fast">Fast</option>

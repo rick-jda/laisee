@@ -54,6 +54,12 @@ export const DEFAULT_VN_BOX_OPACITY = 0.55;
 export type VnFade = "off" | "fast" | "normal" | "slow";
 /** The fade's length in milliseconds for each speed. */
 export const VN_FADE_MS: Record<VnFade, number> = { off: 0, fast: 200, normal: 450, slow: 900 };
+/**
+ * How long the Visual Novel text box steps aside when someone changes on the
+ * stage, so the change gets the player's attention. It follows the fade speed,
+ * about a second at Normal; Off means no pause.
+ */
+export const VN_PAUSE_MS: Record<VnFade, number> = { off: 0, fast: 500, normal: 1000, slow: 1600 };
 function readVnFade(raw: string | null): VnFade {
   return raw === "off" || raw === "fast" || raw === "slow" ? raw : "normal";
 }
@@ -134,6 +140,9 @@ interface State {
   lastPrompt: BuiltPrompt | null;
   /** Id of the assistant message being streamed, if any. */
   streamingId: string | null;
+  /** True while the Visual Novel stage pauses for a sprite change: the text box is hidden and the prompt box waits. */
+  stagePaused: boolean;
+  setStagePaused(on: boolean): void;
   chronicle: ChronicleEntry[];
   /** Write chronicle entries after every Nth reply; 0 turns it off. */
   chronicleEvery: number;
@@ -822,6 +831,10 @@ export const useStore = create<State>((set, get) => {
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
+    stagePaused: false,
+    setStagePaused(on) {
+      if (get().stagePaused !== on) set({ stagePaused: on });
+    },
     chronicle: [],
     sceneLook: null,
     chronicleEvery: 1,

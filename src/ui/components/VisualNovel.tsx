@@ -5,7 +5,7 @@ import { npcLooks } from "../../core/npcLink";
 import { npcsOnStage, personaSpriteFor, spriteFor } from "../../core/sprites";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
-import { useStore, VN_FADE_MS } from "../store";
+import { useStore, VN_FADE_MS, VN_PAUSE_MS } from "../store";
 import { useStoryForms } from "../forms";
 import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
@@ -50,6 +50,30 @@ export function VisualNovel() {
   const [logOpen, setLogOpen] = useState(false);
   const [boxHidden, setBoxHidden] = useState(false);
   const forms = useStoryForms();
+
+  // When someone changes on the stage (a new mood or Form, or a figure stepping on), the text box
+  // steps aside for a moment so the change gets the player's attention, and the prompt box waits.
+  // The pause follows the sprite fade speed; Off (or the system's Reduce motion) means none.
+  const pauseMs = reducedMotion ? 0 : VN_PAUSE_MS[fadeSpeed];
+  const paused = useStore((s) => s.stagePaused);
+  const pauseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
+  const onStageChange = useCallback(() => {
+    // A message being edited keeps its box.
+    if (!pauseMs || editingNow.current) return;
+    const { setStagePaused } = useStore.getState();
+    setStagePaused(true);
+    clearTimeout(pauseTimer.current);
+    pauseTimer.current = setTimeout(() => setStagePaused(false), pauseMs);
+  }, [pauseMs]);
+  useEffect(
+    () => () => {
+      clearTimeout(pauseTimer.current);
+      useStore.getState().setStagePaused(false);
+    },
+    [],
+  );
 
   const character = storyCharacter(story.characterId, characters);
   const persona = personas.find((p) => p.id === story.personaId);
@@ -169,11 +193,11 @@ export function VisualNovel() {
 
       <div className={`vn-stage ${backdrop ? "" : "no-picture"}`}>
         <SceneBackdrop image={backdrop} strength={1} />
-        <VnFigures figures={figures} light={light} fadeMs={fadeMs} onBusy={onBusy} />
+        <VnFigures key={story.id} figures={figures} light={light} fadeMs={fadeMs} onBusy={onBusy} onStageChange={onStageChange} />
         <RelightingNote on={figures.some((f) => relighting[f.key])} />
 
         {!boxHidden && !logOpen && (
-          <div className="vn-box" aria-label={speaker || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
+          <div className={`vn-box ${paused ? "paused" : ""}`} aria-label={speaker || undefined} aria-hidden={paused || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
             {shown && editing === shown.id ? (
               <EditBox
                 initial={messageText(shown)}

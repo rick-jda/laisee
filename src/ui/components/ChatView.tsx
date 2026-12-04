@@ -35,6 +35,8 @@ export function ChatView() {
   const showScene = useStore((s) => s.scenePaneOpen);
   const showToneMood = useStore((s) => s.toneMoodShown);
   const vn = useStore((s) => s.chatMode === "vn");
+  // The Visual Novel stage pausing for a sprite change: the prompt box waits until the text box is back.
+  const stagePaused = useStore((s) => s.stagePaused) && vn;
   const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
@@ -73,7 +75,7 @@ export function ChatView() {
 
   const submit = () => {
     const text = draft.trim();
-    if (!text || streamingId) return;
+    if (!text || streamingId || stagePaused) return;
     setDraft("");
     void send(text);
   };
@@ -295,6 +297,9 @@ export function ChatView() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
+            readOnly={stagePaused}
+            className={stagePaused ? "waiting" : undefined}
+            title={stagePaused ? "A moment: the scene is changing" : undefined}
             placeholder="What do you do? (Enter to send, Shift+Enter for a new line)"
             rows={3}
             aria-label="Your message"
@@ -302,7 +307,7 @@ export function ChatView() {
           {streamingId ? (
             <button onClick={stop}>Stop</button>
           ) : (
-            <button className="primary" onClick={submit} disabled={!draft.trim()}>
+            <button className="primary" onClick={submit} disabled={!draft.trim() || stagePaused}>
               Send
             </button>
           )}

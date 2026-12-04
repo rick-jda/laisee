@@ -42,18 +42,34 @@ export function useReducedMotion(): boolean {
  * The sprites standing on the Visual Novel stage, relit for the location. With
  * a fade (`fadeMs` above 0) a new figure rises in, a sprite that changes picture
  * fades into the new one, and a figure that leaves fades out where it stood.
+ * `onStageChange` is told the moment a sprite changes picture or a new figure
+ * steps on; the figures already there when the stage first showed don't count.
  */
 export function VnFigures({
   figures,
   light,
   fadeMs,
   onBusy,
+  onStageChange,
 }: {
   figures: Figure[];
   light: Lighting | null;
   fadeMs: number;
   onBusy: (key: string, busy: boolean) => void;
+  onStageChange?: () => void;
 }) {
+  // Whoever stood on the stage when it opened was already there, not stepping on.
+  const [opening] = useState(() => new Set(figures.map((f) => f.key)));
+  const changed = useRef(onStageChange);
+  changed.current = onStageChange;
+  const onShow = useCallback((key: string, swap: boolean) => {
+    if (swap || !opening.has(key)) changed.current?.();
+  }, [opening]);
+  // Once one of them leaves, coming back later is stepping on like anyone else.
+  useEffect(() => {
+    const now = new Set(figures.map((f) => f.key));
+    for (const key of opening) if (!now.has(key)) opening.delete(key);
+  }, [figures, opening]);
   // Sprites fading out: the picture a sprite just changed from, or a figure that left the stage.
   const row = useRef<HTMLDivElement>(null);
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
@@ -86,7 +102,7 @@ export function VnFigures({
   return (
     <div className="vn-figures" ref={row} aria-hidden={!figures.length} style={{ "--vn-fade": `${fadeMs}ms` } as CSSProperties}>
       {figures.map((f) => (
-        <Sprite key={f.key} figure={f} count={figures.length} light={light} onBusy={onBusy} fade={fadeMs > 0} onLeave={onLeave} />
+        <Sprite key={f.key} figure={f} count={figures.length} light={light} onBusy={onBusy} fade={fadeMs > 0} onLeave={onLeave} onShow={onShow} />
       ))}
       {ghosts.map((g) => (
         <img key={g.id} className="vn-ghost" src={g.src} alt="" aria-hidden style={{ ...g.box, "--from": g.from } as CSSProperties} />
@@ -108,6 +124,7 @@ function Sprite({
   onBusy,
   fade,
   onLeave,
+  onShow,
 }: {
   figure: Figure;
   count: number;
@@ -115,6 +132,8 @@ function Sprite({
   onBusy: (key: string, busy: boolean) => void;
   fade: boolean;
   onLeave: (node: HTMLImageElement, unmounting: boolean) => void;
+  /** Told when this sprite first shows (`swap` false) and each time it changes picture (`swap` true). */
+  onShow: (key: string, swap: boolean) => void;
 }) {
   const lit = useRelit(f.image, light);
   useEffect(() => {
@@ -150,6 +169,13 @@ function Sprite({
       live = false;
     };
   }, [ready, f.image, shown, onLeave]);
+
+  // Tell the stage when this sprite first appears and each time it changes to another picture.
+  const swaps = shown ? shown.swaps : -1;
+  useEffect(() => {
+    if (swaps >= 0) onShow(f.key, swaps > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [swaps]);
 
   // Leaving the stage: fade out where it stood. The picture element is replaced on each swap,
   // so the latest one is kept here rather than read from the ref, which is cleared on the way out.

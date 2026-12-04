@@ -679,19 +679,36 @@ button.card-chip:hover { border-color: var(--accent); }
 .vn-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #1b1a20; }
 .vn-stage.no-picture { background: radial-gradient(ellipse at 50% 30%, #4a4458 0%, #26232e 60%, #17161b 100%); }
 .vn-stage .scene-backdrop { background: transparent; }
-.vn-figures { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2%; padding: 0 4%; pointer-events: none; }
+.vn-figures { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2%; padding: 0 4%; pointer-events: none; isolation: isolate; }
 .vn-sprite {
   height: 94%;
   max-width: calc(92% / var(--n, 1));
   object-fit: contain;
   object-position: bottom;
-  animation: sprite-in 0.35s ease both;
   filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
+}
+/* Sprites fade (Settings > Appearance > Visual Novel sprite fade): a new figure rises in, a
+   new picture fades in over the old one, and the old one, or a figure that left, fades out.
+   The old picture stays behind the new one and lets go late, so the figure never looks see-through
+   halfway. */
+.vn-sprite { z-index: 1; }
+.vn-sprite.enter { animation: sprite-in var(--vn-fade, 0.45s) ease both; }
+.vn-sprite.swap { animation: sprite-swap-in var(--vn-fade, 0.45s) ease-out both; }
+.vn-ghost {
+  z-index: 0;
+  position: absolute;
+  object-fit: contain;
+  object-position: bottom;
+  filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
+  animation: sprite-out var(--vn-fade, 0.45s) ease-in both;
+  pointer-events: none;
 }
 .vn-sprite.me { margin-right: auto; }
 .vn-sprite.me:only-child { margin-right: 0; }
 @keyframes sprite-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .vn-sprite { animation: none; } }
+@keyframes sprite-swap-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sprite-out { from { opacity: var(--from, 1); } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .vn-sprite.enter, .vn-sprite.swap { animation: none; } .vn-ghost { display: none; } }
 .vn-box {
   position: absolute;
   inset: 3% 3.5%;

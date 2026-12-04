@@ -5,25 +5,16 @@ import { npcLooks } from "../../core/npcLink";
 import { npcsOnStage, personaSpriteFor, spriteFor } from "../../core/sprites";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
-import { useStore } from "../store";
+import { useStore, VN_FADE_MS } from "../store";
 import { useStoryForms } from "../forms";
 import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
 import { SceneBackdrop } from "./SceneBackdrop";
-import { useRelit } from "../relight";
+import { useReducedMotion, VnFigures, type Figure } from "./VnFigures";
 import { RelightingNote } from "./LightingControls";
-import type { Lighting } from "../../core/lighting";
 import { locationLighting } from "../../core/lighting";
 
-/** One figure on the stage. */
-interface Figure {
-  key: string;
-  name: string;
-  image: string;
-  /** "me" stands at the left edge; the story's own character in the middle. */
-  role: "me" | "npc" | "main";
-}
 
 /**
  * The Visual Novel view of a story: the current location's picture fills the
@@ -43,6 +34,9 @@ export function VisualNovel() {
   const storyCardIds = useStore((s) => s.storyCardIds);
   const showMe = useStore((s) => s.vnShowMe);
   const boxOpacity = useStore((s) => s.vnBoxOpacity);
+  const fadeSpeed = useStore((s) => s.vnFade);
+  const reducedMotion = useReducedMotion();
+  const fadeMs = reducedMotion ? 0 : VN_FADE_MS[fadeSpeed];
   const { swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const place = useCurrentLocation();
   const picture = useLocationPicture(place);
@@ -175,11 +169,7 @@ export function VisualNovel() {
 
       <div className={`vn-stage ${backdrop ? "" : "no-picture"}`}>
         <SceneBackdrop image={backdrop} strength={1} />
-        <div className="vn-figures" aria-hidden={!figures.length}>
-          {figures.map((f) => (
-            <Sprite key={f.key} figure={f} count={figures.length} light={light} onBusy={onBusy} />
-          ))}
-        </div>
+        <VnFigures figures={figures} light={light} fadeMs={fadeMs} onBusy={onBusy} />
         <RelightingNote on={figures.some((f) => relighting[f.key])} />
 
         {!boxHidden && !logOpen && (
@@ -218,16 +208,6 @@ export function VisualNovel() {
       </div>
     </div>
   );
-}
-
-/** One sprite on the stage, relit for the location (see core/lighting). */
-function Sprite({ figure: f, count, light, onBusy }: { figure: Figure; count: number; light: Lighting | null; onBusy: (key: string, busy: boolean) => void }) {
-  const lit = useRelit(f.image, light);
-  useEffect(() => {
-    onBusy(f.key, lit.busy);
-    return () => onBusy(f.key, false);
-  }, [f.key, lit.busy, onBusy]);
-  return <img className={`vn-sprite ${f.role}`} src={lit.src} alt={f.name} title={f.name} style={{ "--n": count } as CSSProperties} />;
 }
 
 /**

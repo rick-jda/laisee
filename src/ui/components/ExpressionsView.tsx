@@ -7,7 +7,7 @@ import { findSprite } from "../../core/sprites";
 import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile, SPRITE_SIDE } from "../expressionFiles";
 import { useStore } from "../store";
 import { PictureMaker, type PictureTarget } from "./PictureMaker";
-import { isNeutral, NO_LIGHTING, parseLighting, type Lighting } from "../../core/lighting";
+import { isNeutral, NO_LIGHTING, parseLighting, parseOwnLighting, type Lighting } from "../../core/lighting";
 import { LightPreview, LightSliders } from "./LightingControls";
 
 /**
@@ -118,7 +118,7 @@ export function ExpressionsView({
       .map((e) => {
         const name = expressionKeyword(e.name);
         const also = cleanAlso(e.also ?? [], name);
-        const light = location ? parseLighting(e.light) : null;
+        const light = location ? parseOwnLighting(e.light) : null;
         return { name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}) };
       })
       .filter((e) => e.image);
@@ -220,15 +220,18 @@ export function ExpressionsView({
     void persist(list.map((e, j) => (j === i ? { ...e, also: cleanAlso(alsoDrafts[i]!) } : e)));
   };
 
-  /** A picture's sprite lighting: as being dragged, else as saved. */
-  const lightOf = (key: string): Lighting =>
-    lightDrafts[key] ?? (key === "main" ? parseLighting(ownCard?.light) : parseLighting(list[Number(key.slice(1))]?.light)) ?? NO_LIGHTING;
+  /** A variant's own lighting, or null while it follows the main image's. */
+  const ownLightOf = (key: string): Lighting | null => (key === "main" ? null : parseOwnLighting(list[Number(key.slice(1))]?.light));
+  const mainLight = (): Lighting => lightDrafts.main ?? parseLighting(ownCard?.light) ?? NO_LIGHTING;
+  /** A picture's sprite lighting: as being dragged, else as saved, else (a variant) the main image's. */
+  const lightOf = (key: string): Lighting => lightDrafts[key] ?? (key === "main" ? mainLight() : (ownLightOf(key) ?? mainLight()));
   const draftLight = (key: string, l: Lighting) => {
     setPreviewKey(key);
     setLightDrafts((d) => ({ ...d, [key]: l }));
   };
-  const commitLight = async (key: string, l: Lighting) => {
-    const light = isNeutral(l) ? undefined : l;
+  /** Saves a picture's lighting. A variant keeps what it's given, even 0; undefined makes it follow the main image again. */
+  const commitLight = async (key: string, l: Lighting | undefined) => {
+    const light = key === "main" ? (l && !isNeutral(l) ? l : undefined) : l;
     if (key === "main") {
       const fresh = useStore.getState().cards.find((c) => c.id === id);
       if (fresh) await saveCard({ ...fresh, light });
@@ -249,6 +252,15 @@ export function ExpressionsView({
         onFocus={() => setPreviewKey(key)}
         onChange={(l) => draftLight(key, l)}
         onCommit={(l) => void commitLight(key, l)}
+        {...(key === "main"
+          ? {}
+          : {
+              follows: !lightDrafts[key] && !ownLightOf(key),
+              onFollow: () => {
+                setPreviewKey(key);
+                void commitLight(key, undefined);
+              },
+            })}
       />
     ) : null;
   // A variant that has since been removed previews the main image instead.

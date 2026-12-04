@@ -15,6 +15,8 @@ export function LightSliders({
   onCommit,
   onFocus,
   label,
+  follows = false,
+  onFollow,
 }: {
   value: Lighting;
   onChange: (l: Lighting) => void;
@@ -23,6 +25,10 @@ export function LightSliders({
   onFocus?: () => void;
   /** What the sliders are for, for screen readers: "the main image", "greattree". */
   label: string;
+  /** A variant still following the main image's lighting (it has none of its own yet). */
+  follows?: boolean;
+  /** For a variant: drop its own lighting and follow the main image's again. Replaces Reset. */
+  onFollow?: () => void;
 }) {
   const row = (key: keyof Lighting, title: string, low: string, high: string) => (
     <label className={`light-slider ${key}`}>
@@ -59,10 +65,20 @@ export function LightSliders({
     <div className="light-sliders" role="group" aria-label={`Sprite lighting at ${label}`}>
       <div className="light-sliders-head">
         <span className="small">
-          <strong>Sprite lighting</strong> <span className="muted">{describeLighting(value)}</span>
+          <strong>Sprite lighting</strong> <span className="muted">{follows ? "Same as the main image" : describeLighting(value)}</span>
         </span>
         {/* Always laid out, so the sliders don't jump when it appears mid-drag. */}
-        {(
+        {onFollow ? (
+          <button
+            className={`ghost small-btn${follows ? " hidden" : ""}`}
+            tabIndex={follows ? -1 : undefined}
+            aria-hidden={follows || undefined}
+            onClick={onFollow}
+            title="Drop this variant's own lighting and use the main image's again"
+          >
+            Match main
+          </button>
+        ) : (
           <button
             className={`ghost small-btn${isNeutral(value) ? " hidden" : ""}`}
             tabIndex={isNeutral(value) ? -1 : undefined}

@@ -1,4 +1,4 @@
-import { parseLighting } from "./lighting";
+import { parseOwnLighting } from "./lighting";
 import type { Character, Expression } from "./cards/types";
 import { moodRelatives } from "./moodFamilies";
 import { isNarrator } from "./narrator";
@@ -120,7 +120,7 @@ export function parseExpressions(json: string | null | undefined): Expression[] 
       .filter((e): e is Expression => !!e && typeof e === "object" && typeof (e as Expression).name === "string" && typeof (e as Expression).image === "string")
       .map((e) => {
         const also = Array.isArray(e.also) ? e.also.filter((a): a is string => typeof a === "string") : [];
-        const light = parseLighting(e.light);
+        const light = parseOwnLighting(e.light);
         return { name: e.name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}) };
       });
   } catch {

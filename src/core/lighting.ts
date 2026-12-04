@@ -92,14 +92,28 @@ export function lightingMatrix(l: Lighting | null | undefined): string | null {
 
 /**
  * The lighting for the picture a location shows: the variant's own when a
- * variant is in view, else the main image's. Each has its own settings; a
- * variant without any is lit as drawn, not like the main image.
+ * variant is in view and has its own, else the main image's. A variant starts
+ * out following the main image (and keeps following later changes to it)
+ * until its own sliders are moved; from then on it keeps its own.
  */
 export function locationLighting(card: Pick<NarrativeCard, "light" | "expressions"> | null | undefined, variant: string): Lighting | null {
   if (!card) return null;
   if (!variant) return parseLighting(card.light);
   const v: Expression | undefined = card.expressions?.find((e) => e.name === variant);
-  return parseLighting(v?.light);
+  const own = parseOwnLighting(v?.light);
+  if (own) return isNeutral(own) ? null : own;
+  return parseLighting(card.light);
+}
+
+/**
+ * A location variant's own lighting as stored, or null when it has none of its
+ * own and so follows the main image's. Unlike parseLighting, "as drawn" (0, 0)
+ * is kept: a variant set back to 0 by hand stays as drawn even under a lit
+ * main image.
+ */
+export function parseOwnLighting(raw: unknown): Lighting | null {
+  if (!raw || typeof raw !== "object") return null;
+  return tidyLighting(raw as Partial<Lighting>);
 }
 
 /** A short description for a slider's readout: "-40%", "0%", "+25%". */

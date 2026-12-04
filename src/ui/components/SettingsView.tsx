@@ -5,7 +5,7 @@ import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
-import { useStore, type TextSize, type Theme, type ThoughtsPlace } from "../store";
+import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnFade } from "../store";
 
 const blank = (): ConnectionProfile => ({
   id: newId(),
@@ -501,6 +501,7 @@ function AppearanceCard() {
   const backdropOn = useStore((s) => s.backdropOn);
   const backdropStrength = useStore((s) => s.backdropStrength);
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
+  const vnFade = useStore((s) => s.vnFade);
   const { setAppearance, setThoughts, setLayout } = useStore.getState();
   return (
     <div className="card">
@@ -527,6 +528,19 @@ function AppearanceCard() {
           <select value={thoughtsPlace} onChange={(e) => void setThoughts({ place: e.target.value as ThoughtsPlace })}>
             <option value="composer">Above the prompt box</option>
             <option value="top">Under the story header</option>
+          </select>
+        </label>
+        <label>
+          Visual Novel sprite fade
+          <select
+            value={vnFade}
+            onChange={(e) => void setLayout({ vnFade: e.target.value as VnFade })}
+            title="How quickly a sprite fades into a new mood or Form, and onto or off the stage. Off swaps at once; with Reduce motion turned on in your system settings, sprites always swap at once."
+          >
+            <option value="off">Off (swap at once)</option>
+            <option value="fast">Fast</option>
+            <option value="normal">Normal</option>
+            <option value="slow">Slow</option>
           </select>
         </label>
       </div>

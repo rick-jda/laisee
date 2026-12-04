@@ -45,9 +45,18 @@ const BUBBLE_OPACITY = "bubbleOpacity";
 const CHAT_MODE = "chatMode";
 const VN_SHOW_ME = "vnShowMe";
 const VN_BOX_OPACITY = "vnBoxOpacity";
+const VN_FADE = "vnFade";
 
 /** How dark the Visual Novel text box is over the scene, by default. */
 export const DEFAULT_VN_BOX_OPACITY = 0.55;
+
+/** How quickly Visual Novel sprites fade when they change: off swaps them at once. */
+export type VnFade = "off" | "fast" | "normal" | "slow";
+/** The fade's length in milliseconds for each speed. */
+export const VN_FADE_MS: Record<VnFade, number> = { off: 0, fast: 200, normal: 450, slow: 900 };
+function readVnFade(raw: string | null): VnFade {
+  return raw === "off" || raw === "fast" || raw === "slow" ? raw : "normal";
+}
 
 /** How strongly the location picture shows behind the chat (its opacity over the page colour), by default. */
 export const DEFAULT_BACKDROP_STRENGTH = 0.5;
@@ -174,6 +183,8 @@ interface State {
   chatMode: ChatMode;
   vnShowMe: boolean;
   vnBoxOpacity: number;
+  /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
+  vnFade: VnFade;
   /** How the Narrative cards screen lists cards: rows (the default) or picture tiles. */
   cardsLayout: CardsLayout;
   setLayout(patch: {
@@ -185,6 +196,7 @@ interface State {
     chatMode?: ChatMode;
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
+    vnFade?: VnFade;
     cardsLayout?: CardsLayout;
   }): Promise<void>;
   /** Picture making (Draw Things): the server's address and the style added to every picture. */
@@ -826,6 +838,7 @@ export const useStore = create<State>((set, get) => {
     chatMode: "chat",
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
+    vnFade: "normal",
     cardsLayout: "list",
     imageServerUrl: DEFAULT_IMAGE_URL,
     imageStyle: DEFAULT_IMAGE_STYLE,
@@ -839,7 +852,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -862,6 +875,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(VN_SHOW_ME),
           repo.getSetting(VN_BOX_OPACITY),
           repo.getSetting(CARDS_LAYOUT),
+          repo.getSetting(VN_FADE),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -879,6 +893,7 @@ export const useStore = create<State>((set, get) => {
           chatMode: chatMode === "vn" ? "vn" : "chat",
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
+          vnFade: readVnFade(vnFade),
           cardsLayout: cardsLayout === "tiles" ? "tiles" : "list",
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
@@ -1085,6 +1100,7 @@ export const useStore = create<State>((set, get) => {
       if (patch.chatMode !== undefined) await repo.setSetting(CHAT_MODE, patch.chatMode);
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
+      if (patch.vnFade !== undefined) await repo.setSetting(VN_FADE, patch.vnFade);
       if (patch.cardsLayout !== undefined) await repo.setSetting(CARDS_LAYOUT, patch.cardsLayout);
     },
 

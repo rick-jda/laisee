@@ -9,7 +9,7 @@ import { DEFAULT_MOODS, moodLine, toneLine, type MoodMap } from "./mood";
 import { isNarrator } from "./narrator";
 import { PACING_INSTRUCTION } from "./pacing";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
-import { historyForPrompt, THOUGHTS_REMINDER, thoughtsInstruction } from "./thoughts";
+import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn, Role } from "./types";
 
@@ -38,6 +38,8 @@ export interface PromptInput {
   moods?: MoodMap;
   /** Character's Thoughts: ask for an inner-thoughts block and keep the latest one in the history. */
   thoughts?: boolean;
+  /** Whose thoughts the player picked for the thoughts box; empty is Auto. */
+  thoughtsFocus?: string;
   countTokens?: (text: string) => number;
 }
 
@@ -185,11 +187,12 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const faces = faceNames(ch);
   const expressionText = faces.length ? fill(expressionInstruction(faces)) : "";
   const expressionTokens = expressionText ? count(expressionText) : 0;
-  const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS })) : "";
+  const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
+  const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus })) : "";
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;
 
   // 11. Post-history instructions and author's note travel with the last player message.
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? THOUGHTS_REMINDER : ""]
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
     .map(fill)
     .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";

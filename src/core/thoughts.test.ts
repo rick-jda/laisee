@@ -12,6 +12,10 @@ import {
   visibleText,
   withThought,
   continuedReply,
+  effectiveFocus,
+  namesMatch,
+  thoughtsCandidates,
+  thoughtsTurns,
 } from "./thoughts";
 
 const reply = `"You're late," she says, sliding a mug across the bar.
@@ -246,5 +250,48 @@ describe("continuing a cut-off reply", () => {
 
   it("adds no tag to a reply that never had one", () => {
     expect(continuedReply("She leans in and", "She leans in and whispers.")).toBe("She leans in and whispers.");
+  });
+});
+
+describe("changing whose thoughts are shown", () => {
+  it("asks for the picked character by name, whoever else is in the scene", () => {
+    const t = thoughtsInstruction({ narrator: true, moods: ["Calm"], focus: "Odile" });
+    expect(t).toContain("Odile's inner thoughts");
+    expect(t).toContain("who: Odile");
+    expect(t).toContain("never anyone else's");
+    expect(t).toContain("Never write {{user}}'s thoughts");
+    expect(t).not.toContain('"who: Narrator"');
+  });
+
+  it("asks the fallback call for the picked character too", () => {
+    const turns = thoughtsTurns({ characterName: "Mira", playerName: "John", narrator: false, playerMessage: "Hi", reply: "Hello.", moods: ["Calm"], focus: "Ash" });
+    expect(turns[0]!.content).toContain("who: Ash");
+    expect(turns[1]!.content).toContain("Write the inner thoughts of Ash");
+  });
+
+  it("drops a pick that is the story's own character, but not in a Narrator story", () => {
+    expect(effectiveFocus("Mira", "Mira", false)).toBe("");
+    expect(effectiveFocus(" ", "Mira", false)).toBe("");
+    expect(effectiveFocus("Ash", "Mira", false)).toBe("Ash");
+    expect(effectiveFocus("Narrator", "Narrator", true)).toBe("Narrator");
+  });
+
+  it("matches a first name to a full one", () => {
+    expect(namesMatch("Odile", "Odile Marsh")).toBe(true);
+    expect(namesMatch("odile marsh", "Odile")).toBe(true);
+    expect(namesMatch("Ash", "Mira")).toBe(false);
+    expect(namesMatch("", "Mira")).toBe(false);
+  });
+
+  it("lists the character, NPCs and past thinkers, never the player or the narrator", () => {
+    const messages = [
+      { role: "assistant", raw: "Hi.<laisee-inner>\nwho: Bram\nthoughts: Trouble.\n</laisee-inner>" },
+      { role: "user", raw: "Hello" },
+      { role: "assistant", raw: "Rain.<laisee-inner>\nwho: Narrator\nthoughts: Something waits.\n</laisee-inner>" },
+      { role: "assistant", raw: "Yes.<laisee-inner>\nwho: John\nthoughts: Mine.\n</laisee-inner>" },
+      { role: "assistant", raw: "So.<laisee-inner>\nwho: Odile\nthoughts: Again.\n</laisee-inner>" },
+    ];
+    expect(thoughtsCandidates({ character: "Mira", npcs: ["Odile Marsh", "John"], messages, playerName: "John Carter" })).toEqual(["Mira", "Odile Marsh", "Bram"]);
+    expect(thoughtsCandidates({ character: "", npcs: [], messages, playerName: "" })).toEqual(["Bram", "John", "Odile"]);
   });
 });

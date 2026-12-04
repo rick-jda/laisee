@@ -21,7 +21,7 @@ import { DEFAULT_MOODS } from "../core/mood";
 import { faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
-import { isPlayersThought, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
+import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
@@ -217,6 +217,12 @@ interface State {
   setTone(tone: string): Promise<void>;
   /** Sets a character's or NPC's mood in the open story; "" is Auto. */
   setMood(targetId: string, mood: string): Promise<void>;
+  /**
+   * Switches whose inner thoughts the thoughts box follows in this story (a
+   * name; empty is Auto). The model is asked for that character's thoughts
+   * from now on, and the latest reply's thoughts are read again for them.
+   */
+  setThoughtsFocus(name: string): Promise<void>;
   deleteStory(id: string): Promise<void>;
 
   /** Builds the prompt the open story would send now, without sending it. */
@@ -406,7 +412,7 @@ export const useStore = create<State>((set, get) => {
    * run out of room partway through it. Ask once more, briefly, for just the
    * thoughts on the reply, and tuck them onto it in place of any cut-off ones.
    */
-  async function fillMissingThought(playerText: string) {
+  async function fillMissingThought(playerText: string, backToAuto = false) {
     const story = activeStory();
     const target = get().messages.at(-1);
     if (!story || !target || target.role !== "assistant") return;
@@ -414,11 +420,19 @@ export const useStore = create<State>((set, get) => {
     const existing = splitReply(raw).thought;
     const { characters, personas } = get();
     const playerName = personas.find((p) => p.id === story.personaId)?.name ?? "The player";
-    // The model wrote the player's own thoughts: ask again for the right ones.
-    if (existing && !existing.cut && !isPlayersThought(existing, playerName)) return;
     const character = storyCharacter(story.characterId, characters);
-    set({ busy: `Reading ${isNarrator(character?.id) ? "the scene" : (character?.name ?? "the character")}'s thoughts…` });
-    const thought = parseThoughtsAnswer(
+    const narrator = isNarrator(character?.id);
+    const focus = effectiveFocus(story.thoughtsFocus, character?.name ?? "", narrator);
+    // Whose thoughts belong here: the player's pick. On Auto anyone's will do, except right after
+    // switching back to Auto, when the story's own character's are wanted again.
+    const wanted = focus || (backToAuto && !narrator ? (character?.name ?? "") : "");
+    // A thought with no name is the story's own character's.
+    const thinker = existing && (existing.who || (narrator ? "" : (character?.name ?? "")));
+    const rightPerson = !wanted || namesMatch(thinker || "", wanted);
+    // The model wrote the player's own thoughts, or someone other than the one the player picked: ask again.
+    if (existing && !existing.cut && !isPlayersThought(existing, playerName) && rightPerson) return;
+    set({ busy: `Reading ${focus || (isNarrator(character?.id) ? "the scene" : (character?.name ?? "the character"))}'s thoughts…` });
+    const answer = parseThoughtsAnswer(
       await backgroundCall(
         thoughtsTurns({
           characterName: character?.name ?? "The character",
@@ -427,11 +441,14 @@ export const useStore = create<State>((set, get) => {
           playerMessage: playerText,
           reply: splitReply(raw).text,
           moods: DEFAULT_MOODS,
+          focus,
         }),
         300,
         0.7,
       ),
     );
+    // The block was asked for with the picked name, but small models drop the line.
+    const thought = answer && focus && !answer.who ? { ...answer, who: focus } : answer;
     // The player may have moved on (another story, a reroll, an edit) while this ran.
     const now = get().messages.find((m) => m.id === target.id);
     if (!thought || get().activeStoryId !== story.id || !now || rawMessageText(now) !== raw) return;
@@ -1249,6 +1266,22 @@ export const useStore = create<State>((set, get) => {
       await get().updateStory({ moods });
     },
 
+    async setThoughtsFocus(name) {
+      const story = activeStory();
+      if (!story || story.thoughtsFocus === name.trim()) return;
+      await get().updateStory({ thoughtsFocus: name.trim() });
+      const last = get().messages.at(-1);
+      if (!get().thoughtsOn || get().streamingId || get().busy || last?.role !== "assistant") return;
+      const lastUser = [...get().messages].reverse().find((m) => m.role === "user");
+      try {
+        await fillMissingThought(lastUser ? messageText(lastUser) : "", !name.trim());
+      } catch (err) {
+        set({ error: `Couldn't read the new thoughts: ${describe(err)}` });
+      } finally {
+        set({ busy: null });
+      }
+    },
+
     async setStoryCard(cardId, attached) {
       const story = activeStory();
       if (!story) return;
@@ -1292,6 +1325,7 @@ export const useStore = create<State>((set, get) => {
         tone: story.tone,
         moods: story.moods,
         thoughts: get().thoughtsOn,
+        thoughtsFocus: story.thoughtsFocus,
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens + (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0),
         chronicle,

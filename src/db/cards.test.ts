@@ -75,6 +75,16 @@ describe("characters and cards", () => {
     expect((await r.listStories())[0]).toMatchObject({ tone: "", moods: {} });
   });
 
+  it("keeps whose thoughts the story follows", async () => {
+    const r = repo();
+    const story = await r.createStory("Heist");
+    expect(story.thoughtsFocus).toBe("");
+    await r.updateStory(story.id, { thoughtsFocus: "Odile" });
+    expect((await r.listStories())[0]!.thoughtsFocus).toBe("Odile");
+    await r.updateStory(story.id, { thoughtsFocus: "" });
+    expect((await r.listStories())[0]!.thoughtsFocus).toBe("");
+  });
+
   it("attaches and detaches cards, and tracks the current location", async () => {
     const r = repo();
     const story = await r.createStory("Heist");

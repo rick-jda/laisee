@@ -21,6 +21,11 @@ const thoughts = [
   "<laisee-inner>\nmood: Scared\nthoughts: If the captain recognises me, it's over.\n</laisee-inner>",
 ];
 
+/** Thoughts for a character the player picked in the thoughts box. */
+function pickedThoughts(who) {
+  return `<laisee-inner>\nwho: ${who}\nmood: Wary\nthoughts: Nobody's looking at me yet. Good. I'll hear what they're planning before I say a word.\n</laisee-inner>`;
+}
+
 const chronicle = JSON.stringify({
   entries: [{ summary: "Dockhands dragged the player and Mira from the tavern to the harbor as the ship cast off.", kind: "move", importance: 2, keywords: ["harbor", "ship"], involves: ["Mira"] }],
   scene: { to: "The Harbor", cause: "story", reason: "dockhands dragged everyone to the docks", description: "Rain-slick docks where ships cast off at the horn." },
@@ -58,7 +63,11 @@ function answerFor(body) {
     const term = /Term: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "it";
     return `${term} is a brass compass that points toward whatever its holder fears most. Mira keeps it behind the bar and won't say where she got it.`;
   }
-  if (system.startsWith("You write the private inner thoughts")) return thoughts[0];
+  if (system.startsWith("You write the private inner thoughts")) {
+    // A picked character ("who: Odile" in the format) gets thoughts of their own.
+    const who = /\nwho: (?!their name)(.+)\n/.exec(system)?.[1];
+    return who ? pickedThoughts(who) : thoughts[0];
+  }
   if (system.startsWith("You turn a roleplay character card")) {
     const name = /Name: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "They";
     return `${name} keeps the lighthouse on Gull Rock, a weathered woman in her forties with salt-grey hair and a heavy oilskin coat. She came to the coast after the wreck that took her brother, and she wants to learn who put out the light that night.`;
@@ -75,7 +84,10 @@ function answerFor(body) {
   // With expressions on the character, start with one of the listed names, taking turns.
   const faces = /chosen from this list: (.*?)\. Use exactly/.exec(system)?.[1]?.split(", ") ?? [];
   const face = faces.length ? `<laisee-face>${faces[turn % faces.length]}</laisee-face>\n` : "";
-  return withThoughts ? `${face}${text}\n\n${thoughts[turn++ % thoughts.length]}` : (turn++, `${face}${text}`);
+  // The thoughts box switched to someone: the format names them ("who: Odile").
+  const picked = /\nwho: (?!their name)(.+)\n/.exec(system)?.[1];
+  const block = picked ? pickedThoughts(picked) : thoughts[turn % thoughts.length];
+  return withThoughts ? (turn++, `${face}${text}\n\n${block}`) : (turn++, `${face}${text}`);
 }
 
 createServer((req, res) => {

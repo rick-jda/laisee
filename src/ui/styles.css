@@ -177,12 +177,12 @@ select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok);
 /* Character's Thoughts: a slim strip between the header and the chat */
 .thoughts { border-bottom: 1px solid var(--border); padding: 6px 24px 8px; background: color-mix(in srgb, var(--user-bubble) 35%, var(--bg)); font-size: 13.5px; }
 .thoughts.collapsed { padding-bottom: 6px; }
-.thoughts-head { display: flex; align-items: center; gap: 10px; max-width: 760px; margin: 0 auto; }
-.thoughts-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; margin-left: -4px; }
+.thoughts-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 760px; margin: 0 auto; min-width: 0; }
+.thoughts-toggle { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; margin-left: -4px; }
 .thoughts-toggle .chev { color: var(--muted); font-size: 11px; width: 10px; }
 .thoughts-icon { font-size: 13px; line-height: 1; }
-.thoughts-mood { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px dashed var(--border); color: var(--muted); }
-.thoughts-tools { margin-left: auto; display: inline-flex; gap: 6px; }
+.thoughts-mood { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 100%; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px dashed var(--border); color: var(--muted); }
+.thoughts-tools { margin-left: auto; display: inline-flex; gap: 6px; white-space: nowrap; }
 .thoughts-body { max-width: 760px; margin: 4px auto 0; }
 .thoughts-body p { margin: 0; }
 .thoughts-text { font-style: italic; max-height: 6.5em; overflow-y: auto; }
@@ -193,6 +193,15 @@ select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok);
 /* Docked: the same strip, sitting just above the prompt box so it can be read while typing */
 .thoughts.docked { border-bottom: none; border-top: 1px solid var(--border); max-width: 808px; width: 100%; margin: 0 auto; padding: 8px 24px 6px; }
 .thoughts.docked .thoughts-text { max-height: 4.8em; }
+.menu-items.up { top: auto; bottom: calc(100% + 4px); }
+.thoughts-pick { min-width: 230px; font-size: 13.5px; }
+.thoughts-pick button { display: grid; grid-template-columns: 16px 1fr; column-gap: 4px; }
+.thoughts-pick button .muted { grid-column: 2; }
+.thoughts-pick .tick { color: var(--accent); }
+.thoughts-other { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; }
+.thoughts-other input { flex: 1; min-width: 0; }
+.thoughts-other .small-btn { display: inline-block; }
+.thoughts-other .muted { flex-basis: 100%; }
 .composer.under-thoughts { border-top: none; padding-top: 6px; }
 .title-input { font-size: 17px; font-weight: 600; border-color: transparent; background: transparent; padding: 4px 6px; }
 .title-input:hover { border-color: var(--border); }

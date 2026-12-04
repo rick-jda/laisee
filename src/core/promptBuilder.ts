@@ -13,6 +13,7 @@ import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
 import { castNames, castSection } from "./cast";
 import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL } from "./lead";
+import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn, Role } from "./types";
@@ -44,6 +45,8 @@ export interface PromptInput {
   thoughts?: boolean;
   /** Whose thoughts the player picked for the thoughts box; empty is Auto. */
   thoughtsFocus?: string;
+  /** RPG mode: ask for up to three options for the player's next move at the end of each reply. */
+  choices?: boolean;
   /** Everyone in the story with Forms: the story's character, and NPC cards that follow a character card. */
   formTargets?: FormTarget[];
   /** The Form each of them is in now, by id. */
@@ -219,8 +222,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const expressionText = faces.length ? fill(expressionInstruction(faces)) : "";
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
-  const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus })) : "";
+  const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus, choicesAfter: input.choices })) : "";
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;
+  // RPG mode's options come last of all in the reply, so they're asked for last.
+  const choicesText = input.choices ? fill(choicesInstruction({ afterThoughts: input.thoughts })) : "";
+  const choicesTokens = choicesText ? count(choicesText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
   const formsHere = formTargets.filter((t) => t.id === ch?.id || sentNpcIds.includes(t.id));
   const formsText = fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
@@ -229,11 +235,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 
   // 11. Post-history instructions and author's note travel with the last player message.
   const playerTurn = endsWithPlayerTurn(input.history);
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : "", input.choices ? CHOICES_REMINDER : ""]
     .map(fill)
     .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
-  const noteTokens = (noteText ? count(noteText) : 0) + expressionTokens + thoughtsTokens + formsTokens;
+  const noteTokens = (noteText ? count(noteText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens;
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
@@ -285,7 +291,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     blocks.push(thoughtsText);
     sections.push({ name: "Inner thoughts", tokens: thoughtsTokens });
   }
-  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens - formsTokens });
+  if (choicesText) {
+    blocks.push(choicesText);
+    sections.push({ name: "Choices", tokens: choicesTokens });
+  }
+  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens });
 
   const turns = shapeTurns(blocks.join("\n\n"), kept, noteText);
   return {

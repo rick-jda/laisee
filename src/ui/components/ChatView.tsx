@@ -34,8 +34,10 @@ export function ChatView() {
   const thoughtsPlace = useStore((s) => s.thoughtsPlace);
   const showScene = useStore((s) => s.scenePaneOpen);
   const showToneMood = useStore((s) => s.toneMoodShown);
-  const vn = useStore((s) => s.chatMode === "vn");
-  // The Visual Novel stage pausing for a sprite change: the prompt box waits until the text box is back.
+  // Visual Novel and RPG both show the stage; RPG's write-in option takes the prompt box's place.
+  const vn = useStore((s) => s.chatMode !== "chat");
+  const rpg = useStore((s) => s.chatMode === "rpg");
+  // The stage pausing for a sprite change: the prompt box waits until the text box is back.
   const stagePaused = useStore((s) => s.stagePaused) && vn;
   const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -161,7 +163,7 @@ export function ChatView() {
         {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
         {vn ? (
-          <VisualNovel />
+          <VisualNovel key={rpg ? "rpg" : "vn"} rpg={rpg} />
         ) : (
         <div
           className={`messages-wrap ${backdropOn && backdrop ? "with-backdrop" : ""}`}
@@ -292,6 +294,7 @@ export function ChatView() {
         )}
 
         {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" />}
+        {!rpg && (
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           <textarea
             value={draft}
@@ -312,6 +315,7 @@ export function ChatView() {
             </button>
           )}
         </footer>
+        )}
       </section>
       {showScene ? (
         <ScenePanel onHide={() => void setLayout({ scenePaneOpen: false })} />

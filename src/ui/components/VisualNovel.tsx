@@ -16,6 +16,8 @@ import { RelightingNote } from "./LightingControls";
 import { locationLighting } from "../../core/lighting";
 import { currentShot, storyShots } from "../../core/dynamicShots";
 import { VnShot } from "./VnShot";
+import { splitReply } from "../../core/thoughts";
+import { RpgChoices } from "./RpgChoices";
 
 
 /**
@@ -25,8 +27,13 @@ import { VnShot } from "./VnShot";
  * A row above it holds Log (every earlier message) and the latest message's
  * actions. The header above and the Thoughts strip and prompt box below stay
  * as they are in the chat view.
+ *
+ * With `rpg` it's the RPG view instead: no box, the text sits on a soft shade
+ * along the bottom of the stage, and the options the model offered for the
+ * player's next move stand on the right above it, with a write-in option that
+ * takes the place of the prompt box.
  */
-export function VisualNovel() {
+export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const messages = useStore((s) => s.messages);
   const streamingId = useStore((s) => s.streamingId);
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
@@ -39,7 +46,10 @@ export function VisualNovel() {
   const fadeSpeed = useStore((s) => s.vnFade);
   const reducedMotion = useReducedMotion();
   const fadeMs = reducedMotion ? 0 : VN_FADE_MS[fadeSpeed];
-  const { swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const { swipe, regenerate, continueReply, editMessage, deleteMessage, send, stop } = useStore.getState();
+  // RPG mode's write-in option, which stands in for the prompt box.
+  const [draft, setDraft] = useState("");
+  const thinkingOfChoices = useStore((s) => s.busy?.startsWith("Thinking of choices") ?? false);
   const place = useCurrentLocation();
   const picture = useLocationPicture(place);
   const backdrop = picture?.image ?? "";
@@ -148,6 +158,35 @@ export function VisualNovel() {
   // Form shows them ("Sir Ashby").
   const speaker = !shown ? "" : isUser ? userName : narrator ? "" : character && forms.now[character.id] ? formDisplayName(character, forms.now[character.id]) : charName;
   const altLabel = index === 0 && !isUser ? "greetings" : "versions";
+  // RPG mode: the options the latest reply offered, once it has finished.
+  const options = rpg && shown && !isUser && !live ? (splitReply(rawMessageText(shown)).choices ?? []) : [];
+
+  const words = (
+    <PagedText key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"} live={live}>
+      {!shown ? (
+        <p className="vn-empty">
+          {narrator ? "Set the scene to begin: who you are, where you are, and what you're doing." : rpg ? "Write the opening line on the right to begin." : "Write the opening line below to begin."}
+        </p>
+      ) : (
+        <>
+          {(lead || isUser) && <RichText text={lead || text} loose />}
+          {lead && (text || live) && "\n\n"}
+          {!isUser && text ? <RichText text={text} /> : !text && live ? <span className="typing">…</span> : null}
+        </>
+      )}
+      {live && text && <span className="caret" />}
+    </PagedText>
+  );
+  const editBox = shown && editing === shown.id && (
+    <EditBox
+      initial={messageText(shown)}
+      onSave={(t) => {
+        void editMessage(shown.id, t);
+        setEditing(null);
+      }}
+      onCancel={() => setEditing(null)}
+    />
+  );
 
   return (
     <div className="vn">
@@ -222,33 +261,30 @@ export function VisualNovel() {
         <RelightingNote on={figures.some((f) => relighting[f.key])} />
         <VnShot key={`shot:${story.id}`} shot={shot} shape={shotShape} fadeMs={fadeMs} onFire={onStageChange} />
 
-        {!boxHidden && !logOpen && (
+        {!boxHidden && !logOpen && !rpg && (
           <div className={`vn-box ${paused ? "paused" : ""}`} aria-label={speaker || undefined} aria-hidden={paused || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
-            {shown && editing === shown.id ? (
-              <EditBox
-                initial={messageText(shown)}
-                onSave={(t) => {
-                  void editMessage(shown.id, t);
-                  setEditing(null);
-                }}
-                onCancel={() => setEditing(null)}
+            {editBox || words}
+          </div>
+        )}
+
+        {!boxHidden && !logOpen && rpg && (
+          // A column, so the choices always stand above the text and never over it.
+          <div className={`rpg-overlay ${paused ? "paused" : ""}`} aria-hidden={paused || undefined} style={rpgShade(boxOpacity)}>
+            {!editBox && (
+              <RpgChoices
+                options={options}
+                draft={draft}
+                onDraft={setDraft}
+                streaming={busy}
+                waiting={paused}
+                thinking={thinkingOfChoices && options.length === 0}
+                onPick={(t) => void send(t)}
+                onStop={stop}
               />
-            ) : (
-              <PagedText key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"} live={live}>
-                {!shown ? (
-                  <p className="vn-empty">
-                    {narrator ? "Set the scene to begin: who you are, where you are, and what you're doing." : "Write the opening line below to begin."}
-                  </p>
-                ) : (
-                  <>
-                    {(lead || isUser) && <RichText text={lead || text} loose />}
-                    {lead && (text || live) && "\n\n"}
-                    {!isUser && text ? <RichText text={text} /> : !text && live ? <span className="typing">…</span> : null}
-                  </>
-                )}
-                {live && text && <span className="caret" />}
-              </PagedText>
             )}
+            <div className={`rpg-dialogue ${editBox ? "editing" : ""}`} aria-label={speaker || undefined}>
+              {editBox || words}
+            </div>
           </div>
         )}
 
@@ -370,7 +406,18 @@ function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (text
   );
 }
 
-/** Every message so far, in a panel over the stage, opened at the newest. */
+/**
+ * The RPG view's shade behind the text: clear at its top, darkening to near
+ * black at the bottom edge. The Box setting sets how dark it gets.
+ */
+function rpgShade(opacity: number): CSSProperties {
+  const o = Math.max(0, Math.min(0.9, opacity));
+  return {
+    "--rpg-mid": `rgb(0 0 0 / ${(o * 0.8).toFixed(2)})`,
+    "--rpg-low": `rgb(0 0 0 / ${Math.min(0.96, o + 0.35).toFixed(2)})`,
+  } as CSSProperties;
+}
+
 /**
  * "Box" in the top row: a small slider for how dark the text box is, so it
  * can be tuned while looking at the scene. App-wide, like the other VN
@@ -428,6 +475,7 @@ function BoxShade({ opacity }: { opacity: number }) {
   );
 }
 
+/** Every message so far, in a panel over the stage, opened at the newest. */
 function Log(props: { messages: Message[]; names: { char: string; user: string }; charName: string; userName: string; onClose: () => void }) {
   const end = useRef<HTMLDivElement>(null);
   const { onClose } = props;

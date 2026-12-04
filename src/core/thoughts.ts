@@ -1,3 +1,4 @@
+import { CHOICES_TAG, stripChoices, withChoices } from "./choices";
 import { faceTag, stripFace } from "./expressions";
 import { stripForms } from "./forms";
 import type { ChatTurn } from "./types";
@@ -73,8 +74,9 @@ export function stripReasoning(text: string): string {
  * character's thoughts and the expression it named (see expressions.ts).
  * Reasoning blocks are dropped from all of them.
  */
-export function splitReply(raw: string): { text: string; thought: Thought | null; face: string } {
-  const { text: clean, face } = stripFace(stripForms(stripReasoning(raw)).text);
+export function splitReply(raw: string): { text: string; thought: Thought | null; face: string; choices?: string[] } {
+  const { text: unchosen, choices } = stripChoices(stripReasoning(raw));
+  const { text: clean, face } = stripFace(stripForms(unchosen).text);
   let body: string | null = null;
   let tagName = "";
   const text = clean
@@ -96,7 +98,8 @@ export function splitReply(raw: string): { text: string; thought: Thought | null
   if (thought && !closed) {
     thought = { ...thought, cut: true };
   }
-  return { text, thought, face };
+  // RPG mode's options, when the reply has a choices block (see choices.ts).
+  return { text, thought, face, choices: choices ?? undefined };
 }
 
 /** The reply as the chat shows it: no thoughts, no expression tag, no reasoning. */
@@ -140,11 +143,11 @@ export function formatThought(t: Thought): string {
   return [`<${INNER_TAG}>`, t.who && `who: ${t.who}`, t.mood && `mood: ${t.mood}`, `thoughts: ${t.text}`, `</${INNER_TAG}>`].filter(Boolean).join("\n");
 }
 
-/** Puts a thought on the end of a reply, replacing any it already had. The expression tag stays. */
+/** Puts a thought on the end of a reply, replacing any it already had. The expression tag and RPG choices stay. */
 export function withThought(raw: string, t: Thought | null): string {
-  const { text, face } = splitReply(raw);
+  const { text, face, choices } = splitReply(raw);
   const body = face ? `${faceTag(face)}\n${text}` : text;
-  return t ? `${body}\n\n${formatThought(t)}` : body;
+  return withChoices(t ? `${body}\n\n${formatThought(t)}` : body, choices);
 }
 
 /**
@@ -156,6 +159,8 @@ export function withThought(raw: string, t: Thought | null): string {
 export function continuedReply(before: string, joined: string): string {
   const old = splitReply(before);
   const now = splitReply(joined);
+  // RPG choices come only from the continuation (withThought keeps the joined text's own):
+  // the old ones were for where the reply used to end.
   const kept = withThought(joined, now.thought ?? old.thought);
   const face = now.face || old.face;
   const { text } = stripFace(kept);
@@ -265,8 +270,17 @@ export function historyForPrompt<T extends { role: string; content: string }>(hi
   });
 }
 
-/** What the system prompt asks for when thoughts are on. */
-export function thoughtsInstruction(opts: { narrator: boolean; moods: string[]; focus?: string }): string {
+/**
+ * What the system prompt asks for when thoughts are on. In RPG mode
+ * (`choicesAfter`) the choices block follows the thoughts, so that's the one
+ * thing allowed after it.
+ */
+export function thoughtsInstruction(opts: { narrator: boolean; moods: string[]; focus?: string; choicesAfter?: boolean }): string {
+  const text = thoughtsText(opts);
+  return opts.choicesAfter ? text.replace("Write nothing after the block.", `After it, write only the <${CHOICES_TAG}> block.`) : text;
+}
+
+function thoughtsText(opts: { narrator: boolean; moods: string[]; focus?: string }): string {
   const moods = opts.moods.slice(0, 12).join(", ");
   const focus = opts.focus?.trim();
   if (focus) {

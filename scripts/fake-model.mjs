@@ -5,6 +5,7 @@
 // It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // the Draw Things look tags, and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
+// In RPG mode each reply ends with a <laisee-choices> block (every third one leaves it off, for the fallback).
 // Characters with Forms on Auto switch to their first Form on the second reply, with a <laisee-form> tag.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
@@ -21,6 +22,15 @@ const thoughts = [
   "<laisee-inner>\nmood: Nervous\nthoughts: They didn't see the letter under the till. Keep smiling, Mira.\n</laisee-inner>",
   "<laisee-inner>\nmood: Scared\nthoughts: If the captain recognises me, it's over.\n</laisee-inner>",
 ];
+
+/** RPG mode's options for the player, taking turns between two sets. */
+const choiceSets = [
+  ["I tell her the road was flooded.", "\"Then we'd better hurry.\"", "I ask what's under the till."],
+  ["I break free and run for the gangplank.", "\"Let go of me!\"", "I keep my head down and look for the captain."],
+];
+function choicesFor(n) {
+  return `<laisee-choices>\n${choiceSets[n % choiceSets.length].map((c, i) => `${i + 1}. ${c}`).join("\n")}\n</laisee-choices>`;
+}
 
 /** Thoughts for a character the player picked in the thoughts box. */
 function pickedThoughts(who) {
@@ -69,6 +79,7 @@ function answerFor(body) {
     const who = /\nwho: (?!their name)(.+)\n/.exec(system)?.[1];
     return who ? pickedThoughts(who) : thoughts[0];
   }
+  if (system.startsWith("You suggest what the player")) return choicesFor(turn);
   if (system.startsWith("You turn a roleplay character card")) {
     const name = /Name: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "They";
     return `${name} keeps the lighthouse on Gull Rock, a weathered woman in her forties with salt-grey hair and a heavy oilskin coat. She came to the coast after the wreck that took her brother, and she wants to learn who put out the light that night.`;
@@ -91,7 +102,12 @@ function answerFor(body) {
   // The thoughts box switched to someone: the format names them ("who: Odile").
   const picked = /\nwho: (?!their name)(.+)\n/.exec(system)?.[1];
   const block = picked ? pickedThoughts(picked) : thoughts[turn % thoughts.length];
-  return withThoughts ? (turn++, `${formLine}${face}${text}\n\n${block}`) : (turn++, `${formLine}${face}${text}`);
+  // RPG mode: options for the player's next move at the very end, except on every third reply,
+  // which "forgets" them so the fallback gets tried too.
+  const options = system.includes("## Choices") && turn % 3 !== 2 ? `\n\n${choicesFor(turn)}` : "";
+  const reply = withThoughts ? `${formLine}${face}${text}\n\n${block}` : `${formLine}${face}${text}`;
+  turn++;
+  return reply + options;
 }
 
 createServer((req, res) => {

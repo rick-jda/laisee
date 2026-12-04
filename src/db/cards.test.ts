@@ -250,3 +250,19 @@ describe("sprite framing", () => {
     expect((await r.getCharacter(c.id))!.forms).toEqual(forms);
   });
 });
+
+describe("dynamic shots", () => {
+  const shots = [{ id: "s1", name: "Sword drawn", image: "data:image/png;base64,AA", keywords: ["draws her sword"], cooldown: 8, focus: { x: 0.4, y: 0.3 } }];
+
+  it("stores shots on characters, personas and any narrative card", async () => {
+    const r = repo();
+    const c = await r.importCharacter(imported);
+    expect("shots" in (await r.getCharacter(c.id))!).toBe(false);
+    await r.saveCharacter({ ...c, shots });
+    expect((await r.getCharacter(c.id))!.shots).toEqual(shots);
+    await r.savePersona({ id: newId(), name: "Ash", description: "", avatar: "", expressions: [], shots });
+    expect((await r.listPersonas())[0]!.shots).toEqual(shots);
+    await r.saveCard({ id: "i1", type: "item", title: "Lantern", content: "", activation: "keyword", keywords: [], priority: 0, shots });
+    expect((await r.listCards()).find((x) => x.id === "i1")!.shots).toEqual(shots);
+  });
+});

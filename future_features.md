@@ -65,15 +65,12 @@ A third view beside Chat and Visual novel, where the player picks what to do nex
 
 ## Dynamic Shots
 
-A new kind of card picture, separate from Expressions and Sprites: a special pose, a close-up or another "point of interest" shot that cuts in on top of the current background and sprites for a moment, to make Visual Novel and RPG mode scenes more cinematic. Dynamic Shots are off in Chat mode.
+Built: a Dynamic Shot is a card picture of its own, separate from Expressions and Sprites: a special pose, a close-up or another "point of interest" shot that cuts in over the background and sprites for a moment in the Visual Novel view, to make scenes more cinematic. Any card can hold them: characters, personas and every narrative card type (locations, items, NPCs, lore and the rest), each with a "Dynamic Shots" row in its editor that opens the card's own Dynamic Shots page. A shot cuts in as a slanted triangle by default, with a fixed shape and angle, or as a circle or square (Settings > Appearance > Dynamic Shot shape), with a thin light outline, while the scene behind is darkened with a see-through overlay. The picture always covers the whole slice, so the slice never shows anything past the picture's edges; dragging a shot's preview on its page chooses which part of the picture the slice shows. Each shot has a whitelist of keywords (whole words or phrases, any case) and fires when one comes up in a reply or in the player's line it answers; if two shots could fire in one reply, the keyword mentioned first wins. After firing, a shot rests for 5 turns by default, which can be changed per shot (0–99). A shot firing uses the same text box pause as a sprite change. It stays only while the reply that fired it is the latest message, and fades out when the player sends their next prompt, rerolls or uses Continue. The shots of the story's character, the player's persona and the cards attached to the story (not switched off) can fire, and a linked NPC brings its source card's shots too. Dynamic Shots are off in Chat mode. Still to come:
 
-- **Look.** By default the shot cuts in as a slanted triangular slice. The reference picture (shared in the project thread) shows the idea: a tight close-up of a character's face and raised arm, framed in a large angled wedge laid over the scene behind it. To set the shot apart from the scene, the background is lightly darkened with a see-through black or grey overlay while the shot is up. Settings offer a circle or a square instead of the triangle.
-- **Shape rules.** The triangle has a fixed shape and angle. Whatever the shape, it's a slice cut from inside the shot's own picture: it never shows anything outside the picture's edges, not even empty space.
-- **Any card.** A Dynamic Shot can be added to any card type: characters, locations, items, NPCs and the rest.
-- **Triggers.** Each Dynamic Shot has a whitelist of keywords, set in its settings, that trigger it.
-- **Cooldown.** After it fires, a shot can't fire again from any of its keywords for 5 turns by default. The number of turns can be raised in its settings.
-- **Pauses the text box.** A shot firing should use the same text box pause as a sprite change (built in the Visual Novel view), and RPG mode should pause the same way when it arrives.
-- **Temporary.** Unlike sprites, a shot doesn't stay. It sits over the scene only until the player sends their next prompt, picks the next response or uses Continue, and then it fades out.
+- **RPG mode.** Show shots there too, pausing the same way, once RPG mode is built.
+- **Shots from the model.** Let the model name a shot (like the expression tag) instead of relying on keywords alone.
+- **More placement.** A per-shot side (left or right) and mirrored triangle, so two shots in a row can alternate, and a zoom alongside the focus point.
+- **Shots in character cards.** Carry Dynamic Shots in exported V3 cards and CharX.
 
 ## Platform
 

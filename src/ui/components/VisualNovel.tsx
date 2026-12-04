@@ -14,6 +14,8 @@ import { SceneBackdrop } from "./SceneBackdrop";
 import { useReducedMotion, VnFigures, type Figure } from "./VnFigures";
 import { RelightingNote } from "./LightingControls";
 import { locationLighting } from "../../core/lighting";
+import { currentShot, storyShots } from "../../core/dynamicShots";
+import { VnShot } from "./VnShot";
 
 
 /**
@@ -77,6 +79,22 @@ export function VisualNovel() {
 
   const character = storyCharacter(story.characterId, characters);
   const persona = personas.find((p) => p.id === story.personaId);
+
+  // A Dynamic Shot cuts in over the stage when a reply fires one (see core/dynamicShots), and
+  // stays only while that reply is the latest message: the player's next prompt, another version
+  // being written, or Continue sends it away.
+  const shotShape = useStore((s) => s.shotShape);
+  const shots = useMemo(
+    () => storyShots({ character, persona, cards: cards.filter((c) => storyCardIds.includes(c.id)), characters, personas }),
+    [character, persona, cards, storyCardIds, characters, personas],
+  );
+  const firedShot = useMemo(
+    () => (shots.length ? currentShot(messages.map((m) => ({ id: m.id, role: m.role, raw: rawMessageText(m) })), shots, streamingId) : null),
+    [messages, shots, streamingId],
+  );
+  // The reply whose shot Continue sent away; it stays away while that reply is still the latest.
+  const [shotDismissed, setShotDismissed] = useState<string | null>(null);
+  const shot = firedShot && firedShot.messageId !== shotDismissed ? firedShot : null;
   const narrator = isNarrator(character?.id);
   const charName = character?.name ?? "Character";
   const userName = persona?.name ?? "You";
@@ -163,7 +181,14 @@ export function VisualNovel() {
                 <button className="ghost" disabled={busy} onClick={() => void regenerate()}>
                   Reroll
                 </button>
-                <button className="ghost" disabled={busy} onClick={() => void continueReply()}>
+                <button
+                  className="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    if (shot) setShotDismissed(shot.messageId);
+                    void continueReply();
+                  }}
+                >
                   Continue
                 </button>
               </>
@@ -195,6 +220,7 @@ export function VisualNovel() {
         <SceneBackdrop image={backdrop} strength={1} />
         <VnFigures key={story.id} figures={figures} light={light} fadeMs={fadeMs} onBusy={onBusy} onStageChange={onStageChange} />
         <RelightingNote on={figures.some((f) => relighting[f.key])} />
+        <VnShot key={`shot:${story.id}`} shot={shot} shape={shotShape} fadeMs={fadeMs} onFire={onStageChange} />
 
         {!boxHidden && !logOpen && (
           <div className={`vn-box ${paused ? "paused" : ""}`} aria-label={speaker || undefined} aria-hidden={paused || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>

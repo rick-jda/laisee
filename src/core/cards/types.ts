@@ -31,6 +31,8 @@ export interface NarrativeCard {
   spriteFrame?: SpriteFrame;
   /** A location's sprite lighting for its main image (see core/lighting); its variants have their own. */
   light?: Lighting;
+  /** Dynamic Shots: cut-in pictures for the Visual Novel view, fired by keywords (see core/dynamicShots). Any card type. */
+  shots?: DynamicShot[];
 }
 
 /** The character card or persona a linked NPC follows. */
@@ -89,6 +91,8 @@ export interface Character {
   sprites?: Expression[];
   /** How the main sprite stands on the stage (see core/framing); variants follow it unless they have their own. */
   spriteFrame?: SpriteFrame;
+  /** Dynamic Shots: cut-in pictures for the Visual Novel view, fired by keywords (see core/dynamicShots). */
+  shots?: DynamicShot[];
   /** The character's own pronouns ("she/her"), used when they have Forms. Optional. */
   pronouns?: string;
   /**
@@ -147,6 +151,24 @@ export interface Expression {
 }
 
 /**
+ * A Dynamic Shot: a special pose or close-up that cuts in over the Visual Novel
+ * stage for a moment when one of its keywords comes up (see core/dynamicShots).
+ */
+export interface DynamicShot {
+  id: string;
+  /** A label for the editor ("Sword drawn"). */
+  name: string;
+  /** The picture as a data: URL. */
+  image: string;
+  /** Words or phrases that fire it, matched as whole words in any case. */
+  keywords: string[];
+  /** Turns before it can fire again; DEFAULT_COOLDOWN (5) when left out. */
+  cooldown?: number;
+  /** The point of the picture the slice centres on, each 0–1; the middle when left out. */
+  focus?: { x: number; y: number };
+}
+
+/**
  * How a sprite picture stands on the Visual Novel stage (see core/framing):
  * size and distance as multiples, x and y as shares, crop as shares of each edge.
  */
@@ -177,4 +199,6 @@ export interface Persona {
   sprites?: Expression[];
   /** How the main sprite stands on the stage (see core/framing). */
   spriteFrame?: SpriteFrame;
+  /** Dynamic Shots (see core/dynamicShots). */
+  shots?: DynamicShot[];
 }

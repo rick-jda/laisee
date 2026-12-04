@@ -5,6 +5,7 @@ import { ExpressionsView } from "./components/ExpressionsView";
 import { CharacterEditor } from "./components/CharacterEditor";
 import { ChatView } from "./components/ChatView";
 import { SettingsView } from "./components/SettingsView";
+import { ShotsView } from "./components/ShotsView";
 import { Sidebar } from "./components/Sidebar";
 import { useStore } from "./store";
 
@@ -83,6 +84,7 @@ export function App() {
           <CharacterEditor key={view.id ?? "new"} id={view.id} />
         )}
         {view.name === "expressions" && <ExpressionsView key={`${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} location={view.location ?? false} form={view.form} focus={view.focus} backToChat={view.back === "chat"} />}
+        {view.name === "shots" && <ShotsView key={`shots:${view.kind}:${view.id}`} id={view.id} kind={view.kind} backToChat={view.back === "chat"} />}
         {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} sprites form={view.form} />}
         {view.name === "cards" && (
           <CardsView

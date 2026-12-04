@@ -10,6 +10,7 @@ import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { LimitedField } from "./LimitedField";
 import { FormsEditor } from "./FormsEditor";
+import { ShotsField } from "./ShotsView";
 
 const blank = (): Character => ({
   id: newId(),
@@ -49,7 +50,9 @@ export function CharacterEditor({ id }: { id: string | null }) {
     const alternateGreetings = c.alternateGreetings.filter((g) => g.trim());
     const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: expressionKeyword(e.name) })).filter((e) => e.image);
     const forms = (c.forms ?? []).map((f, i) => ({ ...f, name: f.name.trim() || `Form ${i + 1}` }));
-    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions, forms });
+    // Dynamic Shots are edited on their own page, so keep whatever is saved there.
+    const shots = useStore.getState().characters.find((x) => x.id === c.id)?.shots ?? c.shots;
+    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions, forms, shots });
     setNotice(`Saved ${c.name.trim()}.`);
     return true;
   };
@@ -198,6 +201,13 @@ export function CharacterEditor({ id }: { id: string | null }) {
             )}
           </div>
         )}
+
+        <ShotsField
+          shots={c.shots}
+          onOpen={async () => {
+            if (await save()) setView({ name: "shots", id: c.id, kind: "character" });
+          }}
+        />
 
         {!isNarrator(c.id) && (
           <FormsEditor

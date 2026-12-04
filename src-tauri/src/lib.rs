@@ -87,6 +87,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0013_sprite_framing.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 14,
+            description: "dynamic shots",
+            sql: include_str!("../migrations/0014_dynamic_shots.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

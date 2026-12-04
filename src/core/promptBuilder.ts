@@ -11,6 +11,7 @@ import { isNarrator } from "./narrator";
 import { PACING_INSTRUCTION } from "./pacing";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
+import { castNames, castSection } from "./cast";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn, Role } from "./types";
@@ -129,6 +130,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   add("Pacing", PACING_INSTRUCTION);
   // 1c. Style: no repeating earlier replies, no purple prose or stock phrases.
   add("Style", STYLE_INSTRUCTION);
+  // 1d. Cast: who exists, so the model doesn't invent named characters or crowd the scene.
+  add("Cast", castSection(castNames(input.character, input.persona, input.cards)));
   // 2. Rules and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");

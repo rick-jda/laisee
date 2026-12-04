@@ -91,7 +91,9 @@ export function VisualNovel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastReply, lastUser, character, persona, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
 
-  // A character in a Form is named as that Form shows them ("Sir Ashby").
+  // The box reads like a novel, so no name is shown on it; the speaker is
+  // still given to screen readers. A character in a Form is named as that
+  // Form shows them ("Sir Ashby").
   const speaker = !shown ? "" : isUser ? userName : narrator ? "" : character && forms.now[character.id] ? formDisplayName(character, forms.now[character.id]) : charName;
   const altLabel = index === 0 && !isUser ? "greetings" : "versions";
 
@@ -154,8 +156,7 @@ export function VisualNovel() {
         </div>
 
         {!boxHidden && !logOpen && (
-          <div className="vn-box" style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
-            {speaker && <div className={`vn-name ${isUser ? "user" : ""}`}>{speaker}</div>}
+          <div className="vn-box" aria-label={speaker || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
             {shown && editing === shown.id ? (
               <EditBox
                 initial={messageText(shown)}

@@ -35,6 +35,7 @@ const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const SCENE_PANE = "scenePaneOpen";
+const CARDS_LAYOUT = "cardsLayout";
 const TONE_MOOD_BAR = "toneMoodShown";
 const BACKDROP_ON = "backdropOn";
 const BACKDROP_STRENGTH = "backdropStrength";
@@ -67,6 +68,8 @@ export type TextSize = "small" | "medium" | "large";
 export type ThoughtsPlace = "composer" | "top";
 /** How a story is shown: chat bubbles, or one text box over the scene with sprites (Visual Novel). */
 export type ChatMode = "chat" | "vn";
+/** How the Narrative cards screen lists its cards: compact rows, or tiles with each card's picture. */
+export type CardsLayout = "list" | "tiles";
 
 
 /** A message across the top of the window, optionally with buttons. */
@@ -159,6 +162,8 @@ interface State {
   chatMode: ChatMode;
   vnShowMe: boolean;
   vnBoxOpacity: number;
+  /** How the Narrative cards screen lists cards: rows (the default) or picture tiles. */
+  cardsLayout: CardsLayout;
   setLayout(patch: {
     scenePaneOpen?: boolean;
     toneMoodShown?: boolean;
@@ -168,6 +173,7 @@ interface State {
     chatMode?: ChatMode;
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
+    cardsLayout?: CardsLayout;
   }): Promise<void>;
   /** Picture making (Draw Things): the server's address and the style added to every picture. */
   imageServerUrl: string;
@@ -794,6 +800,7 @@ export const useStore = create<State>((set, get) => {
     chatMode: "chat",
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
+    cardsLayout: "list",
     imageServerUrl: DEFAULT_IMAGE_URL,
     imageStyle: DEFAULT_IMAGE_STYLE,
     busy: null,
@@ -806,7 +813,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -828,6 +835,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(CHAT_MODE),
           repo.getSetting(VN_SHOW_ME),
           repo.getSetting(VN_BOX_OPACITY),
+          repo.getSetting(CARDS_LAYOUT),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -845,6 +853,7 @@ export const useStore = create<State>((set, get) => {
           chatMode: chatMode === "vn" ? "vn" : "chat",
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
+          cardsLayout: cardsLayout === "tiles" ? "tiles" : "list",
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
         });
@@ -1050,6 +1059,7 @@ export const useStore = create<State>((set, get) => {
       if (patch.chatMode !== undefined) await repo.setSetting(CHAT_MODE, patch.chatMode);
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
+      if (patch.cardsLayout !== undefined) await repo.setSetting(CARDS_LAYOUT, patch.cardsLayout);
     },
 
     async exportStory(format) {

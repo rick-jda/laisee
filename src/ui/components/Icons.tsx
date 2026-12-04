@@ -49,3 +49,34 @@ export function SlidersIcon({ size }: IconProps) {
     </Svg>
   );
 }
+
+/** Rows: the Narrative cards list as a plain list. */
+export function ListIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M5.5 4h8M5.5 8h8M5.5 12h8" />
+      <path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01" strokeWidth="2.2" />
+    </Svg>
+  );
+}
+
+/** Tiles: the Narrative cards list as a grid of pictures. */
+export function TilesIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+    </Svg>
+  );
+}
+
+/** A plus, for making something new. */
+export function PlusIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M8 3v10M3 8h10" />
+    </Svg>
+  );
+}

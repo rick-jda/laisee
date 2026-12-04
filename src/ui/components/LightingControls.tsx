@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { describeLighting, isNeutral, NO_LIGHTING, percent, type Lighting } from "../../core/lighting";
 import { NO_IMAGE } from "../../core/expressions";
 import lacyUrl from "../../assets/test-images/lacy.png";
+import forestUrl from "../../assets/test-images/forest.png";
 import { useRelit } from "../relight";
 
 /**
@@ -113,7 +114,7 @@ export function RelightingNote({ on }: { on: boolean }) {
 /**
  * A small stage showing the test sprite (Lacy) in front of the picture being
  * edited, lit the way the Visual Novel view will light sprites there. With no
- * picture yet, she stands on a plain grey stage.
+ * picture yet, she stands in the test forest.
  */
 export function LightPreview({
   light,
@@ -134,7 +135,7 @@ export function LightPreview({
   const working = lit.busy || saving;
   return (
     <div className="light-preview">
-      <div className={`light-preview-stage${shown ? "" : " empty"}`} style={shown ? ({ backgroundImage: `url("${shown}")` } as CSSProperties) : undefined}>
+      <div className="light-preview-stage" style={{ backgroundImage: `url("${shown || forestUrl}")` } as CSSProperties}>
         <img className="light-preview-sprite" src={lit.src} alt="Lacy, the test sprite" />
         <RelightingNote on={working} />
       </div>
@@ -145,7 +146,7 @@ export function LightPreview({
           {isNeutral(light) ? ", lit as drawn" : ` (${describeLighting(light).toLowerCase()})`}. Move a picture's sliders until she looks like she belongs
           there; only sprites change, never the background.
         </p>
-        {!shown && <p className="muted small">This picture has no image yet, so she stands on a plain stage.</p>}
+        {!shown && <p className="muted small">This picture has no image yet, so she stands in the test forest.</p>}
       </div>
     </div>
   );

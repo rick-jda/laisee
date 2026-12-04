@@ -167,3 +167,40 @@ export function withMainFrame<E extends { frame?: SpriteFrame }>(list: E[] | und
   if (!list || !f) return list;
   return list.map((e) => (parseOwnFrame(e.frame) ? e : { ...e, frame: f }));
 }
+
+/**
+ * Where the figure is inside its picture: the see-through margins trimmed
+ * away, as shares of the picture's width (left, right) and height (top,
+ * bottom), measured from the top-left corner.
+ */
+export interface FigureBox {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Where Auto puts the top of every figure's head, as a share of the frame height. */
+export const AUTO_HEAD = 0.9;
+/** A figure whose bottom is this close to the picture's edge is cut off there (drawn from the thighs up, say). */
+const CUT_OFF = 0.98;
+
+/**
+ * Auto framing: the figure centred, its head at AUTO_HEAD, at the front of the
+ * stage, uncropped. A whole figure stands with its feet on the floor; one cut
+ * off at the bottom of its picture carries on below the floor. Every sprite
+ * framed this way stands the same height, so the cast comes out in
+ * proportion. `aspect` is the picture's width over its height.
+ */
+export function autoFrame(box: FigureBox, aspect: number): SpriteFrame {
+  const top = clamp(box.top, 0, 0.95);
+  const cut = box.bottom >= CUT_OFF;
+  const bottom = cut ? 1 : clamp(box.bottom, top + 0.05, 1);
+  const size = clamp(AUTO_HEAD / (bottom - top), SIZE_MIN, SIZE_MAX);
+  // The empty space under the feet sinks below the floor.
+  const y = cut ? 0 : -(1 - bottom);
+  // The figure's middle moved to the middle of its place, in frame heights.
+  const middle = (clamp(box.left, 0, 1) + clamp(box.right, 0, 1)) / 2;
+  const x = -(middle - 0.5) * size * (aspect > 0 ? aspect : 0.5);
+  return tidyFrame({ size, distance: 1, x, y, crop: NO_FRAME.crop });
+}

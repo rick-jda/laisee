@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseExpressions } from "./expressions";
-import { describeFrame, frameFor, frameJson, frameLayout, HORIZON, isPlainFrame, NO_FRAME, parseFrame, parseOwnFrame, shownHeight, tidyFrame, withMainFrame } from "./framing";
+import { AUTO_HEAD, autoFrame, describeFrame, frameFor, frameJson, frameLayout, HORIZON, isCropped, isPlainFrame, NO_FRAME, parseFrame, parseOwnFrame, shownHeight, tidyFrame, withMainFrame } from "./framing";
 import { withForm } from "./forms";
 import { personaSpriteLook, spriteFor, spriteLook } from "./sprites";
 import type { Character, SpriteFrame } from "./cards/types";
@@ -118,5 +118,34 @@ describe("sprite framing", () => {
     // A Form with no sprite of its own shows the card's, framed as the card frames it.
     expect(withForm(c, "cloak").spriteFrame).toEqual(base);
     expect(withMainFrame(undefined, base)).toBeUndefined();
+  });
+});
+
+describe("auto framing", () => {
+  it("puts every whole figure's head at the same height, feet on the floor, centred", () => {
+    // Drawn small with empty space below and to the right.
+    const small = autoFrame({ left: 0.2, right: 0.6, top: 0.3, bottom: 0.8 }, 0.5);
+    const big = autoFrame({ left: 0.1, right: 0.9, top: 0.02, bottom: 0.99 * 0.97 }, 0.5);
+    for (const f of [small, big]) {
+      const at = frameLayout(f);
+      expect(f.distance).toBe(1);
+      expect(isCropped(f)).toBe(false);
+      // The figure's top sits at AUTO_HEAD.
+      expect(at.bottom + at.height).toBeGreaterThan(0);
+    }
+    const s = frameLayout(small);
+    // Feet (80% down the picture) on the floor.
+    expect(s.bottom + 0.2 * s.height).toBeCloseTo(0, 2);
+    // Head (30% down) at AUTO_HEAD.
+    expect(s.bottom + 0.7 * s.height).toBeCloseTo(AUTO_HEAD, 2);
+    // Its middle (40% across) moved to the centre: shifted right by 0.1 picture widths.
+    expect(s.shift).toBeCloseTo(0.1 * s.height * 0.5, 2);
+  });
+
+  it("lets a figure cut off at the bottom of its picture carry on below the floor", () => {
+    const f = autoFrame({ left: 0, right: 1, top: 0.1, bottom: 1 }, 0.7);
+    const at = frameLayout(f);
+    expect(f.y).toBe(0);
+    expect(at.bottom + 0.9 * at.height).toBeCloseTo(AUTO_HEAD, 2);
   });
 });

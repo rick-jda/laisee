@@ -9,7 +9,8 @@ import { useStore } from "../store";
 import { PictureMaker, type PictureTarget } from "./PictureMaker";
 import { isNeutral, NO_LIGHTING, parseLighting, parseOwnLighting, type Lighting } from "../../core/lighting";
 import { LightPreview, LightSliders } from "./LightingControls";
-import { describeFrame, frameFor, parseFrame, parseOwnFrame, type SpriteFrame } from "../../core/framing";
+import { findFigure } from "../figureBox";
+import { autoFrame, describeFrame, frameFor, parseFrame, parseOwnFrame, type SpriteFrame } from "../../core/framing";
 import { SpriteFraming, type FrameCompare } from "./SpriteFraming";
 import lacyUrl from "../../assets/test-images/lacy.png";
 
@@ -135,8 +136,12 @@ export function ExpressionsView({
     setAlsoDrafts({});
     if (formId) await saveForm(sprites ? { sprites: tidy } : { expressions: tidy });
     else if (sprites) {
-      if (ownPersona) await savePersona({ ...ownPersona, sprites: tidy });
-      else if (ownCharacter) await saveCharacter({ ...ownCharacter, sprites: tidy });
+      // Read fresh, so a main sprite framing saved a moment ago isn't written back over.
+      const st = useStore.getState();
+      const p = ownPersona && st.personas.find((x) => x.id === id);
+      const c = ownCharacter && st.characters.find((x) => x.id === id);
+      if (p) await savePersona({ ...p, sprites: tidy });
+      else if (c) await saveCharacter({ ...c, sprites: tidy });
     } else if (ownPersona) await savePersona({ ...ownPersona, expressions: tidy });
     else if (ownCard) await saveCard({ ...ownCard, expressions: tidy.length ? tidy : undefined });
     else if (ownCharacter) await saveCharacter({ ...ownCharacter, expressions: tidy });
@@ -286,6 +291,10 @@ export function ExpressionsView({
   };
   /** Saves a sprite's framing. For a variant, null drops its own so it follows the main sprite again. */
   const saveFrame = async (key: string, frame: SpriteFrame | null) => {
+    await saveFrameQuiet(key, frame);
+    setNotice(frame ? "Framing saved." : key === "main" ? "Framing removed." : "Now framed like the main sprite.");
+  };
+  const saveFrameQuiet = async (key: string, frame: SpriteFrame | null) => {
     if (key !== "main") {
       const at = Number(key.slice(1));
       await persist(list.map((e, i) => (i === at ? { ...e, frame: frame ?? undefined } : e)));
@@ -297,7 +306,37 @@ export function ExpressionsView({
       const fresh = useStore.getState().characters.find((c) => c.id === id);
       if (fresh) await saveCharacter({ ...fresh, spriteFrame: parseFrame(frame) ?? undefined });
     }
-    setNotice(frame ? "Framing saved." : key === "main" ? "Framing removed." : "Now framed like the main sprite.");
+  };
+  const [autoAll, setAutoAll] = useState(false);
+  /** Auto-frames the main sprite and every variant: each centred, head at the same height, feet on the floor. */
+  const autoFrameAll = async () => {
+    setAutoAll(true);
+    try {
+      const missed: string[] = [];
+      const mainImage = shownImage(character.avatar);
+      if (mainImage) {
+        const found = await findFigure(mainImage);
+        if (found) await saveFrameQuiet("main", autoFrame(found.box, found.aspect));
+        else missed.push("the main sprite");
+      }
+      const next: Expression[] = [];
+      for (const e of list) {
+        const image = shownImage(e.image);
+        const found = image ? await findFigure(image) : null;
+        if (image && !found) missed.push(expressionKeyword(e.name) || "a variant");
+        next.push(found ? { ...e, frame: autoFrame(found.box, found.aspect) } : e);
+      }
+      if (list.length) await persist(next);
+      const done = (mainImage ? 1 : 0) + list.filter((e) => shownImage(e.image)).length - missed.length;
+      setNotice(
+        `Auto-framed ${done} sprite${done === 1 ? "" : "s"}.` +
+          (missed.length ? ` ${missed.join(", ")} ${missed.length === 1 ? "has" : "have"} no see-through background, so frame ${missed.length === 1 ? "it" : "them"} by hand.` : ""),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAutoAll(false);
+    }
   };
   const frameButton = (key: string, label: string, disabled = false) =>
     sprites ? (
@@ -488,6 +527,18 @@ export function ExpressionsView({
             image={previewOwn}
             saving={Object.keys(lightDrafts).length > 0}
           />
+        )}
+
+        {sprites && (shownImage(character.avatar) || list.some((e) => shownImage(e.image))) && (
+          <div className="auto-frame-all">
+            <button onClick={() => void autoFrameAll()} disabled={autoAll} title="Centre every sprite, heads at the same height, feet on the floor">
+              {autoAll ? "Framing…" : "Auto-frame all sprites"}
+            </button>
+            <span className="muted small">
+              Sets every sprite on this page to the same standard height, centred with its feet on the floor, so {character.name} stands in proportion with
+              other auto-framed characters. Fine-tune any of them with Frame.
+            </span>
+          </div>
         )}
 
         <ul className="expressions-list" ref={listRef}>

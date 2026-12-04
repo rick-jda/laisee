@@ -916,7 +916,6 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .light-preview-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .light-preview-info h2 { margin: 0; font-size: 1em; }
 .light-preview-info p { margin: 0; }
-.light-preview-stage.empty { background: linear-gradient(#5a5a62, #2a2a30); }
 @media (max-width: 720px) {
   .light-preview { flex-direction: column; }
   .light-preview-stage { width: 100%; height: auto; aspect-ratio: 4 / 3; }
@@ -995,9 +994,15 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .framing-slider input[type="range"] { width: 100%; }
 .framing-buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .framing-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.framing-stage.behind-forest { background-size: cover; background-position: center bottom; }
+.framing-behind { display: inline-flex; align-items: center; gap: 8px; }
+.framing-behind .segmented button { padding: 3px 10px; font-size: 13px; }
+.framing-auto-note { grid-column: 1 / -1; margin: 0; }
 .framing-beside-pick { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .framing-crops { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 14px; }
 .framing-readout { margin-left: auto; }
 .framing-foot { display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--border); }
 .framing-foot .spacer { flex: 1; }
 .frame-note { display: block; }
+.auto-frame-all { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+.auto-frame-all .small { flex: 1; min-width: 240px; }

@@ -501,7 +501,6 @@ function AppearanceCard() {
   const backdropOn = useStore((s) => s.backdropOn);
   const backdropStrength = useStore((s) => s.backdropStrength);
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
-  const vnBoxOpacity = useStore((s) => s.vnBoxOpacity);
   const { setAppearance, setThoughts, setLayout } = useStore.getState();
   return (
     <div className="card">
@@ -572,23 +571,6 @@ function AppearanceCard() {
           Location cards get pictures under Narrative cards. Lower the picture strength if text is hard to read; bubbles below 100% let the picture show
           through them.
         </p>
-      </div>
-      <div className="backdrop-settings">
-        <label>
-          <span className="slider-head">
-            Visual novel text box <span className="muted small">{Math.round(vnBoxOpacity * 100)}% dark</span>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={90}
-            step={5}
-            value={Math.round(vnBoxOpacity * 100)}
-            onChange={(e) => void setLayout({ vnBoxOpacity: Number(e.target.value) / 100 })}
-            aria-label="Visual novel text box darkness"
-          />
-        </label>
-        <p className="muted small">How much the text box darkens the scene and sprites behind it in the Visual Novel view (switch views in the Scene pane).</p>
       </div>
     </div>
   );

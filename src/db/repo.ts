@@ -2,6 +2,7 @@ import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, Expression, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
+import { formsJson, parseForms, type FormMap, type FormPicks } from "../core/forms";
 import { parseLink } from "../core/npcLink";
 import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRATOR_SYSTEM_PROMPTS } from "../core/narrator";
@@ -23,6 +24,8 @@ export interface Story {
   moods: MoodMap;
   /** Whose inner thoughts the thoughts box follows, by name; empty is Auto. */
   thoughtsFocus: string;
+  /** The Form the player picked, by character or NPC card id; missing is Auto. */
+  forms: FormPicks;
   createdAt: number;
   updatedAt: number;
 }
@@ -46,6 +49,11 @@ export interface Message {
    * portrait a message showed once newer messages arrive.
    */
   moods?: string[];
+  /**
+   * The Forms in effect when each version was written, by character or NPC
+   * card id (same order as swipes). Only characters with Forms are in it.
+   */
+  forms?: FormMap[];
 }
 
 /** The mood saved with the message's active version, or "". */
@@ -53,9 +61,23 @@ export function messageMood(m: Message): string {
   return m.moods?.[m.activeSwipe] ?? "";
 }
 
+/** The Forms saved with the message's active version, if any. */
+export function messageForms(m: Message): FormMap | undefined {
+  const f = m.forms?.[m.activeSwipe];
+  return f && Object.keys(f).length ? f : undefined;
+}
+
 /** The meta column for a message: only what's set. */
-function metaJson(moods: string[] | undefined): string {
-  return moods?.some((x) => x) ? JSON.stringify({ moods }) : "{}";
+function metaJson(moods: string[] | undefined, forms?: FormMap[]): string {
+  const meta: { moods?: string[]; forms?: FormMap[] } = {};
+  if (moods?.some((x) => x)) meta.moods = moods;
+  if (forms?.some((f) => f && Object.keys(f).length)) meta.forms = forms;
+  return JSON.stringify(meta);
+}
+
+/** Forms lined up with swipes, padded with {}. */
+function padForms(forms: FormMap[] | undefined, length: number): FormMap[] {
+  return Array.from({ length }, (_, i) => forms?.[i] ?? {});
 }
 
 /** Moods lined up with swipes, padded with "". */
@@ -144,6 +166,7 @@ export class Repo {
       tone: "",
       moods: {},
       thoughtsFocus: "",
+      forms: {},
       createdAt: t,
       updatedAt: t,
     };
@@ -181,7 +204,7 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "tone" | "moods" | "thoughtsFocus">>,
+    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "tone" | "moods" | "thoughtsFocus" | "forms">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
@@ -192,12 +215,13 @@ export class Repo {
       tone: "tone",
       moods: "moods",
       thoughtsFocus: "thoughts_focus",
+      forms: "forms",
     };
     const sets: string[] = [];
     const params: unknown[] = [id];
     for (const [key, value] of Object.entries(fields)) {
       if (value === undefined || !(key in columns)) continue;
-      params.push(key === "moods" ? JSON.stringify(value) : value);
+      params.push(key === "moods" || key === "forms" ? JSON.stringify(value) : value);
       sets.push(`${columns[key]} = $${params.length}`);
     }
     params.push(this.now());
@@ -222,7 +246,7 @@ export class Repo {
     return rows.map(toMessage);
   }
 
-  async addMessage(storyId: string, role: Role, text: string, parentId: string | null, mood = ""): Promise<Message> {
+  async addMessage(storyId: string, role: Role, text: string, parentId: string | null, mood = "", forms?: FormMap): Promise<Message> {
     const message: Message = {
       id: newId(),
       storyId,
@@ -232,18 +256,19 @@ export class Repo {
       activeSwipe: 0,
       createdAt: this.now(),
       ...(mood ? { moods: [mood] } : {}),
+      ...(forms && Object.keys(forms).length ? { forms: [forms] } : {}),
     };
     await this.db.execute(
       `INSERT INTO messages (id, story_id, parent_id, role, swipes, active_swipe, created_at, meta)
        VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`,
-      [message.id, storyId, parentId, role, JSON.stringify(message.swipes), message.createdAt, metaJson(message.moods)],
+      [message.id, storyId, parentId, role, JSON.stringify(message.swipes), message.createdAt, metaJson(message.moods, message.forms)],
     );
     await this.db.execute("UPDATE stories SET updated_at = $2 WHERE id = $1", [storyId, message.createdAt]);
     return message;
   }
 
-  /** Replaces the text of the message's active swipe; with `mood`, also the mood saved with it. */
-  async setMessageText(message: Message, text: string, mood?: string): Promise<Message> {
+  /** Replaces the text of the message's active swipe; with `mood` or `forms`, also what's saved with it. */
+  async setMessageText(message: Message, text: string, mood?: string, forms?: FormMap): Promise<Message> {
     const swipes = message.swipes.slice();
     swipes[message.activeSwipe] = text;
     let moods = message.moods;
@@ -251,20 +276,26 @@ export class Repo {
       moods = padMoods(message.moods, swipes.length);
       moods[message.activeSwipe] = mood;
     }
-    await this.db.execute("UPDATE messages SET swipes = $2, meta = $3 WHERE id = $1", [message.id, JSON.stringify(swipes), metaJson(moods)]);
-    return { ...message, swipes, ...(moods ? { moods } : {}) };
+    let savedForms = message.forms;
+    if (forms !== undefined) {
+      savedForms = padForms(message.forms, swipes.length);
+      savedForms[message.activeSwipe] = forms;
+    }
+    await this.db.execute("UPDATE messages SET swipes = $2, meta = $3 WHERE id = $1", [message.id, JSON.stringify(swipes), metaJson(moods, savedForms)]);
+    return { ...message, swipes, ...(moods ? { moods } : {}), ...(savedForms ? { forms: savedForms } : {}) };
   }
 
   /** Adds a new alternative reply and shows it, with the mood in effect when it was written. */
-  async addSwipe(message: Message, text: string, mood = ""): Promise<Message> {
+  async addSwipe(message: Message, text: string, mood = "", forms: FormMap = {}): Promise<Message> {
     const swipes = [...message.swipes, text];
     const moods = [...padMoods(message.moods, message.swipes.length), mood];
-    const updated = { ...message, swipes, activeSwipe: swipes.length - 1, moods };
+    const savedForms = [...padForms(message.forms, message.swipes.length), forms];
+    const updated = { ...message, swipes, activeSwipe: swipes.length - 1, moods, forms: savedForms };
     await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3, meta = $4 WHERE id = $1", [
       message.id,
       JSON.stringify(swipes),
       updated.activeSwipe,
-      metaJson(moods),
+      metaJson(moods, savedForms),
     ]);
     return updated;
   }
@@ -280,15 +311,16 @@ export class Repo {
     if (message.swipes.length < 2) return message;
     const swipes = message.swipes.filter((_, i) => i !== index);
     const moods = message.moods && padMoods(message.moods, message.swipes.length).filter((_, i) => i !== index);
+    const forms = message.forms && padForms(message.forms, message.swipes.length).filter((_, i) => i !== index);
     const a = message.activeSwipe;
     const activeSwipe = a > index ? a - 1 : Math.min(a, swipes.length - 1);
     await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3, meta = $4 WHERE id = $1", [
       message.id,
       JSON.stringify(swipes),
       activeSwipe,
-      metaJson(moods),
+      metaJson(moods, forms),
     ]);
-    return { ...message, swipes, activeSwipe, ...(moods ? { moods } : {}) };
+    return { ...message, swipes, activeSwipe, ...(moods ? { moods } : {}), ...(forms ? { forms } : {}) };
   }
 
   async deleteMessage(id: string): Promise<void> {
@@ -311,8 +343,8 @@ export class Repo {
     await this.db.execute(
       `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
          example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
-         tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20)
+         tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites, forms)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
          personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
          alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
@@ -320,7 +352,7 @@ export class Repo {
          creator_notes = excluded.creator_notes, creator = excluded.creator,
          character_version = excluded.character_version, tags = excluded.tags, avatar = excluded.avatar,
          expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at,
-         sprite = excluded.sprite, sprites = excluded.sprites`,
+         sprite = excluded.sprite, sprites = excluded.sprites, forms = excluded.forms`,
       [
         c.id,
         c.name,
@@ -342,6 +374,7 @@ export class Repo {
         t,
         c.sprite ?? "",
         JSON.stringify(c.sprites ?? []),
+        formsJson(c),
       ],
     );
   }
@@ -537,6 +570,7 @@ interface StoryRow {
   tone: string;
   moods: string;
   thoughts_focus?: string;
+  forms?: string;
   created_at: number;
   updated_at: number;
 }
@@ -561,6 +595,7 @@ interface CharacterRow {
   source_data: string;
   sprite?: string;
   sprites?: string;
+  forms?: string;
 }
 
 interface CardRow {
@@ -624,6 +659,7 @@ const toStory = (r: StoryRow): Story => ({
   tone: r.tone ?? "",
   moods: parseMoods(r.moods),
   thoughtsFocus: r.thoughts_focus ?? "",
+  forms: parsePicks(r.forms),
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });
@@ -647,7 +683,35 @@ function toMessage(r: MessageRow): Message {
     activeSwipe: active,
     createdAt: Number(r.created_at),
     ...readMoods(r.meta, swipes.length),
+    ...readForms(r.meta, swipes.length),
   };
+}
+
+/** The saved forms from a message's meta column, ignoring anything malformed. */
+function readForms(meta: string | null | undefined, length: number): { forms?: FormMap[] } {
+  try {
+    const v: unknown = JSON.parse(meta || "{}");
+    const list = v && typeof v === "object" ? (v as { forms?: unknown }).forms : undefined;
+    if (!Array.isArray(list)) return {};
+    const forms = padForms(list.map(stringMap), length);
+    return forms.some((f) => Object.keys(f).length) ? { forms } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A story's form picks, ignoring anything malformed. */
+function parsePicks(json: string | undefined): FormPicks {
+  try {
+    return stringMap(JSON.parse(json || "{}"));
+  } catch {
+    return {};
+  }
+}
+
+function stringMap(v: unknown): Record<string, string> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "string" && x)) as Record<string, string>;
 }
 
 /** The saved moods from a message's meta column, ignoring anything malformed. */
@@ -681,6 +745,7 @@ const toCharacter = (r: CharacterRow): Character => ({
   avatar: r.avatar,
   expressions: parseExpressions(r.expressions),
   ...spriteFields(r.sprite, r.sprites),
+  ...parseForms(r.forms),
   sourceData: jsonObject(r.source_data),
 });
 

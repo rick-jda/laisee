@@ -538,7 +538,7 @@ button.card-chip:hover { border-color: var(--accent); }
 .expression-info input.invalid { border-color: var(--danger); }
 .expression-info .remove { align-self: flex-start; width: auto; margin-top: auto; padding-left: 0; color: var(--danger); }
 .field-note.warn { color: var(--danger); }
-.expression-buttons { display: flex; gap: 4px; margin-top: auto; }
+.expression-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; }
 .expression-buttons .remove { margin-top: 0; }
 
 /* Make pictures (Draw Things) on the Expressions screen */
@@ -778,3 +778,25 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .new-card-option:hover, .new-card-option:focus-visible { border-color: var(--accent); }
 .new-card-option.persona-option { background: color-mix(in srgb, #0891b2 8%, var(--bg)); }
 .new-card-dialog .section-label { padding: 2px 0 0; }
+
+/* Forms: other looks or selves of a character (see core/forms.ts). */
+.forms-editor { display: flex; flex-direction: column; gap: 10px; }
+.forms-default { max-width: 260px; }
+.form-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; background: var(--panel); }
+.form-card summary { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.form-card summary img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+.form-dot { width: 28px; height: 28px; border-radius: 50%; background: var(--border); display: inline-block; }
+.form-body { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 4px; }
+.form-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.form-pictures { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.form-secret { display: flex; flex-direction: column; gap: 6px; padding-left: 24px; }
+.form-inherited { margin-top: 18px; }
+.form-inherited h2 { font-size: 15px; margin: 0; color: var(--fg, inherit); }
+.expression-card.inherited { opacity: 0.85; border-style: dashed; }
+.expression-card.inherited .expression-img { cursor: default; }
+.expression-img img.inherited { opacity: 0.55; }
+.expression-info strong .pill { margin-left: 8px; font-weight: 500; }
+.tm-forms .mood-readout { margin-left: 2px; }
+@media (max-width: 720px) { .form-row { grid-template-columns: 1fr; } }
+.expression-buttons .small-btn { white-space: nowrap; }
+.expression-info > .pill { align-self: flex-start; }

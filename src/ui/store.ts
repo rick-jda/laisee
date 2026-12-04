@@ -22,7 +22,8 @@ import { faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
-import { messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
+import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
+import { formTargetsFor, formsAfterReply, formsNow, type FormMap, type FormTarget } from "../core/forms";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 
 const ACTIVE_PROFILE = "activeProfileId";
@@ -84,9 +85,9 @@ export type View =
   | { name: "characters" }
   | { name: "character"; id: string | null }
   /** A character's expressions, a persona's when persona is true, or a location card's pictures when location is true. */
-  | { name: "expressions"; id: string; persona?: boolean; location?: boolean }
-  /** A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true. */
-  | { name: "sprites"; id: string; persona?: boolean }
+  | { name: "expressions"; id: string; persona?: boolean; location?: boolean; form?: string }
+  /** A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true. form: one of the character's Forms. */
+  | { name: "sprites"; id: string; persona?: boolean; form?: string }
   /**
    * id opens that card or persona; create: "persona" opens a new persona, filled in
    * from the character `from` when given.
@@ -223,6 +224,8 @@ interface State {
   setTone(tone: string): Promise<void>;
   /** Sets a character's or NPC's mood in the open story; "" is Auto. */
   setMood(targetId: string, mood: string): Promise<void>;
+  /** Picks a character's or NPC's Form in the open story; "" is Auto. */
+  setForm(targetId: string, formId: string): Promise<void>;
   /**
    * Switches whose inner thoughts the thoughts box follows in this story (a
    * name; empty is Auto). The model is asked for that character's thoughts
@@ -374,12 +377,24 @@ export const useStore = create<State>((set, get) => {
     const story = activeStory();
     const speaker = story ? storyCharacter(story.characterId, get().characters) : null;
     const mood = story && speaker ? (story.moods[speaker.id] ?? "").trim() : "";
-    if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood);
+    // The Forms in effect after this reply: the player's pick, or on Auto a switch the model tagged.
+    const targets = story ? storyFormTargets(story) : [];
+    const earlier = get().messages.slice(0, Math.max(0, get().messages.findIndex((m) => m.id === target.id)));
+    const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
+    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets) : {};
+    if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
     else if (mode === "continue") {
-      finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target));
-    } else finalMsg = await repo.setMessageText(target, added, mood);
+      finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
+    } else finalMsg = await repo.setMessageText(target, added, mood, forms);
     set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null });
     return messageText(finalMsg);
+  }
+
+  /** Everyone in the story with Forms (see core/forms). */
+  function storyFormTargets(story: Story): FormTarget[] {
+    const { characters, cards, storyCardIds } = get();
+    const attached = new Set(storyCardIds);
+    return formTargetsFor(storyCharacter(story.characterId, characters), cards.filter((c) => attached.has(c.id)), characters, isNarrator);
   }
 
   /** Runs fn as if the given message (and anything after it) weren't in the chat yet. */
@@ -1267,6 +1282,23 @@ export const useStore = create<State>((set, get) => {
       await get().updateStory({ tone: tone.trim() });
     },
 
+    async setForm(targetId, formId) {
+      const story = activeStory();
+      if (!story) return;
+      const was = story.forms[targetId];
+      const forms = { ...story.forms };
+      if (formId) forms[targetId] = formId;
+      else delete forms[targetId];
+      await get().updateStory({ forms });
+      // Back to Auto from a picked form: the story carries on in that form, so the latest
+      // reply keeps it (it was showing it already) and the model switches from there.
+      const last = [...get().messages].reverse().find((m) => m.role === "assistant");
+      if (!formId && was && last && !get().streamingId && messageForms(last)?.[targetId] !== was) {
+        const updated = await (await getRepo()).setMessageText(last, rawMessageText(last), undefined, { ...messageForms(last), [targetId]: was });
+        set({ messages: get().messages.map((m) => (m.id === last.id ? updated : m)) });
+      }
+    },
+
     async setMood(targetId, mood) {
       const story = activeStory();
       if (!story) return;
@@ -1325,7 +1357,12 @@ export const useStore = create<State>((set, get) => {
         .filter((m) => m.id !== get().streamingId)
         .map((m) => ({ role: m.role, content: rawMessageText(m) }));
       if (extraUserText) history.push({ role: "user", content: extraUserText });
+      const formTargets = storyFormTargets(story);
+      const shown = messages.filter((m) => m.id !== get().streamingId);
       return buildPrompt({
+        formTargets,
+        forms: formsNow(shown.map(messageForms), story.forms, formTargets),
+        formPicks: story.forms,
         character: storyCharacter(story.characterId, characters),
         persona: personas.find((p) => p.id === story.personaId) ?? null,
         cards: cards.filter((c) => attached.has(c.id)),

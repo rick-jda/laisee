@@ -6,6 +6,8 @@ import { npcsOnStage, personaSpriteFor, spriteFor } from "../../core/sprites";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { useStore } from "../store";
+import { useStoryForms } from "../forms";
+import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
 import { SceneBackdrop } from "./SceneBackdrop";
@@ -42,6 +44,7 @@ export function VisualNovel() {
   const [editing, setEditing] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [boxHidden, setBoxHidden] = useState(false);
+  const forms = useStoryForms();
 
   const character = storyCharacter(story.characterId, characters);
   const persona = personas.find((p) => p.id === story.personaId);
@@ -68,14 +71,15 @@ export function VisualNovel() {
       const image = personaSpriteFor(persona, lastUser ? messageText(lastUser) : "", story.moods[persona.id] ?? "");
       if (image) out.push({ key: `me:${persona.id}`, name: persona.name, image, role: "me" });
     }
-    const main = spriteFor(character, replyRaw, character ? (story.moods[character.id] ?? "") : "");
+    const main = spriteFor(character && withForm(character, forms.now[character.id]), replyRaw, character ? (story.moods[character.id] ?? "") : "");
     const attached = new Set(storyCardIds);
     const npcs = npcsOnStage(
       cards.filter((c) => attached.has(c.id)),
       lastReply ? fillMacros(messageText(lastReply), names) : "",
     )
       .map((c) => {
-        const looks = npcLooks(c, characters, personas);
+        const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
+        const looks = looksInForm(npcLooks(c, characters, personas), src, forms.now[c.id]);
         return { key: `npc:${c.id}`, name: c.title, image: spriteFor(looks, "", story.moods[c.id] ?? ""), role: "npc" as const };
       })
       .filter((f) => f.image);
@@ -85,9 +89,10 @@ export function VisualNovel() {
     if (npcs[1]) out.push(npcs[1]);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastReply, lastUser, character, persona, cards, storyCardIds, characters, personas, story.moods, showMe]);
+  }, [lastReply, lastUser, character, persona, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
 
-  const speaker = !shown ? "" : isUser ? userName : narrator ? "" : charName;
+  // A character in a Form is named as that Form shows them ("Sir Ashby").
+  const speaker = !shown ? "" : isUser ? userName : narrator ? "" : character && forms.now[character.id] ? formDisplayName(character, forms.now[character.id]) : charName;
   const altLabel = index === 0 && !isUser ? "greetings" : "versions";
 
   return (

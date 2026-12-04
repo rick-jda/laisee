@@ -30,6 +30,7 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
 - **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently. The summarizer exists already for personas (`src/core/persona.ts`, used by "Create persona from character card" and Quick start's Play as); generalize it to any field and limit.
 - **Export as CharX.** Write the zip format too, for apps that prefer it over PNG.
 - **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
+- **Forms follow-ups.** Forms (a character's other looks or selves, `src/core/forms.ts`) work on character cards and on NPC cards linked to one. Not yet: Forms on personas and on plain NPC cards; carrying Forms in exported cards (a `laisee_forms` extension on V3, like `laisee_also`); and a "who knows" list that updates itself when a character learns the secret in the story.
 
 ## Expressions
 

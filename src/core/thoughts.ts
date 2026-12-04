@@ -1,4 +1,5 @@
 import { faceTag, stripFace } from "./expressions";
+import { stripForms } from "./forms";
 import type { ChatTurn } from "./types";
 
 /**
@@ -73,7 +74,7 @@ export function stripReasoning(text: string): string {
  * Reasoning blocks are dropped from all of them.
  */
 export function splitReply(raw: string): { text: string; thought: Thought | null; face: string } {
-  const { text: clean, face } = stripFace(stripReasoning(raw));
+  const { text: clean, face } = stripFace(stripForms(stripReasoning(raw)).text);
   let body: string | null = null;
   let tagName = "";
   const text = clean

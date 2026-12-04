@@ -83,11 +83,45 @@ export interface Character {
   sprite?: string;
   /** Sprite variants, picked by the same keywords and moods as expressions (see core/sprites). */
   sprites?: Expression[];
+  /** The character's own pronouns ("she/her"), used when they have Forms. Optional. */
+  pronouns?: string;
+  /**
+   * Other forms of the character (a disguise, a transformation), each with its
+   * own optional name, pronouns, personality, appearance and pictures; what a
+   * Form leaves empty is the card's (see core/forms). Optional.
+   */
+  forms?: CharacterForm[];
   /**
    * The card's original data object, kept so export can return every field
    * LAISEE doesn't edit (extensions, V3 assets, and so on) unchanged.
    */
   sourceData: Record<string, unknown>;
+}
+
+/**
+ * One Form of a character. Every field but id and name is optional; empty
+ * ones are the default card's. A picture of NO_IMAGE ("none") means no
+ * picture, rather than the default's.
+ */
+export interface CharacterForm {
+  id: string;
+  /** What the Form is called in menus and by the model: "Disguise", "Werewolf". */
+  name: string;
+  /** What others call the character while in it: "Sir Ashby". Empty keeps the card's name. */
+  displayName?: string;
+  pronouns?: string;
+  personality?: string;
+  appearance?: string;
+  avatar?: string;
+  expressions?: Expression[];
+  sprite?: string;
+  sprites?: Expression[];
+  /** A secret identity: only those in knownBy know who it really is. */
+  secret?: boolean;
+  /** Names of those who know, with {{user}} for the player's persona. */
+  knownBy?: string[];
+  /** Anything else about the secret: "the innkeeper suspects". */
+  knownNote?: string;
 }
 
 /** One extra portrait for a character. */

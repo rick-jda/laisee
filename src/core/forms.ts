@@ -1,0 +1,396 @@
+import type { Character, CharacterForm, Expression } from "./cards/types";
+import { expressionKeyword, NO_IMAGE } from "./expressions";
+
+/**
+ * Forms: one character card, several distinct looks or selves. A woman
+ * disguised as a man, a werewolf, a knight in full armour. Each Form can have
+ * its own name and pronouns while in it, personality, appearance, portraits
+ * and sprites. Anything a Form leaves empty is the default card's.
+ *
+ * The Form in effect is told to the model with each reply ("Current form: …"),
+ * with its secret if it has one: who knows the real identity, so everyone else
+ * treats the Form as who it appears to be.
+ *
+ * The player picks a Form in the chat header, or leaves it on Auto. On Auto the
+ * model may switch it with a hidden tag,
+ *
+ *   <laisee-form>Elinor: Disguise</laisee-form>
+ *
+ * which the app strips from the chat. Each reply saves the Forms in effect
+ * when it was written, so older portraits keep the look they had.
+ *
+ * A character with no Forms gets none of this: no line in the prompt, no
+ * switcher, nothing in the editor but the button to add one.
+ */
+
+export const FORM_TAG = "laisee-form";
+/** The default form's id: the card as it is. */
+export const DEFAULT_FORM = "default";
+/** Stands for the player's persona in a Form's "who knows" list. */
+export const USER_KNOWS = "{{user}}";
+/** Most Forms one character can have, besides the default. */
+export const MAX_FORMS = 12;
+
+/** A Form's picks per story, by character or NPC card id: a form id, or missing for Auto. */
+export type FormPicks = Record<string, string>;
+/** The forms in effect, by character or NPC card id. */
+export type FormMap = Record<string, string>;
+
+/** The Forms someone can switch between: the story's character, or an NPC card that follows a character card. */
+export interface FormTarget {
+  /** The character's id, or the NPC card's id. */
+  id: string;
+  /** The name the story knows them by. */
+  name: string;
+  character: Character;
+}
+
+/** True when the character has at least one Form besides the default. */
+export function hasForms(c: Pick<Character, "forms"> | null | undefined): boolean {
+  return !!c?.forms?.some((f) => f.name.trim());
+}
+
+/** The Forms with a name, in order. */
+export function namedForms(c: Pick<Character, "forms"> | null | undefined): CharacterForm[] {
+  return (c?.forms ?? []).filter((f) => f.name.trim());
+}
+
+/** A Form by id, or null for the default (or one that no longer exists). */
+export function formById(c: Pick<Character, "forms"> | null | undefined, id: string | undefined): CharacterForm | null {
+  if (!id || id === DEFAULT_FORM) return null;
+  return namedForms(c).find((f) => f.id === id) ?? null;
+}
+
+/** The name shown for a form in menus: "Default" or the Form's own name. */
+export function formLabel(c: Pick<Character, "forms"> | null | undefined, id: string | undefined): string {
+  return formById(c, id)?.name.trim() || "Default";
+}
+
+/** What the character is called while in a form: the Form's display name, else the card's name. */
+export function formDisplayName(c: Pick<Character, "name" | "forms">, id: string | undefined): string {
+  return formById(c, id)?.displayName?.trim() || c.name.trim();
+}
+
+/** The pronouns for a form: the Form's own, else the card's, else "". */
+export function formPronouns(c: Pick<Character, "forms" | "pronouns">, id: string | undefined): string {
+  return formById(c, id)?.pronouns?.trim() || c.pronouns?.trim() || "";
+}
+
+/**
+ * Pictures for a Form: its own first, then the default card's under keywords
+ * the Form doesn't have. A Form's picture keeps the default's "also matches"
+ * words when it has none of its own. A "No image" entry stays "No image", so a
+ * Form can turn off one of the default's pictures without drawing a new one.
+ */
+export function mergeLooks(own: Expression[] | undefined, base: Expression[] | undefined): Expression[] {
+  const mine = own ?? [];
+  const keys = new Set(mine.map((e) => expressionKeyword(e.name)).filter(Boolean));
+  const baseByKey = new Map((base ?? []).map((e) => [expressionKeyword(e.name), e] as const));
+  const merged = mine.map((e) => {
+    const also = e.also?.length ? e.also : baseByKey.get(expressionKeyword(e.name))?.also;
+    return also?.length ? { ...e, also } : e;
+  });
+  return [...merged, ...(base ?? []).filter((e) => !keys.has(expressionKeyword(e.name)))];
+}
+
+/**
+ * The character as it is in a form: the Form's personality and pictures where
+ * it has them, the card's everywhere else. The default form is the card itself.
+ */
+export function withForm<C extends Character>(c: C, id: string | undefined): C {
+  const f = formById(c, id);
+  if (!f) return c;
+  return {
+    ...c,
+    personality: f.personality?.trim() ? f.personality : c.personality,
+    avatar: f.avatar || c.avatar,
+    expressions: mergeLooks(f.expressions, c.expressions),
+    sprite: f.sprite || c.sprite || "",
+    sprites: mergeLooks(f.sprites, c.sprites),
+  };
+}
+
+/** Pictures in the NPC shape (see npcLooks), dressed in a form. */
+export function looksInForm<L extends { avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[] }>(
+  looks: L,
+  c: Character | null,
+  id: string | undefined,
+): L {
+  const f = c ? formById(c, id) : null;
+  if (!f) return looks;
+  return {
+    ...looks,
+    avatar: f.avatar || looks.avatar,
+    expressions: mergeLooks(f.expressions, looks.expressions),
+    sprite: f.sprite || looks.sprite,
+    sprites: mergeLooks(f.sprites, looks.sprites),
+  };
+}
+
+/** Reads the stored forms column: `{ pronouns, forms }`, ignoring anything malformed. */
+export function parseForms(json: string | null | undefined): { pronouns?: string; forms?: CharacterForm[] } {
+  try {
+    const v: unknown = JSON.parse(json || "{}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const o = v as { pronouns?: unknown; forms?: unknown };
+    const pronouns = typeof o.pronouns === "string" && o.pronouns.trim() ? o.pronouns : undefined;
+    const forms = Array.isArray(o.forms) ? o.forms.map(cleanForm).filter((f): f is CharacterForm => !!f) : [];
+    return { ...(pronouns ? { pronouns } : {}), ...(forms.length ? { forms } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+/** The forms column for a character: only what's set. */
+export function formsJson(c: Pick<Character, "forms" | "pronouns">): string {
+  const forms = c.forms ?? [];
+  const pronouns = c.pronouns?.trim() ?? "";
+  if (!forms.length && !pronouns) return "{}";
+  return JSON.stringify({ ...(pronouns ? { pronouns } : {}), ...(forms.length ? { forms } : {}) });
+}
+
+function cleanForm(v: unknown): CharacterForm | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.id !== "string" || !o.id || o.id === DEFAULT_FORM || typeof o.name !== "string") return null;
+  const str = (k: string) => (typeof o[k] === "string" && (o[k] as string) ? { [k]: o[k] as string } : {});
+  const pics = (k: string) => {
+    const list = Array.isArray(o[k])
+      ? (o[k] as unknown[]).filter((e): e is Expression => !!e && typeof e === "object" && typeof (e as Expression).name === "string" && typeof (e as Expression).image === "string")
+      : [];
+    return list.length ? { [k]: list } : {};
+  };
+  const knownBy = Array.isArray(o.knownBy) ? o.knownBy.filter((x): x is string => typeof x === "string" && !!x.trim()) : [];
+  return {
+    id: o.id,
+    name: o.name,
+    ...str("displayName"),
+    ...str("pronouns"),
+    ...str("personality"),
+    ...str("appearance"),
+    ...str("avatar"),
+    ...pics("expressions"),
+    ...str("sprite"),
+    ...pics("sprites"),
+    ...(o.secret === true ? { secret: true } : {}),
+    ...(knownBy.length ? { knownBy } : {}),
+    ...str("knownNote"),
+  };
+}
+
+// The tag, anywhere in a reply: "<laisee-form>Elinor: Disguise</laisee-form>".
+const TAG_RE = new RegExp(`<${FORM_TAG}>\\s*([^<>\\n]{0,120}?)\\s*</${FORM_TAG}>[ \\t]*\\n?`, "gi");
+// Closing tag forgotten but the line ended: "<laisee-form>Disguise\n".
+const OPEN_LINE_RE = new RegExp(`<${FORM_TAG}>\\s*([^<>\\n]{1,120}?)\\s*\\n`, "gi");
+// Still streaming in at the end: an opening tag, or the start of one.
+const TAIL_RE = new RegExp(`<${FORM_TAG}>[^\\n]*$|<${prefixPattern(FORM_TAG)}$`, "i");
+
+/** A form switch the model asked for: who (may be empty) and the form's name. */
+export interface FormSwitch {
+  who: string;
+  form: string;
+}
+
+/** Takes the form tags out of a reply. Returns the text and every switch named, in order. */
+export function stripForms(raw: string): { text: string; switches: FormSwitch[] } {
+  const switches: FormSwitch[] = [];
+  const read = (_: string, body: string) => {
+    const b = body.trim();
+    const colon = b.indexOf(":");
+    if (b) switches.push(colon > 0 ? { who: b.slice(0, colon).trim(), form: b.slice(colon + 1).trim() } : { who: "", form: b });
+    return "";
+  };
+  let text = raw.replace(TAG_RE, read).replace(OPEN_LINE_RE, read);
+  if (text.includes("<")) text = text.replace(TAIL_RE, "");
+  return { text, switches };
+}
+
+/** "abc" → "(?:a(?:b(?:c)?)?)?" so a half-written tag can be matched. */
+function prefixPattern(word: string): string {
+  return [...word].reduceRight((acc, ch) => `(?:${ch.replace(/[-]/g, "\\-")}${acc})?`, "");
+}
+
+/** The form a name means for a character: a Form's name or display name, or the default ("default", "normal", the card's name). */
+export function resolveForm(c: Character, name: string): string | null {
+  const n = name.trim().toLowerCase().replace(/[.!]+$/, "");
+  if (!n) return null;
+  const forms = namedForms(c);
+  const hit =
+    forms.find((f) => f.name.trim().toLowerCase() === n) ??
+    forms.find((f) => f.displayName?.trim().toLowerCase() === n) ??
+    forms.find((f) => namesMatch(f.name, n));
+  if (hit) return hit.id;
+  if (["default", "normal", "true form", "own form", "original", "none", "self", "herself", "himself", "themself", "themselves"].includes(n)) return DEFAULT_FORM;
+  if (namesMatch(c.name, n)) return DEFAULT_FORM;
+  return null;
+}
+
+/** Who a switch is for: the target named, or, with no name, the only one with a Form by that name. */
+function switchTarget(s: FormSwitch, targets: FormTarget[]): { target: FormTarget; form: string } | null {
+  if (s.who) {
+    const t = targets.find((x) => namesMatch(x.name, s.who) || namedForms(x.character).some((f) => f.displayName && namesMatch(f.displayName, s.who)));
+    const form = t ? resolveForm(t.character, s.form) : null;
+    return t && form ? { target: t, form } : null;
+  }
+  const hits = targets.map((t) => ({ target: t, form: resolveForm(t.character, s.form) })).filter((h): h is { target: FormTarget; form: string } => !!h.form);
+  // "default" fits everyone; with one target it's clear who.
+  if (hits.length === 1) return hits[0]!;
+  return targets.length === 1 && hits[0] ? hits[0] : null;
+}
+
+/**
+ * The forms in effect after a reply: a picked form stays; on Auto, a tag in
+ * the reply switches it; otherwise it stays as it was before the reply.
+ */
+export function formsAfterReply(raw: string, before: FormMap, picks: FormPicks, targets: FormTarget[]): FormMap {
+  const out: FormMap = {};
+  const switched: FormMap = {};
+  for (const s of stripForms(raw).switches) {
+    const hit = switchTarget(s, targets);
+    if (hit) switched[hit.target.id] = hit.form;
+  }
+  for (const t of targets) {
+    const pick = picks[t.id];
+    out[t.id] = pick && (pick === DEFAULT_FORM || formById(t.character, pick)) ? pick : (switched[t.id] ?? before[t.id] ?? DEFAULT_FORM);
+  }
+  return out;
+}
+
+/**
+ * The forms in effect now: the player's pick, else the newest form saved with
+ * a reply, else the default.
+ */
+export function formsNow(saved: (FormMap | undefined)[], picks: FormPicks, targets: FormTarget[]): FormMap {
+  const out: FormMap = {};
+  for (const t of targets) {
+    const pick = picks[t.id];
+    if (pick && (pick === DEFAULT_FORM || formById(t.character, pick))) {
+      out[t.id] = pick;
+      continue;
+    }
+    let found = DEFAULT_FORM;
+    for (let i = saved.length - 1; i >= 0; i--) {
+      const v = saved[i]?.[t.id];
+      if (v) {
+        found = v === DEFAULT_FORM || formById(t.character, v) ? v : DEFAULT_FORM;
+        break;
+      }
+    }
+    out[t.id] = found;
+  }
+  return out;
+}
+
+function listNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Who knows a Form's secret, as written in the prompt ({{user}} is filled in later). */
+export function knowers(f: CharacterForm): string[] {
+  return (f.knownBy ?? []).map((k) => k.trim()).filter(Boolean);
+}
+
+/**
+ * The lines that tell the model which form someone is in, for the character's
+ * section of the prompt (or an NPC's card). Empty for a character with no Forms.
+ */
+export function formLines(c: Character, id: string | undefined, storyName = c.name): string[] {
+  if (!hasForms(c)) return [];
+  const name = storyName.trim() || c.name.trim();
+  const f = formById(c, id);
+  const pronouns = formPronouns(c, id);
+  if (!f) return [`Current form: Default, ${name} as ${pronounsSelf(c.pronouns)}${pronouns ? ` (${pronouns})` : ""}.`];
+  const shown = f.displayName?.trim() || name;
+  const lines = [
+    `Current form: ${f.name.trim()}${shown !== name ? `. ${name} is appearing as ${shown}` : ""}${pronouns ? ` (${pronouns})` : ""}.`,
+  ];
+  if (f.appearance?.trim()) lines.push(`Appearance in this form: ${f.appearance.trim()}`);
+  if (f.secret) {
+    const who = knowers(f);
+    const truth = `${shown === name ? `this form of ${name}` : shown} is really ${name}`;
+    const own = c.pronouns?.trim();
+    lines.push(
+      who.length
+        ? `This form is a secret. Only ${listNames(who)} know${who.length === 1 && who[0] !== USER_KNOWS ? "s" : ""} that ${truth}.`
+        : `This form is a secret. Nobody else knows that ${truth}.`,
+      `Everyone else believes ${shown} is exactly who they appear to be, and treats them that way${shown !== name ? `, calling them ${shown}` : ""}${pronouns ? ` and using ${pronouns}` : ""}${own && own !== pronouns ? `, never ${own}` : ""}.`,
+    );
+    if (f.knownNote?.trim()) lines.push(`About the secret: ${f.knownNote.trim()}`);
+  }
+  return lines;
+}
+
+function pronounsSelf(p: string | undefined): string {
+  const first = (p ?? "").toLowerCase().split(/[/\s,]+/)[0];
+  return first === "he" ? "himself" : first === "she" ? "herself" : first === "it" ? "itself" : "themselves";
+}
+
+/** A short reminder that travels with the newest message, so pronouns stay right. */
+export function formReminder(c: Character, id: string | undefined, storyName = c.name): string {
+  if (!hasForms(c)) return "";
+  const name = storyName.trim() || c.name.trim();
+  const f = formById(c, id);
+  const pronouns = formPronouns(c, id);
+  if (!f) return `${name} is in their default form${pronouns ? ` (${pronouns})` : ""}.`;
+  const shown = f.displayName?.trim() || name;
+  return `${name} is in the ${f.name.trim()} form${shown !== name ? `, appearing as ${shown}` : ""}${pronouns ? ` (${pronouns})` : ""}.`;
+}
+
+/** The system prompt section that lets the model switch forms, for everyone on Auto. */
+export function formsInstruction(targets: FormTarget[]): string {
+  if (!targets.length) return "";
+  const lines = targets.map((t) => {
+    const c = t.character;
+    const def = `Default (${[t.name, c.pronouns?.trim()].filter(Boolean).join(", ")})`;
+    const others = namedForms(c).map((f) => {
+      const bits = [f.displayName?.trim(), formPronouns(c, f.id)].filter(Boolean);
+      return `${f.name.trim()}${bits.length ? ` (${bits.join(", ")})` : ""}`;
+    });
+    return `- ${t.name}: ${[def, ...others].join("; ")}`;
+  });
+  const example = targets[0]!;
+  return [
+    "## Forms",
+    "These characters can change form (a disguise put on or taken off, a transformation):",
+    ...lines,
+    `When a reply changes someone's form, put a hidden tag on its own line at the very start of the reply, such as ${`<${FORM_TAG}>${example.name}: ${namedForms(example.character)[0]?.name.trim() ?? "Default"}</${FORM_TAG}>`}. Only write it when the form actually changes in that reply. {{user}} never sees the tag, so never mention it in the story.`,
+  ].join("\n");
+}
+
+/** True when two names are the same person: "John" for "John Carter" (the same rule as thoughts.ts). */
+function namesMatch(a: string, b: string): boolean {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (!x || !y) return false;
+  const words = (s: string) => s.split(/\s+/).filter(Boolean);
+  return x === y || words(y).includes(x) || words(x).includes(y);
+}
+
+/** A fresh, empty Form. */
+export function newForm(id: string, name = ""): CharacterForm {
+  return { id, name };
+}
+
+/** True when a picture value means "show no picture here", rather than falling back. */
+export const isNoImage = (image: string | undefined) => image === NO_IMAGE;
+
+/**
+ * Everyone in a story who has Forms: the story's own character (not the
+ * Narrator), and NPC cards attached to it that follow a character card with Forms.
+ */
+export function formTargetsFor(
+  character: Character | null,
+  cards: { id: string; type: string; title: string; activation: string; link?: { kind: string; id: string } }[],
+  characters: Character[],
+  isNarratorId: (id: string) => boolean,
+): FormTarget[] {
+  const out: FormTarget[] = [];
+  if (character && !isNarratorId(character.id) && hasForms(character)) out.push({ id: character.id, name: character.name.trim(), character });
+  for (const c of cards) {
+    if (c.type !== "npc" || c.activation === "off" || c.link?.kind !== "character") continue;
+    const src = characters.find((x) => x.id === c.link!.id);
+    if (src && hasForms(src) && src.id !== character?.id) out.push({ id: c.id, name: c.title.trim() || src.name.trim(), character: src });
+  }
+  return out;
+}

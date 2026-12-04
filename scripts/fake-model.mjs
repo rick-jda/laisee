@@ -5,6 +5,7 @@
 // It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // the Draw Things look tags, and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
+// Characters with Forms on Auto switch to their first Form on the second reply, with a <laisee-form> tag.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -84,10 +85,13 @@ function answerFor(body) {
   // With expressions on the character, start with one of the listed names, taking turns.
   const faces = /chosen from this list: (.*?)\. Use exactly/.exec(system)?.[1]?.split(", ") ?? [];
   const face = faces.length ? `<laisee-face>${faces[turn % faces.length]}</laisee-face>\n` : "";
+  // Forms on Auto: the instruction's own example tag switches form on every odd reply.
+  const formTag = turn % 2 === 1 ? (/such as (<laisee-form>[^<]*<\/laisee-form>)/.exec(system)?.[1] ?? "") : "";
+  const formLine = formTag ? `${formTag}\n` : "";
   // The thoughts box switched to someone: the format names them ("who: Odile").
   const picked = /\nwho: (?!their name)(.+)\n/.exec(system)?.[1];
   const block = picked ? pickedThoughts(picked) : thoughts[turn % thoughts.length];
-  return withThoughts ? (turn++, `${face}${text}\n\n${block}`) : (turn++, `${face}${text}`);
+  return withThoughts ? (turn++, `${formLine}${face}${text}\n\n${block}`) : (turn++, `${formLine}${face}${text}`);
 }
 
 createServer((req, res) => {

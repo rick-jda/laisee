@@ -14,6 +14,8 @@ import type { Expression } from "../../core/cards/types";
 import { actionText, findExpression } from "../../core/expressions";
 import { messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
+import { useStoryForms } from "../forms";
+import { DEFAULT_FORM, formById, formDisplayName, formLabel, formPronouns, namedForms, type FormMap, type FormTarget } from "../../core/forms";
 
 const AUTO = "";
 const WRITE_IN = "\u0000write-in";
@@ -110,6 +112,7 @@ export function ToneMoodBar() {
         />
       </label>
       <span className="tm-moods">
+        <FormSwitcher storyId={story.id} picks={story.forms} />
         <span className="tm-label">Mood</span>
         {targets.length > 1 ? (
           <select
@@ -295,5 +298,77 @@ function WriteInSelect(props: {
         />
       )}
     </>
+  );
+}
+
+/**
+ * The Form switcher, beside Tone: whose Form (when more than one character in
+ * the story has Forms), then Auto, Default or one of their Forms. On Auto the
+ * model may switch it with a hidden tag. Hidden when nobody has Forms.
+ */
+function FormSwitcher({ storyId, picks }: { storyId: string; picks: Record<string, string> }) {
+  const { targets, now } = useStoryForms();
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  useEffect(() => setPickedId(null), [storyId]);
+  const { setForm } = useStore.getState();
+  if (!targets.length) return null;
+  const target = targets.find((t) => t.id === pickedId) ?? targets[0]!;
+  const pick = picks[target.id] ?? "";
+  const valid = pick === DEFAULT_FORM || !!formById(target.character, pick);
+  // Four cells of the switcher grid, in the row above Mood.
+  return (
+    <>
+      <span className="tm-label">Form</span>
+      {targets.length > 1 ? (
+        <select aria-label="Whose form" value={target.id} onChange={(e) => setPickedId(e.target.value)} title="Whose form to set">
+          {targets.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+              {t.id !== t.character.id ? " (NPC)" : ""}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="tm-name">{target.name}</span>
+      )}
+      <span className="tm-field">
+        <select
+          aria-label={`${target.name}'s form`}
+          value={valid ? pick : ""}
+          className={valid && pick ? "on in-effect" : "auto"}
+          title={`Adds “Current form: …” to ${target.name}'s description. On Auto the model may switch it when the story calls for it.`}
+          onChange={(e) => void setForm(target.id, e.target.value)}
+        >
+          <option value="">Auto</option>
+          <option value={DEFAULT_FORM}>Default</option>
+          {namedForms(target.character).map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name.trim()}
+            </option>
+          ))}
+        </select>
+      </span>
+      <FormReadout target={target} now={now} auto={!valid || !pick} />
+    </>
+  );
+}
+
+/** "Elinor's form: Disguise, as Sir Ashby (he/him)". Dashed on Auto, where the model picked it. */
+function FormReadout({ target, now, auto }: { target: FormTarget; now: FormMap; auto: boolean }) {
+  const id = now[target.id];
+  const c = target.character;
+  const shown = formDisplayName(c, id);
+  const pronouns = formPronouns(c, id);
+  const as = shown !== c.name.trim() ? `, as ${shown}` : "";
+  return (
+    <span
+      className={`mood-readout ${auto ? "from-auto" : ""}`}
+      aria-live="polite"
+      title={auto ? `On Auto: the model can switch ${target.name}'s form. This is the one in the latest reply.` : `Set by you for ${target.name}.`}
+    >
+      {target.name}'s form: {formLabel(c, id)}
+      {as}
+      {pronouns ? ` (${pronouns})` : ""}
+    </span>
   );
 }

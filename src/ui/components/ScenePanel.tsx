@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import type { ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
-import { findExpression, usableExpressions } from "../../core/expressions";
+import { findExpression, shownImage, usableExpressions } from "../../core/expressions";
+import { looksInForm } from "../../core/forms";
+import { useStoryForms } from "../forms";
 import { MAIN_PICK } from "../../core/locationImages";
 import { useLocationPicture } from "../locationPicture";
 import { isNarrator } from "../../core/narrator";
@@ -297,9 +299,12 @@ function CastFieldset(props: {
 function NpcPortrait({ card, mood }: { card: NarrativeCard; mood: string }) {
   const characters = useStore((s) => s.characters);
   const personas = useStore((s) => s.personas);
-  const looks = npcLooks(card, characters, personas);
+  const forms = useStoryForms();
+  const src0 = card.link?.kind === "character" ? (characters.find((x) => x.id === card.link!.id) ?? null) : null;
+  const looks = looksInForm(npcLooks(card, characters, personas), src0, forms.now[card.id]);
   if (!looks.avatar && !looks.expressions.length) return null;
-  const src = findExpression(looks, mood)?.image || looks.avatar || looks.expressions[0]?.image || "";
+  const hit = findExpression(looks, mood);
+  const src = hit ? shownImage(hit.image) : shownImage(looks.avatar) || shownImage(looks.expressions[0]?.image);
   return <Avatar src={src} name={card.title} size={20} />;
 }
 

@@ -29,6 +29,18 @@ import { isNarrator } from "./narrator";
 export const FACE_TAG = "laisee-face";
 /** What the model writes when no expression fits; it shows the main portrait. */
 export const NO_FACE = "none";
+/**
+ * A picture slot set to "No image": it shows no picture (the letter
+ * placeholder, or no sprite) instead of falling back to the main one. An empty
+ * slot is "Default", which falls back.
+ */
+export const NO_IMAGE = "none";
+
+/** A picture as shown: "No image" becomes "". */
+export function shownImage(image: string | undefined): string {
+  return !image || image === NO_IMAGE ? "" : image;
+}
+
 /** Most expressions one character can have. */
 export const MAX_EXPRESSIONS = 40;
 /** Longest expression name, in characters. */
@@ -235,7 +247,8 @@ export function portraitFor(
   const named = raw ? stripFace(raw).face : "";
   // "none" means the model found no close expression, so the main portrait shows.
   const face = expressionKeyword(named) === NO_FACE ? "" : named;
-  return (findExpression(character, playerMood) ?? findExpression(character, face) ?? viaSprite(character, face))?.image || character.avatar;
+  const hit = findExpression(character, playerMood) ?? findExpression(character, face) ?? viaSprite(character, face);
+  return shownImage(hit ? hit.image : character.avatar);
 }
 
 /**
@@ -313,5 +326,6 @@ export function personaPortraitFor(
 ): string {
   if (!persona) return "";
   const owner = { id: persona.id, expressions: persona.expressions ?? [] };
-  return (findExpression(owner, mood) ?? findExpression(owner, actionText(text)))?.image || persona.avatar || "";
+  const hit = findExpression(owner, mood) ?? findExpression(owner, actionText(text));
+  return shownImage(hit ? hit.image : persona.avatar);
 }

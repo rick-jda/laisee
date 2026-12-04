@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import { MIGRATIONS, memoryDb } from "../test/sqlite";
-import { messageText, newId, Repo } from "./repo";
+import { messageForms, messageText, newId, Repo } from "./repo";
 
 const repo = () => {
   let t = 0;
@@ -83,6 +83,25 @@ describe("characters and cards", () => {
     expect((await r.listStories())[0]!.thoughtsFocus).toBe("Odile");
     await r.updateStory(story.id, { thoughtsFocus: "" });
     expect((await r.listStories())[0]!.thoughtsFocus).toBe("");
+  });
+
+  it("keeps Forms: the character's, the story's picks, and each reply's", async () => {
+    const r = repo();
+    const c = await r.importCharacter(imported);
+    const forms = [{ id: "f1", name: "Disguise", displayName: "Sir Ashby", pronouns: "he/him", secret: true, knownBy: ["{{user}}"] }];
+    await r.saveCharacter({ ...c, pronouns: "she/her", forms });
+    expect(await r.getCharacter(c.id)).toMatchObject({ pronouns: "she/her", forms });
+    const story = await r.createStory("Masquerade");
+    expect(story.forms).toEqual({});
+    await r.updateStory(story.id, { forms: { [c.id]: "f1" } });
+    expect((await r.listStories())[0]!.forms).toEqual({ [c.id]: "f1" });
+    const m = await r.addMessage(story.id, "assistant", "Hi", null, "", { [c.id]: "f1" });
+    const swiped = await r.addSwipe(m, "Hello", "", { [c.id]: "default" });
+    const [back] = await r.listMessages(story.id);
+    expect(messageForms(back!)).toEqual({ [c.id]: "default" });
+    expect(messageForms(await r.setActiveSwipe(swiped, 0))).toEqual({ [c.id]: "f1" });
+    const fresh = await r.addMessage(story.id, "assistant", "Plain", null);
+    expect(messageForms(fresh)).toBeUndefined();
   });
 
   it("attaches and detaches cards, and tracks the current location", async () => {

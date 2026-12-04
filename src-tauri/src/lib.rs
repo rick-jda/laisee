@@ -69,6 +69,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0010_thoughts_focus.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "character forms",
+            sql: include_str!("../migrations/0011_forms.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

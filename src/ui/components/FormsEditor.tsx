@@ -1,0 +1,230 @@
+import { useState } from "react";
+import type { Character, CharacterForm, Expression } from "../../core/cards/types";
+import { NO_IMAGE, shownImage } from "../../core/expressions";
+import { MAX_FORMS, USER_KNOWS, newForm } from "../../core/forms";
+import { newId } from "../../db/repo";
+import { useStore } from "../store";
+
+/**
+ * The Forms section of the character editor: other looks or selves of the
+ * character (a disguise, a transformation). Each Form's fields are optional;
+ * empty ones are the card's. Pictures open on the Expressions and Sprites
+ * screens for that Form.
+ */
+export function FormsEditor({
+  c,
+  update,
+  openPictures,
+}: {
+  c: Character;
+  update: (patch: Partial<Character>) => void;
+  openPictures: (formId: string, sprites: boolean) => void;
+}) {
+  const forms = c.forms ?? [];
+  const [open, setOpen] = useState<string | null>(null);
+  const setForm = (id: string, patch: Partial<CharacterForm>) => update({ forms: forms.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
+  const name = c.name.trim() || "this character";
+
+  return (
+    <div className="field forms-editor">
+      <div className="field-head">
+        <span>Forms</span>
+        <button
+          className="small-btn"
+          disabled={forms.length >= MAX_FORMS}
+          onClick={() => {
+            const f = newForm(newId());
+            update({ forms: [...forms, f] });
+            setOpen(f.id);
+          }}
+        >
+          Add a form
+        </button>
+      </div>
+      {forms.length === 0 ? (
+        <p className="field-note">
+          Other forms of {name}, such as a disguise or a werewolf. Each can have its own name, pronouns, personality, appearance and pictures; anything left
+          empty stays as the card has it.
+        </p>
+      ) : (
+        <>
+          <label className="stack forms-default">
+            <span>
+              Pronouns in the default form <span className="muted small">(optional)</span>
+            </span>
+            <input value={c.pronouns ?? ""} placeholder="she/her" maxLength={40} onChange={(e) => update({ pronouns: e.target.value })} />
+          </label>
+          {forms.map((f, i) => (
+            <FormCard
+              key={f.id}
+              form={f}
+              index={i}
+              owner={c}
+              open={open === f.id || !f.name.trim()}
+              onToggle={(v) => setOpen(v ? f.id : null)}
+              onChange={(patch) => setForm(f.id, patch)}
+              onRemove={() => update({ forms: forms.filter((x) => x.id !== f.id) })}
+              openPictures={(sprites) => openPictures(f.id, sprites)}
+            />
+          ))}
+          <p className="field-note">
+            The form {name} is in goes to the model with every reply. Switch it in the chat header next to Tone, or leave it on Auto and the model switches
+            it when the story calls for it.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function FormCard(props: {
+  form: CharacterForm;
+  index: number;
+  owner: Character;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  onChange: (patch: Partial<CharacterForm>) => void;
+  onRemove: () => void;
+  openPictures: (sprites: boolean) => void;
+}) {
+  const { form: f, owner: c, onChange } = props;
+  const characters = useStore((s) => s.characters);
+  const cards = useStore((s) => s.cards);
+  const [knownText, setKnownText] = useState(() => (f.knownBy ?? []).filter((k) => k !== USER_KNOWS).join(", "));
+  const [armed, setArmed] = useState(false);
+  const youKnow = (f.knownBy ?? []).includes(USER_KNOWS);
+  const setKnown = (you: boolean, text: string) => {
+    const names = text
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+    onChange({ knownBy: [...(you ? [USER_KNOWS] : []), ...names] });
+  };
+  const suggestions = [...new Set([...characters.filter((x) => x.id !== c.id).map((x) => x.name.trim()), ...cards.filter((x) => x.type === "npc").map((x) => x.title.trim())])].filter(Boolean);
+  const own = (list: Expression[] | undefined) => (list ?? []).filter((e) => e.image).length;
+  const picture = shownImage(f.avatar) || (f.avatar === NO_IMAGE ? "" : shownImage(c.avatar));
+  const title = f.name.trim() || `Form ${props.index + 1}`;
+
+  return (
+    <details className="form-card" open={props.open} onToggle={(e) => props.onToggle((e.target as HTMLDetailsElement).open)}>
+      <summary>
+        {picture ? <img src={picture} alt="" /> : <span className="form-dot" aria-hidden />}
+        <strong>{title}</strong>
+        {f.displayName?.trim() && <span className="muted small">as {f.displayName.trim()}</span>}
+        {f.pronouns?.trim() && <span className="muted small">({f.pronouns.trim()})</span>}
+        {f.secret && <span className="pill">Secret</span>}
+      </summary>
+      <div className="form-body">
+        <div className="form-row">
+          <label className="stack">
+            Form name
+            <input value={f.name} maxLength={40} placeholder="Disguise" autoFocus={!f.name} onChange={(e) => onChange({ name: e.target.value })} />
+          </label>
+          <label className="stack">
+            <span>
+            <span>
+              Called <span className="muted small">(optional)</span>
+            </span>
+          </span>
+            <input value={f.displayName ?? ""} maxLength={60} placeholder={`${c.name.trim() || "Same name"}`} onChange={(e) => onChange({ displayName: e.target.value })} />
+          </label>
+          <label className="stack">
+            <span>
+            <span>
+              Pronouns <span className="muted small">(optional)</span>
+            </span>
+          </span>
+            <input value={f.pronouns ?? ""} maxLength={40} placeholder={c.pronouns?.trim() || "he/him"} onChange={(e) => onChange({ pronouns: e.target.value })} />
+          </label>
+        </div>
+        <label className="stack">
+          <span>
+            <span>
+              Appearance <span className="muted small">(optional)</span>
+            </span>
+          </span>
+          <textarea
+            rows={3}
+            value={f.appearance ?? ""}
+            placeholder="How they look in this form. Empty: as the description says."
+            onChange={(e) => onChange({ appearance: e.target.value })}
+          />
+        </label>
+        <label className="stack">
+          <span>
+            <span>
+              Personality <span className="muted small">(optional)</span>
+            </span>
+          </span>
+          <textarea
+            rows={3}
+            value={f.personality ?? ""}
+            placeholder={c.personality.trim() ? `Empty: same as the card (${clip(c.personality)})` : "Empty: same as the card"}
+            onChange={(e) => onChange({ personality: e.target.value })}
+          />
+        </label>
+
+        <div className="form-pictures">
+          <button className="small-btn" onClick={() => props.openPictures(false)}>
+            Expressions{own(f.expressions) || f.avatar ? ` (${own(f.expressions) + (f.avatar ? 1 : 0)} own)` : ""}
+          </button>
+          <button className="small-btn" onClick={() => props.openPictures(true)}>
+            Sprites{own(f.sprites) || f.sprite ? ` (${own(f.sprites) + (f.sprite ? 1 : 0)} own)` : ""}
+          </button>
+          <span className="field-note">Pictures this form doesn't have come from the default form, unless you set them to No image.</span>
+        </div>
+
+        <label className="check">
+          <input type="checkbox" checked={!!f.secret} onChange={(e) => onChange({ secret: e.target.checked })} />
+          Secret identity: most people don't know this is {c.name.trim() || "them"}
+        </label>
+        {f.secret && (
+          <div className="form-secret">
+            <span className="small muted">Who knows</span>
+            <label className="check">
+              <input type="checkbox" checked={youKnow} onChange={(e) => setKnown(e.target.checked, knownText)} />
+              You (whoever your persona is)
+            </label>
+            <input
+              value={knownText}
+              list={`knowers-${f.id}`}
+              placeholder="Names, comma separated: Ruth, Captain Vell"
+              aria-label="Others who know"
+              onChange={(e) => setKnownText(e.target.value)}
+              onBlur={() => setKnown(youKnow, knownText)}
+            />
+            <datalist id={`knowers-${f.id}`}>
+              {suggestions.map((n) => (
+                <option key={n} value={n} />
+              ))}
+            </datalist>
+            <textarea
+              rows={2}
+              value={f.knownNote ?? ""}
+              placeholder="Anything else, e.g. the innkeeper suspects but has no proof."
+              aria-label="About the secret"
+              onChange={(e) => onChange({ knownNote: e.target.value })}
+            />
+            <span className="field-note">Everyone not listed treats {f.displayName?.trim() || "this form"} as who they appear to be.</span>
+          </div>
+        )}
+        <div className="row">
+          {armed ? (
+            <button className="danger small-btn" onClick={props.onRemove}>
+              Remove {title} and its pictures
+            </button>
+          ) : (
+            <button className="ghost small-btn remove" onClick={() => setArmed(true)}>
+              Remove form
+            </button>
+          )}
+        </div>
+      </div>
+    </details>
+  );
+}
+
+function clip(s: string): string {
+  const t = s.trim().replace(/\s+/g, " ");
+  return t.length > 40 ? `${t.slice(0, 40)}…` : t;
+}

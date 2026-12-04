@@ -6,6 +6,7 @@ import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
 import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnFade } from "../store";
+import type { ShotShape } from "../../core/dynamicShots";
 
 const blank = (): ConnectionProfile => ({
   id: newId(),
@@ -502,6 +503,7 @@ function AppearanceCard() {
   const backdropStrength = useStore((s) => s.backdropStrength);
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
   const vnFade = useStore((s) => s.vnFade);
+  const shotShape = useStore((s) => s.shotShape);
   const { setAppearance, setThoughts, setLayout } = useStore.getState();
   return (
     <div className="card">
@@ -541,6 +543,18 @@ function AppearanceCard() {
             <option value="fast">Fast</option>
             <option value="normal">Normal</option>
             <option value="slow">Slow</option>
+          </select>
+        </label>
+        <label>
+          Dynamic Shot shape
+          <select
+            value={shotShape}
+            onChange={(e) => void setLayout({ shotShape: e.target.value as ShotShape })}
+            title="The shape a Dynamic Shot cuts in as over the Visual Novel stage. Whatever the shape, it only ever shows the shot's own picture."
+          >
+            <option value="triangle">Slanted triangle</option>
+            <option value="circle">Circle</option>
+            <option value="square">Square</option>
           </select>
         </label>
       </div>

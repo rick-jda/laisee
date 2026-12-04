@@ -734,6 +734,25 @@ button.card-chip:hover { border-color: var(--accent); }
 @keyframes sprite-swap-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sprite-out { from { opacity: var(--from, 1); } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .vn-sprite.enter, .vn-sprite.swap { animation: none; } .vn-ghost { display: none; } }
+/* Dynamic Shots (see VnShot.tsx): the scene is darkened a little and the shot cuts in over it,
+   under the text box. The slice keeps one fixed shape whatever the stage's size. */
+.vn-shot { position: absolute; inset: 0; z-index: 1; pointer-events: none; container-type: size; }
+.vn-shot-dim { position: absolute; inset: 0; background: rgb(8 6 12 / 0.42); }
+.vn-shot-cut { position: absolute; left: 50%; top: 4cqh; translate: -50% 0; }
+.vn-shot-cut.triangle { width: min(94cqw, 72cqh * 1.6); }
+.vn-shot-cut.circle, .vn-shot-cut.square { width: min(86cqw, 72cqh); }
+.vn-shot.entering .vn-shot-dim { animation: shot-dim-in var(--vn-fade, 0.45s) ease both; }
+.vn-shot.entering .vn-shot-cut { animation: shot-cut-in calc(var(--vn-fade, 0.45s) * 1.3) cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.vn-shot.leaving { animation: shot-out var(--vn-fade, 0.45s) ease-in both; }
+@keyframes shot-dim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shot-cut-in { from { opacity: 0; transform: translateX(-7%) scale(1.04); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes shot-out { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .vn-shot, .vn-shot * { animation: none !important; } }
+/* A shot cut to its shape: the picture covers the whole box, so the slice never shows past its edges. */
+.shot-cut { position: relative; aspect-ratio: 16 / 10; filter: drop-shadow(0 6px 22px rgb(0 0 0 / 0.5)); }
+.shot-cut.circle, .shot-cut.square { aspect-ratio: 1; }
+.shot-picture { position: absolute; inset: 0; background-size: cover; background-repeat: no-repeat; }
+.shot-outline { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke: rgb(255 255 255 / 0.92); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
 .vn-box {
   position: absolute;
   inset: 3% 3.5%;
@@ -1015,3 +1034,16 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .frame-note { display: block; }
 .auto-frame-all { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
 .auto-frame-all .small { flex: 1; min-width: 240px; }
+
+/* The Dynamic Shots page (ShotsView.tsx). */
+.shots-list { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.shot-item { display: grid; grid-template-columns: minmax(220px, 340px) 1fr; gap: 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.shot-item.hit { border-color: var(--ok); }
+.shot-preview { align-self: start; overflow: hidden; padding: 10px; border-radius: 10px; background: #1b1a20 url("../assets/test-images/forest.png") center / cover; cursor: grab; touch-action: none; user-select: none; outline-offset: 2px; }
+.shot-preview:active { cursor: grabbing; }
+.shot-preview .shot-cut.circle, .shot-preview .shot-cut.square { width: 72%; margin: 0 auto; }
+.shot-fields { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.shot-fields .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.shot-cooldown input { width: 5em; }
+.shots-try { margin-top: 14px; }
+@media (max-width: 720px) { .shot-item { grid-template-columns: 1fr; } }

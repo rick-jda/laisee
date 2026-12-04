@@ -6,6 +6,7 @@ import { PERSONA_TARGET } from "../../core/persona";
 import { useStore } from "../store";
 import { Avatar } from "./Avatar";
 import { LimitedField } from "./LimitedField";
+import { ShotsField } from "./ShotsView";
 
 /**
  * Edits one of the player's personas: who they play as. The model sees the
@@ -33,6 +34,7 @@ export function PersonaEditor({
   const storedExpressions = useStore((s) => s.personas.find((x) => x.id === persona.id)?.expressions);
   const storedSprite = useStore((s) => s.personas.find((x) => x.id === persona.id)?.sprite);
   const storedSprites = useStore((s) => s.personas.find((x) => x.id === persona.id)?.sprites);
+  const storedShots = useStore((s) => s.personas.find((x) => x.id === persona.id)?.shots);
   const { savePersona, deletePersona, setDefaultPersona, setNotice, setError, summarizePersona, setView, updateStory } = useStore.getState();
   const avatarInput = useRef<HTMLInputElement>(null);
   const [p, setP] = useState(persona);
@@ -65,7 +67,7 @@ export function PersonaEditor({
     // Expressions are edited on their own screen, so keep whatever is saved there.
     const current = useStore.getState().personas.find((x) => x.id === p.id);
     // Sprites too, on theirs.
-    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [], sprite: (current ? current.sprite : p.sprite) ?? "", sprites: (current ? current.sprites : p.sprites) ?? [], spriteFrame: current ? current.spriteFrame : p.spriteFrame };
+    const saved = { ...p, name, expressions: current?.expressions ?? p.expressions ?? [], sprite: (current ? current.sprite : p.sprite) ?? "", sprites: (current ? current.sprites : p.sprites) ?? [], spriteFrame: current ? current.spriteFrame : p.spriteFrame, shots: current ? current.shots : p.shots };
     await savePersona(saved);
     // Made from a story's chat: it becomes the story's persona, and the story carries on where it was.
     if (!quiet && attachTo && useStore.getState().activeStoryId === attachTo.id) {
@@ -213,6 +215,12 @@ export function PersonaEditor({
                 : "Full-body pictures of you for the Visual Novel view. Off stage unless you turn on \"Show me on stage\" in the Scene pane."}
             </p>
           </div>
+          <ShotsField
+            shots={storedShots}
+            onOpen={async () => {
+              if (await store(true)) setView({ name: "shots", id: p.id, kind: "persona" });
+            }}
+          />
         </div>
       </div>
       <LimitedField

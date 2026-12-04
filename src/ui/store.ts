@@ -26,6 +26,7 @@ import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, spli
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { formTargetsFor, formsAfterReply, formsNow, type FormMap, type FormTarget } from "../core/forms";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
+import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
@@ -46,6 +47,7 @@ const CHAT_MODE = "chatMode";
 const VN_SHOW_ME = "vnShowMe";
 const VN_BOX_OPACITY = "vnBoxOpacity";
 const VN_FADE = "vnFade";
+const SHOT_SHAPE = "shotShape";
 
 /** How dark the Visual Novel text box is over the scene, by default. */
 export const DEFAULT_VN_BOX_OPACITY = 0.55;
@@ -113,6 +115,8 @@ export type View =
     }
   /** A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true. form: one of the character's Forms. */
   | { name: "sprites"; id: string; persona?: boolean; form?: string }
+  /** The Dynamic Shots of a character, persona or narrative card (any type). back "chat": opened from the story. */
+  | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat" }
   /**
    * id opens that card or persona; create: "persona" opens a new persona, filled in
    * from the character `from` when given.
@@ -194,6 +198,8 @@ interface State {
   vnBoxOpacity: number;
   /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
   vnFade: VnFade;
+  /** The shape Dynamic Shots cut in as (a slanted triangle by default). */
+  shotShape: ShotShape;
   /** How the Narrative cards screen lists cards: rows (the default) or picture tiles. */
   cardsLayout: CardsLayout;
   setLayout(patch: {
@@ -206,6 +212,7 @@ interface State {
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
     vnFade?: VnFade;
+    shotShape?: ShotShape;
     cardsLayout?: CardsLayout;
   }): Promise<void>;
   /** Picture making (Draw Things): the server's address and the style added to every picture. */
@@ -852,6 +859,7 @@ export const useStore = create<State>((set, get) => {
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
     vnFade: "normal",
+    shotShape: "triangle",
     cardsLayout: "list",
     imageServerUrl: DEFAULT_IMAGE_URL,
     imageStyle: DEFAULT_IMAGE_STYLE,
@@ -865,7 +873,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -889,6 +897,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(VN_BOX_OPACITY),
           repo.getSetting(CARDS_LAYOUT),
           repo.getSetting(VN_FADE),
+          repo.getSetting(SHOT_SHAPE),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -907,6 +916,7 @@ export const useStore = create<State>((set, get) => {
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           vnFade: readVnFade(vnFade),
+          shotShape: readShotShape(shotShape),
           cardsLayout: cardsLayout === "tiles" ? "tiles" : "list",
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
@@ -1114,6 +1124,7 @@ export const useStore = create<State>((set, get) => {
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
       if (patch.vnFade !== undefined) await repo.setSetting(VN_FADE, patch.vnFade);
+      if (patch.shotShape !== undefined) await repo.setSetting(SHOT_SHAPE, patch.shotShape);
       if (patch.cardsLayout !== undefined) await repo.setSetting(CARDS_LAYOUT, patch.cardsLayout);
     },
 

@@ -10,6 +10,7 @@ import { linkedSource, npcLooks } from "../../core/npcLink";
 import { Avatar } from "./Avatar";
 import { PersonaEditor } from "./PersonaEditor";
 import { ListIcon, PlusIcon, TilesIcon } from "./Icons";
+import { ShotsField } from "./ShotsView";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -501,13 +502,28 @@ function CardEditor({
     setView({ name: "expressions", id: c.id, location: true });
   };
 
+  /** Saves what's typed so far (keeping a draft a draft) and opens the card's Dynamic Shots. */
+  const openShots = async () => {
+    if (!c.title.trim()) {
+      setError("Give the card a title first.");
+      return;
+    }
+    const fresh = useStore.getState().cards.find((x) => x.id === c.id);
+    const fields = { ...c, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots: fresh?.shots ?? c.shots };
+    await saveCard(linked ? { ...fields, title: linked.title, content: linked.content, link: linked.link } : fields);
+    if (attachTo && useStore.getState().activeStoryId === attachTo.id) await setStoryCard(c.id, true);
+    setView({ name: "shots", id: c.id, kind: "card" });
+  };
+
   const save = async () => {
     if (!c.title.trim()) {
       setError("Give the card a title first.");
       return;
     }
     // Saving by hand means the player has checked it, so it's no longer a draft.
-    const fields = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean) };
+    // Dynamic Shots are edited on their own page, so keep whatever is saved there.
+    const shots = useStore.getState().cards.find((x) => x.id === c.id)?.shots ?? c.shots;
+    const fields = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots };
     // A linked NPC keeps the name, text and link it has now; only its settings are the player's.
     const saved = linked ? { ...fields, title: linked.title, content: linked.content, link: linked.link } : fields;
     await saveCard(saved);
@@ -646,6 +662,7 @@ function CardEditor({
           </button>
         </div>
       )}
+      <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />
       <div className="form two">
         <label>
           When it's sent

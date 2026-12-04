@@ -49,11 +49,20 @@ Built: sprites (full-body pictures, a main one plus keyword variants picked by t
 - **NPC expressions on stage.** NPC sprites follow the mood the player set for them in the chat header, but the model's hidden tag only describes the story's own character. A per-NPC tag would let their sprites change too.
 - **Sprites in character cards.** Import and export sprites with V3 cards and CharX (SillyTavern keeps full-body art as expressions, so a "these are sprites" choice on import), and zipped sprite packs on the Sprites page (single images and zips already work).
 - **Sprite placement.** Per-sprite height and offset, so a short character stands shorter and a sprite with empty space below it sits on the floor; left/centre/right slots the player can set.
+- **Sprite framing preview.** A preview for each sprite on a black background with white composition gridlines, for precise positioning, where the player can zoom and crop the sprite so it appears as intended against the background. This also lets the player normalize height and perspective: set each character's sprite to the distance they should stand from the camera and the background, so the cast stays in proportion to each other.
 - **Typewriter text and auto-advance.** Reveal text at a set speed, and turn pages by themselves after a pause.
 - **Per-story view.** The view is one app-wide setting today; remember it per story.
 - **Sliding on stage.** When someone steps on or off, the others jump to their new places; let them slide there.
 - **More sprite lighting.** A soft fade when the lighting changes (a relit sprite switches at once today), lighting from a side (a gradient across the sprite for a fire on the left), and letting the model or a time-of-day setting nudge it ("dusk" warms and darkens every location).
 - **Background removal.** Draw Things draws sprites on a plain background; cut it out automatically so sprites stand in the scene without a box behind them.
+
+## RPG mode
+
+A third view beside Chat and Visual novel, where the player picks what to do next from choices the model offers.
+
+- **Look.** A lighter take on the Visual Novel view: no hard-bordered text box. The text sits on a soft black gradient along the bottom of the screen, clear at the top and darkening to near-black at the bottom edge, with the text in white, centred over it. The reference picture (shared in the project thread) shows exactly this: a full-screen scene with sprites, and two lines of dialogue on the gradient at the bottom.
+- **Choices.** In RPG mode a prompt is added that asks the model to list response options the player can choose, up to a maximum of 3. They show as in the reference: a stack of rounded, dark see-through buttons with a small diamond marker on the left, on the right-hand side of the screen above the text. A fourth option, always there and always valid, is a write-in option that doubles as the prompt text box. The options never overlap the dialogue at the bottom of the screen.
+- **Controls.** The placement of the Log, Reroll, the text box opacity ("Box") button, the Tone and Mood switchers and character Thoughts follows the Visual Novel layout.
 
 ## Platform
 

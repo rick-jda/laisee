@@ -2,6 +2,7 @@ import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, Expression, NarrativeCard, Persona } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
+import { parseLighting } from "../core/lighting";
 import { formsJson, parseForms, type FormMap, type FormPicks } from "../core/forms";
 import { parseLink } from "../core/npcLink";
 import { parseMoods, type MoodMap } from "../core/mood";
@@ -459,12 +460,13 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
-         expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites`,
+         expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites,
+         light = excluded.light`,
       [
         c.id,
         c.type,
@@ -480,6 +482,7 @@ export class Repo {
         JSON.stringify(c.expressions ?? []),
         c.sprite ?? "",
         JSON.stringify(c.sprites ?? []),
+        parseLighting(c.light) ? JSON.stringify(parseLighting(c.light)) : "",
       ],
     );
   }
@@ -612,6 +615,7 @@ interface CardRow {
   expressions: string;
   sprite?: string;
   sprites?: string;
+  light?: string;
 }
 
 interface ChronicleRow {
@@ -752,6 +756,7 @@ const toCharacter = (r: CharacterRow): Character => ({
 const toCard = (r: CardRow): NarrativeCard => {
   const link = parseLink(r.link);
   const expressions = parseExpressions(r.expressions);
+  const light = parseLighting(r.light);
   return {
     id: r.id,
     type: r.type as CardType,
@@ -765,6 +770,7 @@ const toCard = (r: CardRow): NarrativeCard => {
     ...(r.avatar ? { avatar: r.avatar } : {}),
     ...(expressions.length ? { expressions } : {}),
     ...spriteFields(r.sprite, r.sprites),
+    ...(light ? { light } : {}),
   };
 };
 

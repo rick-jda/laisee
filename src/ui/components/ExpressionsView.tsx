@@ -7,6 +7,8 @@ import { findSprite } from "../../core/sprites";
 import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile, SPRITE_SIDE } from "../expressionFiles";
 import { useStore } from "../store";
 import { PictureMaker, type PictureTarget } from "./PictureMaker";
+import { isNeutral, NO_LIGHTING, parseLighting, type Lighting } from "../../core/lighting";
+import { LightPreview, LightSliders } from "./LightingControls";
 
 /**
  * One screen for all of a character's (or persona's) expressions: drop or pick
@@ -65,6 +67,10 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
   const portraitInput = useRef<HTMLInputElement>(null);
   const [portraitOver, setPortraitOver] = useState(false);
   const [redraw, setRedraw] = useState<{ target: PictureTarget; n: number } | null>(null);
+  // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
+  const [lightDrafts, setLightDrafts] = useState<Record<string, Lighting>>({});
+  // Which picture the preview shows Lacy in front of, lit by its settings.
+  const [previewKey, setPreviewKey] = useState("main");
 
   if (!character) {
     return (
@@ -82,7 +88,8 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
       .map((e) => {
         const name = expressionKeyword(e.name);
         const also = cleanAlso(e.also ?? [], name);
-        return also.length ? { name, image: e.image, also } : { name, image: e.image };
+        const light = location ? parseLighting(e.light) : null;
+        return { name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}) };
       })
       .filter((e) => e.image);
     setList(tidy);
@@ -182,6 +189,43 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
     if (alsoDrafts[i] === undefined) return;
     void persist(list.map((e, j) => (j === i ? { ...e, also: cleanAlso(alsoDrafts[i]!) } : e)));
   };
+
+  /** A picture's sprite lighting: as being dragged, else as saved. */
+  const lightOf = (key: string): Lighting =>
+    lightDrafts[key] ?? (key === "main" ? parseLighting(ownCard?.light) : parseLighting(list[Number(key.slice(1))]?.light)) ?? NO_LIGHTING;
+  const draftLight = (key: string, l: Lighting) => {
+    setPreviewKey(key);
+    setLightDrafts((d) => ({ ...d, [key]: l }));
+  };
+  const commitLight = async (key: string, l: Lighting) => {
+    const light = isNeutral(l) ? undefined : l;
+    if (key === "main") {
+      const fresh = useStore.getState().cards.find((c) => c.id === id);
+      if (fresh) await saveCard({ ...fresh, light });
+    } else {
+      const at = Number(key.slice(1));
+      await persist(list.map((e, i) => (i === at ? { ...e, light } : e)));
+    }
+    setLightDrafts((d) => {
+      const { [key]: _, ...rest } = d;
+      return rest;
+    });
+  };
+  const lightSliders = (key: string, label: string) =>
+    location ? (
+      <LightSliders
+        value={lightOf(key)}
+        label={label}
+        onFocus={() => setPreviewKey(key)}
+        onChange={(l) => draftLight(key, l)}
+        onCommit={(l) => void commitLight(key, l)}
+      />
+    ) : null;
+  // A variant that has since been removed previews the main image instead.
+  const previewItem = previewKey === "main" ? undefined : list[Number(previewKey.slice(1))];
+  const shownKey = previewItem ? previewKey : "main";
+  const previewName = previewItem ? expressionKeyword(previewItem.name) || "this variant" : "the main image";
+  const previewOwn = previewItem ? previewItem.image : character.avatar;
 
   // On a Form's page: the default card's pictures this Form doesn't have its own of.
   const ownKeys = new Set(list.map((e) => expressionKeyword(e.name)));
@@ -320,6 +364,14 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
           </span>
         </button>
 
+        {location && (
+          <LightPreview
+            light={lightOf(shownKey)}
+            target={previewName}
+            image={previewOwn}
+          />
+        )}
+
         <ul className="expressions-list">
           <li
             className={`expression-card main ${portraitOver ? "over" : ""}`}
@@ -382,6 +434,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
                   </button>
                 ) : null}
               </span>
+              {lightSliders("main", "the main image")}
             </div>
           </li>
           {list.map((e, i) => {
@@ -482,6 +535,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
                     aria-label={`Other words that show ${key || `this ${itemWord}`}`}
                   />
                 </label>
+                {lightSliders(`v${i}`, key || "this variant")}
               </li>
             );
           })}

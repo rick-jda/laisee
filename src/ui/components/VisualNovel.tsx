@@ -11,6 +11,8 @@ import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
 import { SceneBackdrop } from "./SceneBackdrop";
+import { useSpriteLight } from "./SpriteLight";
+import { locationLighting } from "../../core/lighting";
 
 /** One figure on the stage. */
 interface Figure {
@@ -40,7 +42,11 @@ export function VisualNovel() {
   const showMe = useStore((s) => s.vnShowMe);
   const boxOpacity = useStore((s) => s.vnBoxOpacity);
   const { swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
-  const backdrop = useLocationPicture(useCurrentLocation())?.image ?? "";
+  const place = useCurrentLocation();
+  const picture = useLocationPicture(place);
+  const backdrop = picture?.image ?? "";
+  // The location's light on the sprites: the variant in view has its own, else the main image's.
+  const light = useSpriteLight(locationLighting(place, picture?.variant ?? ""));
   const [editing, setEditing] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [boxHidden, setBoxHidden] = useState(false);
@@ -150,7 +156,8 @@ export function VisualNovel() {
 
       <div className={`vn-stage ${backdrop ? "" : "no-picture"}`}>
         <SceneBackdrop image={backdrop} strength={1} />
-        <div className="vn-figures" aria-hidden={!figures.length}>
+        {light.filter}
+        <div className="vn-figures" aria-hidden={!figures.length} style={light.css ? ({ "--sprite-light": light.css } as CSSProperties) : undefined}>
           {figures.map((f) => (
             <img key={f.key} className={`vn-sprite ${f.role}`} src={f.image} alt={f.name} title={f.name} style={{ "--n": figures.length } as CSSProperties} />
           ))}

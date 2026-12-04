@@ -637,8 +637,8 @@ function CardEditor({
               {c.avatar || c.expressions?.length
                 ? [c.avatar ? "Main image" : "No main image", c.expressions?.length ? `${c.expressions.length} variant${c.expressions.length === 1 ? "" : "s"}` : ""]
                     .filter(Boolean)
-                    .join(" and ")
-                : "None yet. Add a main image, and variants for landmarks that show when they're mentioned."}
+                    .join(" and ") + (c.light || c.expressions?.some((e) => e.light) ? ", with sprite lighting" : "")
+                : "None yet. Add a main image, and variants for landmarks that show when they're mentioned. Each can also set how its light falls on sprites."}
             </span>
           </span>
           <button className="small-btn" onClick={() => void openPictures()}>

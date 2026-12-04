@@ -101,7 +101,7 @@ describe("buildPrompt", () => {
     const big = card({ title: "Low", content: "x".repeat(300), keywords: ["door"], priority: 1 });
     const important = card({ title: "High", content: "y".repeat(300), keywords: ["door"], priority: 9 });
     const r = buildPrompt(
-      base({ cards: [big, important], contextSize: 2000, triggeredShare: 0.2, history: [{ role: "user", content: "I knock on the door." }] }),
+      base({ cards: [big, important], contextSize: 2500, triggeredShare: 0.16, history: [{ role: "user", content: "I knock on the door." }] }),
     );
     // Room for one 300-character card in a 400-token share.
     expect(r.firedCardIds).toEqual([important.id, big.id]);
@@ -205,7 +205,7 @@ describe("buildPrompt", () => {
     const r = buildPrompt(
       base({
         history,
-        contextSize: 1900,
+        contextSize: 2100,
         chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"]), entry(4, "It rained.", ["rain"])],
         cards: [card({ title: "Lantern", content: "A cursed lamp.", keywords: ["lantern"] })],
       }),

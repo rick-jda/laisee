@@ -194,6 +194,16 @@ describe("swipes and chronicle", () => {
 });
 
 describe("linked NPC cards", () => {
+  it("stores a location's sprite lighting, for its main image and each variant", async () => {
+    const r = repo();
+    const expressions = [{ name: "cellar", image: "data:image/png;base64,BB", light: { brightness: -80, warmth: 40 } }];
+    await r.saveCard({ id: "l1", type: "location", title: "Inn", content: "", activation: "current", keywords: [], priority: 0, avatar: "data:image/png;base64,AA", expressions, light: { brightness: -20, warmth: 10 } });
+    await r.saveCard({ id: "l2", type: "location", title: "Road", content: "", activation: "current", keywords: [], priority: 0, light: { brightness: 0, warmth: 0 } });
+    const cards = await r.listCards();
+    expect(cards.find((c) => c.id === "l1")).toMatchObject({ light: { brightness: -20, warmth: 10 }, expressions });
+    expect("light" in cards.find((c) => c.id === "l2")!).toBe(false);
+  });
+
   it("stores a card's link, portrait and expressions, and reads plain cards without them", async () => {
     const r = repo();
     const link = { kind: "character" as const, id: "c1", basis: "abc" };

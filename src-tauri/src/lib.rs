@@ -75,6 +75,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0011_forms.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 12,
+            description: "sprite lighting for locations",
+            sql: include_str!("../migrations/0012_sprite_lighting.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

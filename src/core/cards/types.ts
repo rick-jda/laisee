@@ -27,6 +27,8 @@ export interface NarrativeCard {
   /** An NPC's own full-body sprite and sprite variants for the Visual Novel view, kept the same way. */
   sprite?: string;
   sprites?: Expression[];
+  /** A location's sprite lighting for its main image (see core/lighting); its variants have their own. */
+  light?: Lighting;
 }
 
 /** The character card or persona a linked NPC follows. */
@@ -132,6 +134,14 @@ export interface Expression {
   image: string;
   /** More keywords that show this picture, such as "amused" and "glad" for "happy". */
   also?: string[];
+  /** A location variant's sprite lighting (see core/lighting). Only location variants use it. */
+  light?: Lighting;
+}
+
+/** How a location's light falls on sprites: each -100 to 100, 0 is as drawn (see core/lighting). */
+export interface Lighting {
+  brightness: number;
+  warmth: number;
 }
 
 export interface Persona {

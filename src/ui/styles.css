@@ -686,8 +686,10 @@ button.card-chip:hover { border-color: var(--accent); }
   object-fit: contain;
   object-position: bottom;
   animation: sprite-in 0.35s ease both;
-  filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
+  /* --sprite-light is the location's lighting filter (see SpriteLight), applied before the shadow. */
+  filter: var(--sprite-light,) drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
 }
+.sprite-light-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .vn-sprite.me { margin-right: auto; }
 .vn-sprite.me:only-child { margin-right: 0; }
 @keyframes sprite-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -820,3 +822,54 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 720px) { .form-row { grid-template-columns: 1fr; } }
 .expression-buttons .small-btn { white-space: nowrap; }
 .expression-info > .pill { align-self: flex-start; }
+
+/* Sprite lighting: sliders on each location picture and the preview with Lacy (see core/lighting). */
+.light-sliders { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); margin-top: 4px; width: 100%; }
+.light-sliders-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px; }
+.light-slider { display: flex; flex-direction: column; gap: 2px; font-size: 0.9em; }
+.light-slider input[type="range"] { width: 100%; }
+.light-slider.brightness input[type="range"] { accent-color: #8a8f99; }
+.light-slider.warmth input[type="range"] { accent-color: #d98a3a; }
+.light-ends { display: flex; justify-content: space-between; font-size: 0.78em; }
+.expression-card.main .expression-info { flex: 1; min-width: 0; }
+
+.light-preview {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.35);
+}
+.light-preview-stage {
+  position: relative;
+  flex: 0 0 auto;
+  width: 280px;
+  aspect-ratio: 4 / 3;
+  border-radius: calc(var(--radius) - 2px);
+  overflow: hidden;
+  background: #2a2a30 center / cover no-repeat;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.light-preview-sprite {
+  height: 96%;
+  object-fit: contain;
+  object-position: bottom;
+  filter: var(--sprite-light,) drop-shadow(0 3px 10px rgb(0 0 0 / 0.35));
+}
+.light-preview-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.light-preview-info h2 { margin: 0; font-size: 1em; }
+.light-preview-info p { margin: 0; }
+.light-preview-info select { max-width: 280px; }
+@media (max-width: 720px) {
+  .light-preview { flex-direction: column; }
+  .light-preview-stage { width: 100%; }
+}

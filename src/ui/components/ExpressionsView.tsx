@@ -9,6 +9,9 @@ import { useStore } from "../store";
 import { PictureMaker, type PictureTarget } from "./PictureMaker";
 import { isNeutral, NO_LIGHTING, parseLighting, parseOwnLighting, type Lighting } from "../../core/lighting";
 import { LightPreview, LightSliders } from "./LightingControls";
+import { describeFrame, frameFor, parseFrame, parseOwnFrame, type SpriteFrame } from "../../core/framing";
+import { SpriteFraming, type FrameCompare } from "./SpriteFraming";
+import lacyUrl from "../../assets/test-images/lacy.png";
 
 /**
  * One screen for all of a character's (or persona's) expressions: drop or pick
@@ -50,7 +53,7 @@ export function ExpressionsView({
   // A persona or a location works like a character here: a name, a main picture and keyword pictures.
   const owner =
     ownCharacter ??
-    (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [], sprite: ownPersona.sprite, sprites: ownPersona.sprites }) ??
+    (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [], sprite: ownPersona.sprite, sprites: ownPersona.sprites, spriteFrame: ownPersona.spriteFrame }) ??
     (ownCard && { id: ownCard.id, name: ownCard.title, avatar: ownCard.avatar ?? "", expressions: ownCard.expressions ?? [] });
   // On the Sprites page the main picture is the main sprite and the list is the sprite variants.
   const base = owner && (sprites ? { id: owner.id, name: owner.name, avatar: owner.sprite ?? "", expressions: owner.sprites ?? [] } : owner);
@@ -85,6 +88,10 @@ export function ExpressionsView({
   const portraitInput = useRef<HTMLInputElement>(null);
   const [portraitOver, setPortraitOver] = useState(false);
   const [redraw, setRedraw] = useState<{ target: PictureTarget; n: number } | null>(null);
+  // The sprite whose framing preview is open: "main" or "v<index>".
+  const [framing, setFraming] = useState<string | null>(null);
+  const allCharacters = useStore((s) => (sprites ? s.characters : null));
+  const allPersonas = useStore((s) => (sprites ? s.personas : null));
   // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
   const [lightDrafts, setLightDrafts] = useState<Record<string, Lighting>>({});
   // Which picture the preview shows Lacy in front of, lit by its settings.
@@ -119,7 +126,8 @@ export function ExpressionsView({
         const name = expressionKeyword(e.name);
         const also = cleanAlso(e.also ?? [], name);
         const light = location ? parseOwnLighting(e.light) : null;
-        return { name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}) };
+        const frame = sprites ? parseOwnFrame(e.frame) : null;
+        return { name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}), ...(frame ? { frame } : {}) };
       })
       .filter((e) => e.image);
     setList(tidy);
@@ -263,6 +271,41 @@ export function ExpressionsView({
             })}
       />
     ) : null;
+  // Sprite framing (sprites only, see core/framing). The main sprite's framing goes with the main
+  // sprite showing: a Form's own, else the default card's.
+  const mainFrameNow: SpriteFrame | null = !sprites
+    ? null
+    : formId
+      ? parseFrame(ownForm?.sprite ? ownForm.spriteFrame : ownCharacter?.spriteFrame)
+      : parseFrame(ownPersona ? ownPersona.spriteFrame : ownCharacter?.spriteFrame);
+  const frameNote = (key: string): string => {
+    if (key === "main") return describeFrame(mainFrameNow);
+    const own = parseOwnFrame(list[Number(key.slice(1))]?.frame);
+    if (own) return describeFrame(own);
+    return mainFrameNow ? `Like the main sprite: ${describeFrame(mainFrameNow)}` : describeFrame(null);
+  };
+  /** Saves a sprite's framing. For a variant, null drops its own so it follows the main sprite again. */
+  const saveFrame = async (key: string, frame: SpriteFrame | null) => {
+    if (key !== "main") {
+      const at = Number(key.slice(1));
+      await persist(list.map((e, i) => (i === at ? { ...e, frame: frame ?? undefined } : e)));
+    } else if (formId) await saveForm({ spriteFrame: parseFrame(frame) ?? undefined });
+    else if (ownPersona) {
+      const fresh = useStore.getState().personas.find((p) => p.id === id);
+      if (fresh) await savePersona({ ...fresh, spriteFrame: parseFrame(frame) ?? undefined });
+    } else {
+      const fresh = useStore.getState().characters.find((c) => c.id === id);
+      if (fresh) await saveCharacter({ ...fresh, spriteFrame: parseFrame(frame) ?? undefined });
+    }
+    setNotice(frame ? "Framing saved." : key === "main" ? "Framing removed." : "Now framed like the main sprite.");
+  };
+  const frameButton = (key: string, label: string, disabled = false) =>
+    sprites ? (
+      <button className="ghost small-btn" disabled={disabled} onClick={() => setFraming(key)} title={`Size, distance, position and crop of ${label} on the Visual Novel stage`}>
+        Frame
+      </button>
+    ) : null;
+
   // A variant that has since been removed previews the main image instead.
   const previewItem = previewKey === "main" ? undefined : list[Number(previewKey.slice(1))];
   const shownKey = previewItem ? previewKey : "main";
@@ -278,6 +321,38 @@ export function ExpressionsView({
     const k = expressionKeyword(keywordAt(i));
     if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
   });
+
+  /** The framing preview for the sprite picked with its Frame button. */
+  const framingDialog = () => {
+    const at = framing === "main" ? -1 : Number(framing!.slice(1));
+    const item = at >= 0 ? list[at] : undefined;
+    const mainImage = shownImage(character.avatar) || (formId ? shownImage(base?.avatar) : "");
+    const image = item ? shownImage(item.image) : shownImage(character.avatar);
+    if (!image) return null;
+    const compares: FrameCompare[] = [
+      ...(item && mainImage ? [{ key: "main", label: `${character.name}'s main sprite`, image: mainImage, frame: mainFrameNow }] : []),
+      ...(allCharacters ?? [])
+        .filter((c) => c.id !== id && shownImage(c.sprite))
+        .map((c) => ({ key: `c:${c.id}`, label: c.name, image: c.sprite!, frame: parseFrame(c.spriteFrame) })),
+      ...(allPersonas ?? [])
+        .filter((p) => p.id !== id && shownImage(p.sprite))
+        .map((p) => ({ key: `p:${p.id}`, label: `${p.name} (persona)`, image: p.sprite!, frame: parseFrame(p.spriteFrame) })),
+      { key: "lacy", label: "Lacy (test sprite)", image: lacyUrl, frame: null },
+    ];
+    return (
+      <SpriteFraming
+        key={framing}
+        name={character.name}
+        label={item ? `“${expressionKeyword(item.name) || "sprite"}” sprite` : "main sprite"}
+        image={image}
+        value={item ? frameFor({ spriteFrame: mainFrameNow ?? undefined }, item) : mainFrameNow}
+        follows={item ? !parseOwnFrame(item.frame) : undefined}
+        compares={compares}
+        onSave={(f) => void saveFrame(framing!, f)}
+        onClose={() => setFraming(null)}
+      />
+    );
+  };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -477,7 +552,9 @@ export function ExpressionsView({
                     {formId ? "Use default" : "Remove"}
                   </button>
                 ) : null}
+                {frameButton("main", "the main sprite", !shownImage(character.avatar))}
               </span>
+              {sprites && shownImage(character.avatar) && <span className="field-note frame-note">{frameNote("main")}</span>}
               {lightSliders("main", "the main image")}
             </div>
           </li>
@@ -564,7 +641,9 @@ export function ExpressionsView({
                       >
                         {formId && inheritedKeys.has(key) ? "Use default" : "Remove"}
                       </button>
+                      {frameButton(`v${i}`, key || "this sprite", !shownImage(e.image))}
                     </span>
+                    {sprites && shownImage(e.image) && <span className="field-note frame-note">{frameNote(`v${i}`)}</span>}
                   </div>
                 </div>
                 <label className="stack expression-also">
@@ -641,6 +720,8 @@ export function ExpressionsView({
                 : `No expressions yet. ${character.name} always shows the main portrait.`}
           </p>
         )}
+
+        {framing && sprites && framingDialog()}
 
         <div className="expressions-help">
           <h2>How a picture is chosen</h2>

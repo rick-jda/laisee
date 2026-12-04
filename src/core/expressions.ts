@@ -1,4 +1,5 @@
 import { parseOwnLighting } from "./lighting";
+import { parseOwnFrame } from "./framing";
 import type { Character, Expression } from "./cards/types";
 import { moodRelatives } from "./moodFamilies";
 import { isNarrator } from "./narrator";
@@ -121,7 +122,8 @@ export function parseExpressions(json: string | null | undefined): Expression[] 
       .map((e) => {
         const also = Array.isArray(e.also) ? e.also.filter((a): a is string => typeof a === "string") : [];
         const light = parseOwnLighting(e.light);
-        return { name: e.name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}) };
+        const frame = parseOwnFrame(e.frame);
+        return { name: e.name, image: e.image, ...(also.length ? { also } : {}), ...(light ? { light } : {}), ...(frame ? { frame } : {}) };
       });
   } catch {
     return [];
@@ -138,7 +140,8 @@ export function usableExpressions(character: Pick<Character, "id" | "expressions
     if (!key || !e.image || seen.has(key)) continue;
     seen.add(key);
     const also = cleanAlso(e.also ?? [], key);
-    out.push(also.length ? { name: key, image: e.image, also } : { name: key, image: e.image });
+    // A sprite's framing rides along, so the picture picked keeps how it stands (see core/framing).
+    out.push({ name: key, image: e.image, ...(also.length ? { also } : {}), ...(e.frame ? { frame: e.frame } : {}) });
   }
   return out;
 }

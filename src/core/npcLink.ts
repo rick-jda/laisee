@@ -1,4 +1,4 @@
-import type { CardLink, Character, Expression, NarrativeCard, Persona } from "./cards/types";
+import type { CardLink, Character, Expression, NarrativeCard, Persona, SpriteFrame } from "./cards/types";
 import { shortenAtSentence, tidySummary } from "./persona";
 import type { ChatTurn } from "./types";
 
@@ -29,14 +29,15 @@ export interface NpcSource {
   expressions?: Expression[];
   sprite?: string;
   sprites?: Expression[];
+  spriteFrame?: SpriteFrame;
 }
 
 export function npcSourceFromCharacter(c: Character): NpcSource {
-  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites };
+  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites, spriteFrame: c.spriteFrame };
 }
 
 export function npcSourceFromPersona(p: Persona): NpcSource {
-  return { kind: "persona", id: p.id, name: p.name, description: p.description, avatar: p.avatar, expressions: p.expressions, sprite: p.sprite, sprites: p.sprites };
+  return { kind: "persona", id: p.id, name: p.name, description: p.description, avatar: p.avatar, expressions: p.expressions, sprite: p.sprite, sprites: p.sprites, spriteFrame: p.spriteFrame };
 }
 
 /** The source of a linked card, looked up in the library; null when it was deleted or the card isn't linked. */
@@ -163,6 +164,8 @@ export function separateCopy(card: NarrativeCard, src: NpcSource | null, id: str
   const expressions = src?.expressions?.length ? src.expressions : card.expressions;
   const sprite = src?.sprite || card.sprite;
   const sprites = src?.sprites?.length ? src.sprites : card.sprites;
+  // The main sprite's framing goes with the main sprite.
+  const spriteFrame = src?.sprite ? src.spriteFrame : card.spriteFrame;
   return {
     ...rest,
     id,
@@ -170,6 +173,7 @@ export function separateCopy(card: NarrativeCard, src: NpcSource | null, id: str
     ...(expressions?.length ? { expressions } : {}),
     ...(sprite ? { sprite } : {}),
     ...(sprites?.length ? { sprites } : {}),
+    ...(spriteFrame ? { spriteFrame } : {}),
   };
 }
 
@@ -178,10 +182,17 @@ export function npcLooks(
   card: NarrativeCard,
   characters: Character[],
   personas: Persona[],
-): { id: string; avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[] } {
+): { id: string; avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[]; spriteFrame?: SpriteFrame } {
   const src = linkedSource(card, characters, personas);
   const from = src ?? card;
-  return { id: card.id, avatar: from.avatar ?? "", expressions: from.expressions ?? [], sprite: from.sprite ?? "", sprites: from.sprites ?? [] };
+  return {
+    id: card.id,
+    avatar: from.avatar ?? "",
+    expressions: from.expressions ?? [],
+    sprite: from.sprite ?? "",
+    sprites: from.sprites ?? [],
+    ...(from.spriteFrame ? { spriteFrame: from.spriteFrame } : {}),
+  };
 }
 
 /** Reads a stored link, ignoring anything malformed. */

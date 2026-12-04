@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
-import { npcsOnStage, personaSpriteFor, spriteFor } from "../../core/sprites";
+import { npcsOnStage, personaSpriteLook, spriteLook } from "../../core/sprites";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { useStore, VN_FADE_MS, VN_PAUSE_MS } from "../store";
@@ -102,10 +102,10 @@ export function VisualNovel() {
     const out: Figure[] = [];
     const replyRaw = lastReply ? rawMessageText(lastReply) : "";
     if (showMe && persona) {
-      const image = personaSpriteFor(persona, lastUser ? messageText(lastUser) : "", story.moods[persona.id] ?? "");
-      if (image) out.push({ key: `me:${persona.id}`, name: persona.name, image, role: "me" });
+      const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", story.moods[persona.id] ?? "");
+      if (look.image) out.push({ key: `me:${persona.id}`, name: persona.name, ...look, role: "me" });
     }
-    const main = spriteFor(character && withForm(character, forms.now[character.id]), replyRaw, character ? (story.moods[character.id] ?? "") : "");
+    const main = spriteLook(character && withForm(character, forms.now[character.id]), replyRaw, character ? (story.moods[character.id] ?? "") : "");
     const attached = new Set(storyCardIds);
     const npcs = npcsOnStage(
       cards.filter((c) => attached.has(c.id)),
@@ -114,12 +114,12 @@ export function VisualNovel() {
       .map((c) => {
         const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
         const looks = looksInForm(npcLooks(c, characters, personas), src, forms.now[c.id]);
-        return { key: `npc:${c.id}`, name: c.title, image: spriteFor(looks, "", story.moods[c.id] ?? ""), role: "npc" as const };
+        return { key: `npc:${c.id}`, name: c.title, ...spriteLook(looks, "", story.moods[c.id] ?? ""), role: "npc" as const };
       })
       .filter((f) => f.image);
     // NPCs stand either side of the main character: the first on the left, the second on the right.
     if (npcs[0]) out.push(npcs[0]);
-    if (main && character) out.push({ key: `main:${character.id}`, name: character.name, image: main, role: "main" });
+    if (main.image && character) out.push({ key: `main:${character.id}`, name: character.name, ...main, role: "main" });
     if (npcs[1]) out.push(npcs[1]);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Lighting } from "../../core/lighting";
+import { frameLayout, isCropped, tidyFrame, type SpriteFrame } from "../../core/framing";
 import { useRelit } from "../relight";
 
 /** One figure on the Visual Novel stage. */
@@ -9,7 +10,32 @@ export interface Figure {
   image: string;
   /** "me" stands first, on the left; the story's own character in the middle. */
   role: "me" | "npc" | "main";
+  /** How the picture stands in its slot (see core/framing); null fits it to the slot. */
+  frame?: SpriteFrame | null;
 }
+
+/**
+ * The class and style that stand a picture in its slot as framed: its height,
+ * how high its bottom edge sits and how far it's shifted (all in slot heights),
+ * and its crop. With no frame the picture is simply fitted into the slot.
+ */
+export function framedPicture(frame: SpriteFrame | null | undefined): { className: string; style: CSSProperties } {
+  if (!frame) return { className: "", style: {} };
+  const f = tidyFrame(frame);
+  const at = frameLayout(f);
+  const c = f.crop;
+  return {
+    className: "framed",
+    style: {
+      "--fh": at.height,
+      "--fb": at.bottom,
+      "--fx": at.shift,
+      ...(isCropped(f) ? { clipPath: `inset(${pc(c.top)} ${pc(c.right)} ${pc(c.bottom)} ${pc(c.left)})` } : {}),
+    } as CSSProperties,
+  };
+}
+
+const pc = (n: number) => `${Math.round(n * 1000) / 10}%`;
 
 /** A sprite that has just been replaced or has left the stage, fading out where it stood. */
 interface Ghost {
@@ -19,6 +45,8 @@ interface Ghost {
   /** Where it stood in the figures row, and how visible it was when it began to go. */
   box: { left: number; top: number; width: number; height: number };
   from: number;
+  /** The crop it had, if any. */
+  clip: string;
 }
 
 let ghostIds = 0;
@@ -86,6 +114,7 @@ export function VnFigures({
         alt: node.alt,
         box: { left: r.left - c.left, top: r.top - c.top, width: r.width, height: r.height },
         from: Number(getComputedStyle(node).opacity) || 1,
+        clip: node.style.clipPath,
       };
       const add = () => {
         setGhosts((g) => [...g, ghost]);
@@ -105,7 +134,9 @@ export function VnFigures({
         <Sprite key={f.key} figure={f} count={figures.length} light={light} onBusy={onBusy} fade={fadeMs > 0} onLeave={onLeave} onShow={onShow} />
       ))}
       {ghosts.map((g) => (
-        <img key={g.id} className="vn-ghost" src={g.src} alt="" aria-hidden style={{ ...g.box, "--from": g.from } as CSSProperties} />
+        <div key={g.id} className="vn-ghost" aria-hidden style={{ ...g.box, "--from": g.from } as CSSProperties}>
+          <img src={g.src} alt="" style={g.clip ? { clipPath: g.clip } : undefined} />
+        </div>
       ))}
     </div>
   );
@@ -143,7 +174,9 @@ function Sprite({
 
   // What's showing: the finished picture, which figure picture it came from, and how many swaps so far.
   const ready = lit.busy ? "" : lit.src;
-  const [shown, setShown] = useState<{ src: string; image: string; swaps: number } | null>(() => (ready ? { src: ready, image: f.image, swaps: 0 } : null));
+  const [shown, setShown] = useState<{ src: string; image: string; swaps: number; frame?: SpriteFrame | null } | null>(() =>
+    ready ? { src: ready, image: f.image, swaps: 0, frame: f.frame } : null,
+  );
   const el = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
@@ -154,6 +187,7 @@ function Sprite({
     }
     let live = true;
     const image = f.image;
+    const frame = f.frame;
     const next = new Image();
     next.src = ready;
     // Wait until the new picture can be drawn, so the fade never shows an empty frame.
@@ -163,7 +197,7 @@ function Sprite({
       .then(() => {
         if (!live) return;
         if (shown && el.current) onLeave(el.current, false);
-        setShown((s) => ({ src: ready, image, swaps: (s?.swaps ?? -1) + 1 }));
+        setShown((s) => ({ src: ready, image, frame, swaps: (s?.swaps ?? -1) + 1 }));
       });
     return () => {
       live = false;
@@ -191,18 +225,22 @@ function Sprite({
 
   if (!shown) return null;
   const motion = !fade ? "" : shown.swaps > 0 ? "swap" : "enter";
+  // The frame goes with the picture showing, so a variant framed its own way swaps in framed.
+  const framed = framedPicture(shown.image === f.image ? f.frame : shown.frame);
   return (
-    <img
-      ref={(node) => {
-        el.current = node;
-        if (node) last.current = node;
-      }}
-      key={shown.swaps}
-      className={`vn-sprite ${f.role} ${motion}`}
-      src={shown.src}
-      alt={f.name}
-      title={f.name}
-      style={{ "--n": count } as CSSProperties}
-    />
+    <div className={`vn-slot ${f.role}`} style={{ "--n": count } as CSSProperties}>
+      <img
+        ref={(node) => {
+          el.current = node;
+          if (node) last.current = node;
+        }}
+        key={shown.swaps}
+        className={`vn-sprite ${framed.className} ${motion}`}
+        src={shown.src}
+        alt={f.name}
+        title={f.name}
+        style={framed.style}
+      />
+    </div>
   );
 }

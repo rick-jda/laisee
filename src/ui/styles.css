@@ -685,31 +685,51 @@ button.card-chip:hover { border-color: var(--accent); }
    and its picture is fitted into it standing on the floor. The slot never depends on the picture,
    so a new mood or Form drawn on a narrower or wider canvas fades in exactly where the old one
    stood, and nobody beside it shifts over. */
-.vn-sprite {
+.vn-slot {
+  position: relative;
+  z-index: 1;
   flex: 0 1 auto;
   width: calc(92% / var(--n, 1));
   min-width: 0;
   height: 94%;
+  container-type: size;
+  filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
+}
+.vn-sprite {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   object-position: bottom;
-  filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
+}
+/* A framed sprite (its framing preview, see core/framing) stands at its own size, lift and shift,
+   measured in slot heights, so every framed character keeps the same scale whatever the slot's
+   width or the picture's canvas; anything cropped is cut away. */
+.vn-sprite.framed {
+  width: auto;
+  max-width: none;
+  height: calc(var(--fh, 1) * 100%);
+  bottom: calc(var(--fb, 0) * 100%);
+  left: calc(50% + var(--fx, 0) * 100cqh);
+  translate: -50% 0;
+  object-fit: fill;
 }
 /* Sprites fade (Settings > Appearance > Visual Novel sprite fade): a new figure rises in, a
    new picture fades in over the old one, and the old one, or a figure that left, fades out.
    The old picture stays behind the new one and lets go late, so the figure never looks see-through
    halfway. */
-.vn-sprite { z-index: 1; }
 .vn-sprite.enter { animation: sprite-in var(--vn-fade, 0.45s) ease both; }
 .vn-sprite.swap { animation: sprite-swap-in var(--vn-fade, 0.45s) ease-out both; }
 .vn-ghost {
   z-index: 0;
   position: absolute;
-  object-fit: contain;
-  object-position: bottom;
   filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
   animation: sprite-out var(--vn-fade, 0.45s) ease-in both;
   pointer-events: none;
 }
+.vn-ghost img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
 @keyframes sprite-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes sprite-swap-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sprite-out { from { opacity: var(--from, 1); } to { opacity: 0; } }
@@ -918,3 +938,66 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
   pointer-events: none;
 }
 .relighting.on { opacity: 1; }
+
+/* Sprite framing preview (Sprites page > Frame): a black stage, the shape of a sprite's place on
+   the Visual Novel stage, with white composition lines. The sprite stands in a slot laid out
+   exactly as on the stage (.vn-sprite.framed), so what's set here is what the story shows. */
+.framing-dialog { width: min(980px, 100%); }
+.framing-intro { margin: 0; }
+.framing-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 52vh;
+  margin: 0 auto;
+  background: #000;
+  overflow: hidden;
+  border-radius: 6px;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+}
+.framing-stage:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.framing-slot { position: absolute; left: 4%; bottom: 0; width: 92%; height: 94%; container-type: size; }
+.framing-picture { cursor: grab; z-index: 2; }
+.framing-picture:active { cursor: grabbing; }
+.framing-stage.cropping .framing-picture { pointer-events: none; }
+.framing-beside { z-index: 1; opacity: 0.45; pointer-events: none; }
+.framing-grid { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.framing-grid line { stroke: #fff; stroke-opacity: 0.35; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.framing-grid line.centre { stroke-dasharray: 4 5; stroke-opacity: 0.3; }
+.framing-grid line.frame-top,
+.framing-grid line.horizon { stroke-opacity: 0.6; }
+.framing-grid line.horizon { stroke-dasharray: 10 4; }
+.framing-grid line.floor { stroke-opacity: 0.85; stroke-width: 2; }
+.framing-grid line.tick { stroke-opacity: 0.7; }
+.framing-label { position: absolute; right: 8px; z-index: 3; transform: translateY(-115%); font-size: 11px; color: #fff; opacity: 0.75; pointer-events: none; letter-spacing: 0.02em; }
+.framing-label.floor { transform: translateY(-4px); }
+.framing-cropbox { z-index: 4; overflow: hidden; pointer-events: none; object-fit: unset; }
+.framing-cropwin {
+  position: absolute;
+  border: 1.5px dashed #fff;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.62);
+  cursor: grab;
+  pointer-events: auto;
+}
+.framing-handle { position: absolute; background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5); pointer-events: auto; }
+.framing-handle.top,
+.framing-handle.bottom { left: 50%; width: 38px; height: 8px; margin-left: -19px; cursor: ns-resize; }
+.framing-handle.top { top: -5px; }
+.framing-handle.bottom { bottom: -5px; }
+.framing-handle.left,
+.framing-handle.right { top: 50%; width: 8px; height: 38px; margin-top: -19px; cursor: ew-resize; }
+.framing-handle.left { left: -5px; }
+.framing-handle.right { right: -5px; }
+.framing-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; align-items: end; }
+.framing-slider { display: flex; flex-direction: column; gap: 4px; }
+.framing-slider input[type="range"] { width: 100%; }
+.framing-buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.framing-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.framing-beside-pick { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.framing-crops { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 14px; }
+.framing-readout { margin-left: auto; }
+.framing-foot { display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--border); }
+.framing-foot .spacer { flex: 1; }
+.frame-note { display: block; }

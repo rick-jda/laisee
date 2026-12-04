@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  splitHalfOpen,
   actionText,
   cleanAlso,
   personaPortraitFor,
@@ -251,5 +252,19 @@ describe("persona portraits", () => {
     // A keyword outside an action doesn't count: "I'm not angry" is talk, not a face.
     expect(personaPortraitFor(persona, "I'm not angry.")).toBe(img("main"));
     expect(personaPortraitFor({ id: "p2" }, "*grin*")).toBe("");
+  });
+});
+
+describe("splitHalfOpen", () => {
+  const show = (t: string) => splitHalfOpen(t).map((r) => (r.action ? `[${r.text}]` : r.text)).join("");
+  it("marks a lone leading asterisk up to the phrase break", () => {
+    expect(show('*shakes head. "No."')).toBe('[shakes head]. "No."');
+  });
+  it("marks a lone trailing asterisk back to the phrase break", () => {
+    expect(show("Fine, very angry* now")).toBe("Fine, [very angry] now");
+  });
+  it("leaves plain text and arithmetic alone", () => {
+    expect(show('I shook my head. "No."')).toBe('I shook my head. "No."');
+    expect(show("2 * 3 is six")).toBe("2 * 3 is six");
   });
 });

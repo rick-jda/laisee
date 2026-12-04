@@ -284,6 +284,14 @@ export function SpriteFraming({
               position={sizeToPos(draft.size)}
               onPosition={(p) => change({ ...draft, size: posToSize(p) })}
               home={sizeToPos(1)}
+              // Size is typed as itself, a percent of the stage's height, so 38 means 38% tall.
+              field={{
+                value: Math.round(draft.size * 1000) / 10,
+                min: SIZE_MIN * 100,
+                max: SIZE_MAX * 100,
+                set: (n) => change({ ...draft, size: n / 100 }),
+                label: "Size in percent of the stage's height",
+              }}
             />
             <ScaleSlider
               label="Distance"
@@ -356,7 +364,7 @@ export function SpriteFraming({
                 </span>
               </span>
               <span className="muted small framing-readout">
-                {isVariant && following ? "Framed like the main sprite until you change it. " : ""}Sliders snap to every 10% (hold Shift to drag freely); type a number to set an exact place on the scale. Arrow keys move, + and − resize.
+                {isVariant && following ? "Framed like the main sprite until you change it. " : ""}Sliders snap to every 10%; hold Shift to drag freely. Type an exact value in the boxes: Size in percent of the stage's height (20–400), the others 0–100% along their scale. Arrow keys move, + and − resize.
               </span>
             </div>
           </div>
@@ -442,6 +450,7 @@ function ScaleSlider({
   position,
   onPosition,
   home,
+  field,
 }: {
   label: string;
   /** The setting in its own terms: "145% of the stage". */
@@ -451,14 +460,19 @@ function ScaleSlider({
   onPosition: (p: number) => void;
   /** Where double-click returns to (and a tick it also snaps onto): size 100%, the front of the stage, no crop. */
   home: number;
+  /** The typed value in the setting's own percent, in place of a place on the scale (Size). */
+  field?: { value: number; min: number; max: number; set: (n: number) => void; label: string };
 }) {
   const free = useRef(false);
   const [typed, setTyped] = useState<string | null>(null);
-  const shown = toPct(position);
+  const shown = field ? field.value : toPct(position);
   const commit = () => {
     if (typed === null) return;
     const n = Number(typed.replace(/[%\s]/g, "").replace(",", "."));
-    if (typed.trim() && Number.isFinite(n)) onPosition(Math.max(0, Math.min(100, n)) / 100);
+    if (typed.trim() && Number.isFinite(n)) {
+      if (field) field.set(Math.max(field.min, Math.min(field.max, n)));
+      else onPosition(Math.max(0, Math.min(100, n)) / 100);
+    }
     setTyped(null);
   };
   const ticks = Array.from({ length: Math.round(1 / TICK) + 1 }, (_, i) => i * TICK);
@@ -486,6 +500,7 @@ function ScaleSlider({
             onDoubleClick={() => onPosition(home)}
             aria-label={label}
             aria-valuetext={readout}
+            title="Snaps to every 10%. Hold Shift to drag freely; double-click to reset."
           />
           <span className="scale-ticks" aria-hidden>
             {ticks.map((t) => (
@@ -511,7 +526,8 @@ function ScaleSlider({
                 setTyped(null);
               }
             }}
-            aria-label={`${label}, place on the scale in percent`}
+            aria-label={field ? field.label : `${label}, place on the scale in percent`}
+            title={field ? `${field.min}–${field.max}% of the stage's height` : "0–100% along the scale"}
           />
           <span className="muted small">%</span>
         </label>

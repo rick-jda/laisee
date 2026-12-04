@@ -667,7 +667,10 @@ button.card-chip:hover { border-color: var(--accent); }
 .vn-bar button { padding: 3px 8px; font-size: 13px; }
 .vn-bar button.danger { color: var(--danger); }
 .vn-bar .swipes { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
-.vn-bar-end { margin-left: auto; }
+.vn-bar-end { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
+.vn-shade-pop { min-width: 220px; padding: 10px 12px; }
+.vn-shade-pop label { display: flex; flex-direction: column; gap: 6px; }
+.vn-shade-pop input[type="range"] { width: 100%; }
 .vn-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #1b1a20; }
 .vn-stage.no-picture { background: radial-gradient(ellipse at 50% 30%, #4a4458 0%, #26232e 60%, #17161b 100%); }
 .vn-stage .scene-backdrop { background: transparent; }

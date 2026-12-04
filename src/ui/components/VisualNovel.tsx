@@ -141,6 +141,7 @@ export function VisualNovel() {
           </>
         )}
         <span className="vn-bar-end">
+          <BoxShade opacity={boxOpacity} />
           <button className="ghost" onClick={() => setBoxHidden((v) => !v)} aria-pressed={boxHidden} title={boxHidden ? "Show the text box" : "Hide the text box to see the scene"}>
             {boxHidden ? "Show text" : "Hide text"}
           </button>
@@ -302,6 +303,63 @@ function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (text
 }
 
 /** Every message so far, in a panel over the stage, opened at the newest. */
+/**
+ * "Box" in the top row: a small slider for how dark the text box is, so it
+ * can be tuned while looking at the scene. App-wide, like the other VN
+ * settings.
+ */
+function BoxShade({ opacity }: { opacity: number }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const percent = Math.round(opacity * 100);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <span className="menu vn-shade" ref={ref}>
+      <button
+        className={`ghost ${open ? "on" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        title={open ? undefined : "How dark the text box is"}
+      >
+        Box {percent}%
+      </button>
+      {open && (
+        <div className="menu-items vn-shade-pop" role="dialog" aria-label="Text box darkness">
+          <label>
+            <span className="slider-head">
+              Text box <span className="muted small">{percent}% dark</span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={90}
+              step={5}
+              value={percent}
+              autoFocus
+              onChange={(e) => void useStore.getState().setLayout({ vnBoxOpacity: Number(e.target.value) / 100 })}
+              aria-label="Text box darkness"
+            />
+          </label>
+        </div>
+      )}
+    </span>
+  );
+}
+
 function Log(props: { messages: Message[]; names: { char: string; user: string }; charName: string; userName: string; onClose: () => void }) {
   const end = useRef<HTMLDivElement>(null);
   const { onClose } = props;

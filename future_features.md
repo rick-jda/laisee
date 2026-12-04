@@ -42,7 +42,7 @@ v1 already imports Character Card V1, V2 and V3 files (PNG with embedded data, o
 
 ## Visual Novel view
 
-Built: sprites (full-body pictures, a main one plus keyword variants picked by the same moods as expressions) on their own page per character and persona, and a Chat / Visual novel switch in the Scene pane. The Visual Novel view shows the location picture, the sprites of the story's character, NPCs named in the latest reply (up to two) and, optionally, the player, behind one large see-through text box with the latest message, paged and without a name label so it reads like a novel (names stay in the Log). A Log button shows earlier messages. Still to come:
+Built: sprites (full-body pictures, a main one plus keyword variants picked by the same moods as expressions) on their own page per character and persona, and a Chat / Visual novel switch in the Scene pane. The Visual Novel view shows the location picture, the sprites of the story's character, NPCs named in the latest reply (up to two) and, optionally, the player, behind one large see-through text box with the latest message, paged and without a name label so it reads like a novel (names stay in the Log). A Log button shows earlier messages, and a "Box" button beside Hide text sets how dark the text box is. Still to come:
 
 - **NPC sprites of their own.** Linked NPCs show their source card's sprites, and separate copies keep them, but an NPC card made from scratch has no Sprites page yet.
 - **Who's on stage from the model.** NPCs step on stage when the latest reply names them. Let the model name who is present (like the expression tag), so someone who stays silent still stands there, and so a name mentioned in passing doesn't bring them on.

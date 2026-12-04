@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type NarrativeCard, type Persona } from "../../core/cards/types";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
@@ -6,6 +6,7 @@ import { LimitedField } from "./LimitedField";
 import { linkedSource, npcLooks } from "../../core/npcLink";
 import { Avatar } from "./Avatar";
 import { PersonaEditor } from "./PersonaEditor";
+import { ListIcon, PlusIcon, TilesIcon } from "./Icons";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -42,6 +43,7 @@ export function CardsView({
   const cards = useStore((s) => s.cards);
   const personas = useStore((s) => s.personas);
   const defaultPersonaId = useStore((s) => s.defaultPersonaId);
+  const { setLayout } = useStore.getState();
   const story = useStore((s) => (attachTo ? s.stories.find((x) => x.id === attachTo) : undefined));
   const [filter, setFilter] = useState<Filter>(() => (create === "persona" || personas.some((p) => p.id === initialId) ? "persona" : "all"));
   const [open, setOpen] = useState<Open>(() => {
@@ -66,34 +68,33 @@ export function CardsView({
   };
   const shown = filter === "all" ? cards : filter === "persona" ? [] : cards.filter((c) => c.type === filter);
   const shownPersonas = filter === "all" || filter === "persona" ? personas : [];
+  const layout = useStore((s) => s.cardsLayout);
+  const characters = useStore((s) => s.characters);
+  const [picking, setPicking] = useState(false);
+  const tiles = layout === "tiles";
+  const count = shown.length + shownPersonas.length;
 
   return (
     <section className="page">
       <header className="page-header">
         <h1>Narrative cards</h1>
         <div className="actions">
-          <select
-            aria-label="New card type"
-            value=""
-            onChange={(e) => {
-              const v = e.target.value;
-              if (!v) return;
-              setOpen(v === "persona" ? { kind: "persona", persona: blankPersona() } : { kind: "card", card: blank(v as CardType) });
-            }}
-          >
-            <option value="">New card…</option>
-            <option value="persona">Persona (who you play)</option>
-            <optgroup label="Story cards">
-              {CARD_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {CARD_TYPE_INFO[t].label}
-                </option>
-              ))}
-            </optgroup>
-          </select>
+          <button className="primary with-icon" onClick={() => setPicking(true)} aria-haspopup="dialog">
+            <PlusIcon size={14} />
+            New card
+          </button>
         </div>
       </header>
-      <div className="split">
+      {picking && (
+        <NewCardDialog
+          onClose={() => setPicking(false)}
+          onPick={(v) => {
+            setPicking(false);
+            setOpen(v === "persona" ? { kind: "persona", persona: blankPersona() } : { kind: "card", card: blank(v) });
+          }}
+        />
+      )}
+      <div className={tiles ? "split tiles-layout" : "split"}>
         <div className="list-pane">
           <div className="chips" role="tablist" aria-label="Filter by type">
             {(["all", "persona", ...CARD_TYPES] as const).map((t) => (
@@ -102,33 +103,81 @@ export function CardsView({
               </button>
             ))}
           </div>
-          {shown.length === 0 && shownPersonas.length === 0 && (
+          <div className="list-bar">
+            <span className="muted small">
+              {count} {count === 1 ? "card" : "cards"}
+            </span>
+            <div className="segmented icon-seg" role="radiogroup" aria-label="Show cards as">
+              <button role="radio" aria-checked={!tiles} className={tiles ? "" : "on"} title="List" aria-label="List" onClick={() => void setLayout({ cardsLayout: "list" })}>
+                <ListIcon size={14} />
+              </button>
+              <button role="radio" aria-checked={tiles} className={tiles ? "on" : ""} title="Cards" aria-label="Cards" onClick={() => void setLayout({ cardsLayout: "tiles" })}>
+                <TilesIcon size={14} />
+              </button>
+            </div>
+          </div>
+          {count === 0 && (
             <p className="muted small pad">
               {filter === "persona" ? "No personas yet. Use New card, then Persona, to make the character you play." : "No cards here yet. Use New card to add one."}
             </p>
           )}
-          <ul className="card-list">
-            {shownPersonas.map((p) => (
-              <li key={p.id}>
-                <button className={openId === p.id ? "on" : ""} onClick={() => setOpen({ kind: "persona", persona: p })}>
-                  <span className="type-badge persona">Persona</span>
-                  <span className="card-title">{p.name || "Unnamed"}</span>
-                  {p.id === defaultPersonaId && <span className="muted small">default</span>}
-                </button>
-              </li>
-            ))}
-            {shown.map((c) => (
-              <li key={c.id}>
-                <button className={openId === c.id ? "on" : ""} onClick={() => setOpen({ kind: "card", card: c })}>
-                  <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
-                  <span className="card-title">{c.title || "Untitled"}</span>
-                  {c.link && <span className="muted small">linked</span>}
-                  {c.activation === "off" && <span className="muted small">off</span>}
-                  {c.draft && <span className="draft-badge">draft</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {tiles ? (
+            <ul className="card-tiles">
+              {shownPersonas.map((p) => (
+                <li key={p.id}>
+                  <CardTile
+                    on={openId === p.id}
+                    picture={p.avatar || p.expressions?.[0]?.image || ""}
+                    name={p.name || "Unnamed"}
+                    type="persona"
+                    label="Persona"
+                    flags={p.id === defaultPersonaId ? ["default"] : []}
+                    onClick={() => setOpen({ kind: "persona", persona: p })}
+                  />
+                </li>
+              ))}
+              {shown.map((c) => {
+                const looks = c.type === "npc" ? npcLooks(c, characters, personas) : c;
+                return (
+                  <li key={c.id}>
+                    <CardTile
+                      on={openId === c.id}
+                      picture={looks.avatar || looks.expressions?.[0]?.image || ""}
+                      name={c.title || "Untitled"}
+                      type={c.type}
+                      label={CARD_TYPE_INFO[c.type].label}
+                      flags={[c.link ? "linked" : "", c.activation === "off" ? "off" : ""].filter(Boolean)}
+                      draft={c.draft}
+                      onClick={() => setOpen({ kind: "card", card: c })}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <ul className="card-list">
+              {shownPersonas.map((p) => (
+                <li key={p.id}>
+                  <button className={openId === p.id ? "on" : ""} onClick={() => setOpen({ kind: "persona", persona: p })}>
+                    <span className="type-badge persona">Persona</span>
+                    <span className="card-title">{p.name || "Unnamed"}</span>
+                    {p.id === defaultPersonaId && <span className="muted small">default</span>}
+                  </button>
+                </li>
+              ))}
+              {shown.map((c) => (
+                <li key={c.id}>
+                  <button className={openId === c.id ? "on" : ""} onClick={() => setOpen({ kind: "card", card: c })}>
+                    <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
+                    <span className="card-title">{c.title || "Untitled"}</span>
+                    {c.link && <span className="muted small">linked</span>}
+                    {c.activation === "off" && <span className="muted small">off</span>}
+                    {c.draft && <span className="draft-badge">draft</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="edit-pane">
           {open?.kind === "card" ? (
@@ -163,6 +212,86 @@ export function CardsView({
         </div>
       </div>
     </section>
+  );
+}
+
+/** One card in the tile view: its picture (or a tinted letter), name and type. */
+function CardTile({
+  on,
+  picture,
+  name,
+  type,
+  label,
+  flags,
+  draft,
+  onClick,
+}: {
+  on: boolean;
+  picture: string;
+  name: string;
+  type: CardType | "persona";
+  label: string;
+  flags: string[];
+  draft?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className={on ? "card-tile on" : "card-tile"} onClick={onClick} aria-pressed={on}>
+      <span className={`tile-pic t-${type}`}>
+        {picture ? <img src={picture} alt="" /> : <span aria-hidden="true">{name.trim().charAt(0).toUpperCase() || "?"}</span>}
+        {draft && <span className="draft-badge">draft</span>}
+      </span>
+      <span className="tile-text">
+        <span className="tile-name">{name}</span>
+        <span className="tile-meta">
+          <span className={`type-badge ${type}`}>{label}</span>
+          {flags.map((f) => (
+            <span key={f} className="muted small">
+              {f}
+            </span>
+          ))}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** The New card popup: the same choices the old menu had, each with a line on what it's for. */
+function NewCardDialog({ onPick, onClose }: { onPick: (v: CardType | "persona") => void; onClose: () => void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="dialog new-card-dialog" role="dialog" aria-modal="true" aria-label="New card" onClick={(e) => e.stopPropagation()}>
+        <header className="dialog-head">
+          <h2>New card</h2>
+          <button className="ghost" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </header>
+        <div className="dialog-body">
+          <button ref={first} className="new-card-option persona-option" onClick={() => onPick("persona")}>
+            <span className="type-badge persona">Persona</span>
+            <span className="small">Who you play. Pick one for each story under Playing as.</span>
+          </button>
+          <div className="section-label">Story cards</div>
+          <div className="new-card-grid">
+            {CARD_TYPES.map((t) => (
+              <button key={t} className="new-card-option" onClick={() => onPick(t)}>
+                <span className={`type-badge ${t}`}>{CARD_TYPE_INFO[t].label}</span>
+                <span className="muted small">{CARD_TYPE_INFO[t].hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 

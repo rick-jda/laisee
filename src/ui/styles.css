@@ -747,3 +747,34 @@ button.card-chip:hover { border-color: var(--accent); }
 .expressions-page.sprites .expression-img img { object-fit: contain; }
 .expressions-page.sprites .expressions-try-result img { height: 90px; width: auto; object-fit: contain; }
 .sprites-strip .expressions-chip img { object-fit: contain; }
+
+/* Narrative cards: List / Cards switch, picture tiles, and the New card popup */
+button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
+.split.tiles-layout { grid-template-columns: 360px 1fr; }
+.list-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px 0 16px; }
+.icon-seg > button { flex: none; display: inline-grid; place-items: center; padding: 4px 8px; color: var(--muted); }
+.icon-seg > button.on { color: var(--accent); }
+.card-tiles { list-style: none; margin: 0; padding: 10px 12px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.card-tile { width: 100%; padding: 0; display: flex; flex-direction: column; text-align: left; overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.card-tile:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.card-tile.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: inherit; }
+.tile-pic { --tint: var(--accent); position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; background: color-mix(in srgb, var(--tint) 16%, var(--panel)); color: color-mix(in srgb, var(--tint) 70%, var(--text)); font-size: 34px; font-weight: 700; border-bottom: 1px solid var(--border); }
+.tile-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
+.tile-pic .draft-badge { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 500; color: var(--text); }
+.tile-pic.t-persona { --tint: #0891b2; }
+.tile-pic.t-premise { --tint: #d97706; }
+.tile-pic.t-location { --tint: #0d9488; }
+.tile-pic.t-lore { --tint: #2563eb; }
+.tile-pic.t-npc { --tint: #db2777; }
+.tile-pic.t-item { --tint: #65a30d; }
+.tile-pic.t-rule { --tint: #64748b; }
+.tile-pic.t-custom { --tint: var(--muted); }
+.tile-text { display: flex; flex-direction: column; gap: 5px; padding: 8px 10px 10px; min-width: 0; }
+.tile-name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.new-card-dialog { width: min(620px, 100%); }
+.new-card-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.new-card-option { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.new-card-option:hover, .new-card-option:focus-visible { border-color: var(--accent); }
+.new-card-option.persona-option { background: color-mix(in srgb, #0891b2 8%, var(--bg)); }
+.new-card-dialog .section-label { padding: 2px 0 0; }

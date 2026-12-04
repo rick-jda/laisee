@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Character, NarrativeCard } from "./cards/types";
 import { buildPrompt, type PromptInput } from "./promptBuilder";
+import { NO_REPEAT_REMINDER } from "./style";
 
 const character: Character = {
   id: "c",
@@ -100,7 +101,7 @@ describe("buildPrompt", () => {
     const big = card({ title: "Low", content: "x".repeat(300), keywords: ["door"], priority: 1 });
     const important = card({ title: "High", content: "y".repeat(300), keywords: ["door"], priority: 9 });
     const r = buildPrompt(
-      base({ cards: [big, important], contextSize: 1600, triggeredShare: 0.25, history: [{ role: "user", content: "I knock on the door." }] }),
+      base({ cards: [big, important], contextSize: 2000, triggeredShare: 0.2, history: [{ role: "user", content: "I knock on the door." }] }),
     );
     // Room for one 300-character card in a 400-token share.
     expect(r.firedCardIds).toEqual([important.id, big.id]);
@@ -175,7 +176,7 @@ describe("buildPrompt", () => {
     );
     expect(r.turns.at(-1)).toEqual({
       role: "user",
-      content: "Any rooms?\n\n[Keep replies under 150 words. Mira is hiding something.]",
+      content: `Any rooms?\n\n[Keep replies under 150 words. Mira is hiding something. ${NO_REPEAT_REMINDER}]`,
     });
   });
 
@@ -204,7 +205,7 @@ describe("buildPrompt", () => {
     const r = buildPrompt(
       base({
         history,
-        contextSize: 1700,
+        contextSize: 1900,
         chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"]), entry(4, "It rained.", ["rain"])],
         cards: [card({ title: "Lantern", content: "A cursed lamp.", keywords: ["lantern"] })],
       }),

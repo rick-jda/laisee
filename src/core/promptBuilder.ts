@@ -9,6 +9,7 @@ import { DEFAULT_MOODS, moodLine, toneLine, type MoodMap } from "./mood";
 import { isNarrator } from "./narrator";
 import { PACING_INSTRUCTION } from "./pacing";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
+import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn, Role } from "./types";
@@ -112,6 +113,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   add("System prompt", input.character?.systemPrompt.trim() ? input.character.systemPrompt : DEFAULT_SYSTEM_PROMPT);
   // 1b. Pacing, whatever the card's own prompt says, so characters take initiative.
   add("Pacing", PACING_INSTRUCTION);
+  // 1c. Style: no repeating earlier replies, no purple prose or stock phrases.
+  add("Style", STYLE_INSTRUCTION);
   // 2. Rules and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
@@ -192,7 +195,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;
 
   // 11. Post-history instructions and author's note travel with the last player message.
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
+  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : ""]
     .map(fill)
     .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
@@ -217,7 +220,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
       currentLocationId: input.currentLocationId,
       firedCardIds: fired.map((c) => c.id),
       firstVisibleTurn: provisional[0]?.turn ?? Number.POSITIVE_INFINITY,
-      maxTokens: Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? DESKTOP_PROFILE.chronicleShare)), Math.max(0, budget - sum(sections))),
+      maxTokens: Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? DESKTOP_PROFILE.chronicleShare)), Math.max(0, budget - sum(sections) - noteTokens)),
       count,
     });
     if (recalled.length) add("Chronicle", `## Story so far\n${recalled.map(formatEntry).join("\n")}`);

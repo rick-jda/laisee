@@ -218,3 +218,35 @@ describe("linked NPC cards", () => {
     expect("link" in plain || "avatar" in plain || "expressions" in plain).toBe(false);
   });
 });
+
+describe("sprite framing", () => {
+  const f = { size: 0.8, distance: 1.5, x: 0.1, y: -0.05, crop: { top: 0, right: 0.1, bottom: 0.2, left: 0.1 } };
+
+  it("stores a character's, a persona's and an NPC's main sprite framing, and each variant's", async () => {
+    const r = repo();
+    const c = await r.importCharacter(imported);
+    const sprites = [{ name: "angry", image: "data:image/png;base64,BB", frame: { ...f, size: 0.6 } }];
+    await r.saveCharacter({ ...c, sprite: "data:image/png;base64,AA", spriteFrame: f, sprites });
+    expect(await r.getCharacter(c.id)).toMatchObject({ spriteFrame: f, sprites });
+    const p = { id: newId(), name: "Ash", description: "", avatar: "", expressions: [], sprite: "data:image/png;base64,CC", spriteFrame: f };
+    await r.savePersona(p);
+    expect((await r.listPersonas())[0]).toMatchObject({ spriteFrame: f });
+    await r.saveCard({ id: "n1", type: "npc", title: "Hobb", content: "", activation: "keyword", keywords: [], priority: 0, sprite: "data:image/png;base64,DD", spriteFrame: f });
+    expect((await r.listCards()).find((x) => x.id === "n1")).toMatchObject({ spriteFrame: f });
+  });
+
+  it("reads characters with no framing without it", async () => {
+    const r = repo();
+    const c = await r.importCharacter(imported);
+    await r.saveCharacter({ ...c, spriteFrame: { size: 1, distance: 1, x: 0, y: 0, crop: { top: 0, right: 0, bottom: 0, left: 0 } } });
+    expect("spriteFrame" in (await r.getCharacter(c.id))!).toBe(false);
+  });
+
+  it("keeps a Form's own main sprite framing", async () => {
+    const r = repo();
+    const c = await r.importCharacter(imported);
+    const forms = [{ id: "f1", name: "Wolf", sprite: "data:image/png;base64,EE", spriteFrame: f }];
+    await r.saveCharacter({ ...c, forms });
+    expect((await r.getCharacter(c.id))!.forms).toEqual(forms);
+  });
+});

@@ -1,4 +1,5 @@
-import type { Character, Expression, NarrativeCard } from "./cards/types";
+import type { Character, Expression, NarrativeCard, SpriteFrame } from "./cards/types";
+import { frameFor } from "./framing";
 import { actionText, expressionKeyword, findExpression, NO_FACE, shownImage, stripFace, usableExpressions } from "./expressions";
 import { matchesKeywords } from "./keywords";
 import { isNarrator } from "./narrator";
@@ -21,7 +22,13 @@ import { isNarrator } from "./narrator";
  * near-synonym (see moodFamilies.ts).
  */
 
-type HasSprites = { id: string; sprite?: string; sprites?: Expression[] };
+type HasSprites = { id: string; sprite?: string; sprites?: Expression[]; spriteFrame?: SpriteFrame };
+
+/** A sprite picture to show, and how it stands on the stage (see core/framing). */
+export interface SpriteLook {
+  image: string;
+  frame: SpriteFrame | null;
+}
 type HasLooks = HasSprites & { expressions?: Expression[] };
 
 /** The sprite variants as an expression list, so the expression engine can pick from them. */
@@ -48,18 +55,33 @@ export function findSprite(owner: HasLooks | null | undefined, mood: string): Ex
  * the character has no sprite at all. The Narrator has none.
  */
 export function spriteFor(character: HasLooks | null | undefined, raw: string | null | undefined, playerMood = ""): string {
-  if (!character || isNarrator(character.id)) return "";
+  return spriteLook(character, raw, playerMood).image;
+}
+
+/** As spriteFor, with the picture's framing: a variant's own, else the main sprite's. */
+export function spriteLook(character: HasLooks | null | undefined, raw: string | null | undefined, playerMood = ""): SpriteLook {
+  if (!character || isNarrator(character.id)) return { image: "", frame: null };
   const named = raw ? stripFace(raw).face : "";
   const face = expressionKeyword(named) === NO_FACE ? "" : named;
   const hit = findSprite(character, playerMood) ?? findSprite(character, face);
-  return shownImage(hit ? hit.image : character.sprite);
+  return lookOf(character, hit);
 }
 
 /** The player's sprite: their persona's mood, then a keyword in the *actions* of their latest message, then the main sprite. */
 export function personaSpriteFor(persona: HasLooks | null | undefined, text: string, mood = ""): string {
-  if (!persona) return "";
+  return personaSpriteLook(persona, text, mood).image;
+}
+
+/** As personaSpriteFor, with the picture's framing. */
+export function personaSpriteLook(persona: HasLooks | null | undefined, text: string, mood = ""): SpriteLook {
+  if (!persona) return { image: "", frame: null };
   const hit = findSprite(persona, mood) ?? findSprite(persona, actionText(text));
-  return shownImage(hit ? hit.image : persona.sprite);
+  return lookOf(persona, hit);
+}
+
+function lookOf(owner: HasSprites, hit: Expression | null): SpriteLook {
+  const image = shownImage(hit ? hit.image : owner.sprite);
+  return { image, frame: image ? frameFor(owner, hit) : null };
 }
 
 /** True when there's any sprite to show. */

@@ -27,6 +27,8 @@ export interface NarrativeCard {
   /** An NPC's own full-body sprite and sprite variants for the Visual Novel view, kept the same way. */
   sprite?: string;
   sprites?: Expression[];
+  /** How the main sprite stands on the stage (see core/framing). */
+  spriteFrame?: SpriteFrame;
   /** A location's sprite lighting for its main image (see core/lighting); its variants have their own. */
   light?: Lighting;
 }
@@ -85,6 +87,8 @@ export interface Character {
   sprite?: string;
   /** Sprite variants, picked by the same keywords and moods as expressions (see core/sprites). */
   sprites?: Expression[];
+  /** How the main sprite stands on the stage (see core/framing); variants follow it unless they have their own. */
+  spriteFrame?: SpriteFrame;
   /** The character's own pronouns ("she/her"), used when they have Forms. Optional. */
   pronouns?: string;
   /**
@@ -118,6 +122,8 @@ export interface CharacterForm {
   expressions?: Expression[];
   sprite?: string;
   sprites?: Expression[];
+  /** How this Form's own main sprite stands on the stage (see core/framing). */
+  spriteFrame?: SpriteFrame;
   /** A secret identity: only those in knownBy know who it really is. */
   secret?: boolean;
   /** Names of those who know, with {{user}} for the player's persona. */
@@ -136,6 +142,20 @@ export interface Expression {
   also?: string[];
   /** A location variant's sprite lighting (see core/lighting). Only location variants use it. */
   light?: Lighting;
+  /** A sprite variant's own framing on the stage (see core/framing). Only sprites use it. */
+  frame?: SpriteFrame;
+}
+
+/**
+ * How a sprite picture stands on the Visual Novel stage (see core/framing):
+ * size and distance as multiples, x and y as shares, crop as shares of each edge.
+ */
+export interface SpriteFrame {
+  size: number;
+  distance: number;
+  x: number;
+  y: number;
+  crop: { top: number; right: number; bottom: number; left: number };
 }
 
 /** How a location's light falls on sprites: each -100 to 100, 0 is as drawn (see core/lighting). */
@@ -155,4 +175,6 @@ export interface Persona {
   /** Full-body sprite and its variants for the Visual Novel view (see core/sprites). */
   sprite?: string;
   sprites?: Expression[];
+  /** How the main sprite stands on the stage (see core/framing). */
+  spriteFrame?: SpriteFrame;
 }

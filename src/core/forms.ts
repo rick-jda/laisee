@@ -1,4 +1,5 @@
-import type { Character, CharacterForm, Expression } from "./cards/types";
+import type { Character, CharacterForm, Expression, SpriteFrame } from "./cards/types";
+import { parseFrame, withMainFrame } from "./framing";
 import { expressionKeyword, NO_IMAGE } from "./expressions";
 
 /**
@@ -106,12 +107,13 @@ export function withForm<C extends Character>(c: C, id: string | undefined): C {
     avatar: f.avatar || c.avatar,
     expressions: mergeLooks(f.expressions, c.expressions),
     sprite: f.sprite || c.sprite || "",
-    sprites: mergeLooks(f.sprites, c.sprites),
+    sprites: mergeLooks(f.sprites, f.sprite ? withMainFrame(c.sprites, c.spriteFrame) : c.sprites),
+    spriteFrame: f.sprite ? f.spriteFrame : c.spriteFrame,
   };
 }
 
 /** Pictures in the NPC shape (see npcLooks), dressed in a form. */
-export function looksInForm<L extends { avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[] }>(
+export function looksInForm<L extends { avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[]; spriteFrame?: SpriteFrame }>(
   looks: L,
   c: Character | null,
   id: string | undefined,
@@ -123,7 +125,8 @@ export function looksInForm<L extends { avatar: string; expressions: Expression[
     avatar: f.avatar || looks.avatar,
     expressions: mergeLooks(f.expressions, looks.expressions),
     sprite: f.sprite || looks.sprite,
-    sprites: mergeLooks(f.sprites, looks.sprites),
+    sprites: mergeLooks(f.sprites, f.sprite ? withMainFrame(looks.sprites, looks.spriteFrame) : looks.sprites),
+    spriteFrame: f.sprite ? f.spriteFrame : looks.spriteFrame,
   };
 }
 
@@ -172,6 +175,7 @@ function cleanForm(v: unknown): CharacterForm | null {
     ...pics("expressions"),
     ...str("sprite"),
     ...pics("sprites"),
+    ...(parseFrame(o.spriteFrame) ? { spriteFrame: parseFrame(o.spriteFrame)! } : {}),
     ...(o.secret === true ? { secret: true } : {}),
     ...(knownBy.length ? { knownBy } : {}),
     ...str("knownNote"),

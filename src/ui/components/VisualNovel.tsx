@@ -11,7 +11,9 @@ import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
 import { SceneBackdrop } from "./SceneBackdrop";
-import { useSpriteLight } from "./SpriteLight";
+import { useRelit } from "../relight";
+import { RelightingNote } from "./LightingControls";
+import type { Lighting } from "../../core/lighting";
 import { locationLighting } from "../../core/lighting";
 
 /** One figure on the stage. */
@@ -46,7 +48,10 @@ export function VisualNovel() {
   const picture = useLocationPicture(place);
   const backdrop = picture?.image ?? "";
   // The location's light on the sprites: the variant in view has its own, else the main image's.
-  const light = useSpriteLight(locationLighting(place, picture?.variant ?? ""));
+  const light = locationLighting(place, picture?.variant ?? "");
+  // Sprites still being relit after the lighting changed, for the "Relighting…" note.
+  const [relighting, setRelighting] = useState<Record<string, boolean>>({});
+  const onBusy = useCallback((key: string, busy: boolean) => setRelighting((r) => (!!r[key] === busy ? r : { ...r, [key]: busy })), []);
   const [editing, setEditing] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [boxHidden, setBoxHidden] = useState(false);
@@ -147,6 +152,15 @@ export function VisualNovel() {
           </>
         )}
         <span className="vn-bar-end">
+          {place && (
+            <button
+              className="ghost"
+              onClick={() => useStore.getState().setView({ name: "expressions", id: place.id, location: true, focus: picture?.variant || undefined, back: "chat" })}
+              title={`Pictures and sprite lighting of ${place.title}${picture?.variant ? `, at ${picture.variant}` : ""}`}
+            >
+              Location
+            </button>
+          )}
           <BoxShade opacity={boxOpacity} />
           <button className="ghost" onClick={() => setBoxHidden((v) => !v)} aria-pressed={boxHidden} title={boxHidden ? "Show the text box" : "Hide the text box to see the scene"}>
             {boxHidden ? "Show text" : "Hide text"}
@@ -156,12 +170,12 @@ export function VisualNovel() {
 
       <div className={`vn-stage ${backdrop ? "" : "no-picture"}`}>
         <SceneBackdrop image={backdrop} strength={1} />
-        {light.filter}
-        <div className="vn-figures" aria-hidden={!figures.length} style={light.css ? ({ "--sprite-light": light.css } as CSSProperties) : undefined}>
+        <div className="vn-figures" aria-hidden={!figures.length}>
           {figures.map((f) => (
-            <img key={f.key} className={`vn-sprite ${f.role}`} src={f.image} alt={f.name} title={f.name} style={{ "--n": figures.length } as CSSProperties} />
+            <Sprite key={f.key} figure={f} count={figures.length} light={light} onBusy={onBusy} />
           ))}
         </div>
+        <RelightingNote on={figures.some((f) => relighting[f.key])} />
 
         {!boxHidden && !logOpen && (
           <div className="vn-box" aria-label={speaker || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
@@ -197,6 +211,16 @@ export function VisualNovel() {
       </div>
     </div>
   );
+}
+
+/** One sprite on the stage, relit for the location (see core/lighting). */
+function Sprite({ figure: f, count, light, onBusy }: { figure: Figure; count: number; light: Lighting | null; onBusy: (key: string, busy: boolean) => void }) {
+  const lit = useRelit(f.image, light);
+  useEffect(() => {
+    onBusy(f.key, lit.busy);
+    return () => onBusy(f.key, false);
+  }, [f.key, lit.busy, onBusy]);
+  return <img className={`vn-sprite ${f.role}`} src={lit.src} alt={f.name} title={f.name} style={{ "--n": count } as CSSProperties} />;
 }
 
 /**

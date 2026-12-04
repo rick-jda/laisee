@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { describeLighting, isNeutral, NO_LIGHTING, percent, type Lighting } from "../../core/lighting";
 import { NO_IMAGE } from "../../core/expressions";
 import lacyUrl from "../../assets/test-images/lacy.png";
-import { useSpriteLight } from "./SpriteLight";
+import { useRelit } from "../relight";
 
 /**
  * The two sprite-lighting sliders for one location picture (see core/lighting).
@@ -82,6 +82,18 @@ export function LightSliders({
   );
 }
 
+/** Lacy is shown about 240px tall, so a picture twice that is sharp on any screen. */
+const PREVIEW_SIDE = 640;
+
+/** "Relighting…" over a stage while new lighting is being worked out or saved. */
+export function RelightingNote({ on }: { on: boolean }) {
+  return (
+    <span className={`relighting${on ? " on" : ""}`} role="status" aria-hidden={!on}>
+      Relighting…
+    </span>
+  );
+}
+
 /**
  * A small stage showing the test sprite (Lacy) in front of the picture being
  * edited, lit the way the Visual Novel view will light sprites there. With no
@@ -91,20 +103,24 @@ export function LightPreview({
   light,
   target,
   image,
+  saving = false,
 }: {
   light: Lighting;
   /** The picture whose lighting is shown: "the main image" or a variant's keyword. */
   target: string;
   /** That picture, or "" when it has none yet. */
   image: string;
+  /** The sliders are being moved, or the change is being saved. */
+  saving?: boolean;
 }) {
-  const lit = useSpriteLight(light);
+  const lit = useRelit(lacyUrl, light, PREVIEW_SIDE);
   const shown = image && image !== NO_IMAGE ? image : "";
+  const working = lit.busy || saving;
   return (
     <div className="light-preview">
       <div className={`light-preview-stage${shown ? "" : " empty"}`} style={shown ? ({ backgroundImage: `url("${shown}")` } as CSSProperties) : undefined}>
-        {lit.filter}
-        <img className="light-preview-sprite" src={lacyUrl} alt="Lacy, the test sprite" style={lit.css ? ({ "--sprite-light": lit.css } as CSSProperties) : undefined} />
+        <img className="light-preview-sprite" src={lit.src} alt="Lacy, the test sprite" />
+        <RelightingNote on={working} />
       </div>
       <div className="light-preview-info">
         <h2>Lighting preview</h2>

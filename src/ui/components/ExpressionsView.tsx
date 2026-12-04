@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { CharacterForm, Expression } from "../../core/cards/types";
 import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS, NO_IMAGE, shownImage } from "../../core/expressions";
 import { mergeLooks } from "../../core/forms";
@@ -23,7 +23,25 @@ import { LightPreview, LightSliders } from "./LightingControls";
  * own page: a main sprite and variants picked by the same moods as
  * expressions (see core/sprites).
  */
-export function ExpressionsView({ id, persona = false, location = false, sprites = false, form: formId }: { id: string; persona?: boolean; location?: boolean; sprites?: boolean; form?: string }) {
+export function ExpressionsView({
+  id,
+  persona = false,
+  location = false,
+  sprites = false,
+  form: formId,
+  focus,
+  backToChat = false,
+}: {
+  id: string;
+  persona?: boolean;
+  location?: boolean;
+  sprites?: boolean;
+  form?: string;
+  /** A variant's keyword to open at: its card is scrolled to and its lighting previewed. */
+  focus?: string;
+  /** Opened from the story: Back returns to it. */
+  backToChat?: boolean;
+}) {
   const ownCharacter = useStore((s) => (persona || location ? undefined : s.characters.find((c) => c.id === id)));
   // One of the character's Forms: its own pictures, with the default card's behind any it doesn't have.
   const ownForm: CharacterForm | undefined = formId ? ownCharacter?.forms?.find((f) => f.id === formId) : undefined;
@@ -41,7 +59,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
       ? ownForm && { id: base.id, name: `${base.name} (${ownForm.name.trim() || "Form"})`, avatar: (sprites ? ownForm.sprite : ownForm.avatar) ?? "", expressions: (sprites ? ownForm.sprites : ownForm.expressions) ?? [] }
       : base;
   const { saveCharacter, savePersona, saveCard, setView, setNotice, setError } = useStore.getState();
-  const back = () => setView(persona || location ? { name: "cards", id } : { name: "character", id });
+  const back = () => setView(backToChat ? { name: "chat" } : persona || location ? { name: "cards", id } : { name: "character", id });
   /** Saves a change to the Form being edited. */
   const saveForm = async (patch: Partial<CharacterForm>) => {
     const fresh = useStore.getState().characters.find((c) => c.id === id);
@@ -70,7 +88,19 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
   // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
   const [lightDrafts, setLightDrafts] = useState<Record<string, Lighting>>({});
   // Which picture the preview shows Lacy in front of, lit by its settings.
-  const [previewKey, setPreviewKey] = useState("main");
+  const [previewKey, setPreviewKey] = useState(() => {
+    const at = focus ? (character?.expressions ?? []).findIndex((e) => expressionKeyword(e.name) === focus) : -1;
+    return at >= 0 ? `v${at}` : "main";
+  });
+  const listRef = useRef<HTMLUListElement>(null);
+  // Opened at a picture: bring its card (and its sliders) into view.
+  useEffect(() => {
+    if (!location || !focus) return;
+    const card = listRef.current?.querySelector<HTMLElement>(`[data-light-key="${previewKey}"]`);
+    card?.scrollIntoView({ block: "end" });
+    // Only when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!character) {
     return (
@@ -265,7 +295,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
     >
       <header className="page-header">
         <button className="ghost" onClick={back}>
-          ← {character.name}
+          ← {backToChat ? "Back to the story" : character.name}
         </button>
         <div className="actions">
           <button className="primary" onClick={() => addInput.current?.click()} disabled={busy || list.length >= MAX_EXPRESSIONS}>
@@ -369,12 +399,14 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
             light={lightOf(shownKey)}
             target={previewName}
             image={previewOwn}
+            saving={Object.keys(lightDrafts).length > 0}
           />
         )}
 
-        <ul className="expressions-list">
+        <ul className="expressions-list" ref={listRef}>
           <li
             className={`expression-card main ${portraitOver ? "over" : ""}`}
+            data-light-key="main"
             onDragOver={(ev) => {
               ev.preventDefault();
               if (!portraitOver) setPortraitOver(true);
@@ -445,6 +477,7 @@ export function ExpressionsView({ id, persona = false, location = false, sprites
               <li
                 key={i}
                 className="expression-card"
+                data-light-key={`v${i}`}
                 onDragOver={(ev) => ev.preventDefault()}
                 onDrop={(ev) => {
                   // One image dropped on a card replaces its picture; anything else goes to the page.

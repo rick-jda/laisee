@@ -680,9 +680,15 @@ button.card-chip:hover { border-color: var(--accent); }
 .vn-stage.no-picture { background: radial-gradient(ellipse at 50% 30%, #4a4458 0%, #26232e 60%, #17161b 100%); }
 .vn-stage .scene-backdrop { background: transparent; }
 .vn-figures { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2%; padding: 0 4%; pointer-events: none; isolation: isolate; }
+/* Each figure stands in its own share of the row, a slot as wide as the stage allows for that many,
+   and its picture is fitted into it standing on the floor. The slot never depends on the picture,
+   so a new mood or Form drawn on a narrower or wider canvas fades in exactly where the old one
+   stood, and nobody beside it shifts over. */
 .vn-sprite {
+  flex: 0 1 auto;
+  width: calc(92% / var(--n, 1));
+  min-width: 0;
   height: 94%;
-  max-width: calc(92% / var(--n, 1));
   object-fit: contain;
   object-position: bottom;
   filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.35));
@@ -703,8 +709,6 @@ button.card-chip:hover { border-color: var(--accent); }
   animation: sprite-out var(--vn-fade, 0.45s) ease-in both;
   pointer-events: none;
 }
-.vn-sprite.me { margin-right: auto; }
-.vn-sprite.me:only-child { margin-right: 0; }
 @keyframes sprite-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes sprite-swap-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sprite-out { from { opacity: var(--from, 1); } to { opacity: 0; } }

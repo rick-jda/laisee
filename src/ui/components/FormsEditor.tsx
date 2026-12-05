@@ -173,7 +173,10 @@ function FormCard(props: {
           <button className="small-btn" onClick={() => props.openPictures(true)}>
             Sprites{own(f.sprites) || f.sprite ? ` (${own(f.sprites) + (f.sprite ? 1 : 0)} own)` : ""}
           </button>
-          <span className="field-note">Pictures this form doesn't have come from the default form, unless you set them to No image.</span>
+          <span className="field-note">
+            A form with its own main portrait or main sprite shows it for any mood it has no picture for. Without one, pictures this form doesn't have come from the
+            default form, unless you set them to No image.
+          </span>
         </div>
 
         <label className="check">

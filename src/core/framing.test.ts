@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseExpressions } from "./expressions";
+import { NO_IMAGE, parseExpressions } from "./expressions";
 import { AUTO_HEAD, autoFrame, describeFrame, frameFor, frameJson, frameLayout, HORIZON, isCropped, isPlainFrame, NO_FRAME, parseFrame, parseOwnFrame, shownHeight, tidyFrame, withMainFrame } from "./framing";
 import { withForm } from "./forms";
 import { personaSpriteLook, spriteFor, spriteLook } from "./sprites";
@@ -96,7 +96,7 @@ describe("sprite framing", () => {
     expect(spriteLook({ id: "x", sprite: "", sprites: [] }, "")).toEqual({ image: "", frame: null });
   });
 
-  it("frames a Form's own main sprite its own way, and the default card's variants the default way", () => {
+  it("frames a Form's own main sprite its own way, and borrowed default variants the default way", () => {
     const base = frame({ size: 0.9 });
     const own = frame({ size: 0.7, distance: 2 });
     const c = {
@@ -113,8 +113,11 @@ describe("sprite framing", () => {
     const wolf = withForm(c, "wolf");
     expect(wolf.spriteFrame).toEqual(own);
     expect(spriteLook(wolf, "<laisee-face>happy</laisee-face>\nGrr.").frame).toEqual(own);
-    // The default card's angry sprite, drawn for the default main sprite, keeps its framing.
-    expect(spriteLook(wolf, "<laisee-face>angry</laisee-face>\nGrr.").frame).toEqual(base);
+    // A mood the Werewolf has no sprite for shows its own main sprite, framed its own way.
+    expect(spriteLook(wolf, "<laisee-face>angry</laisee-face>\nGrr.")).toEqual({ image: "wolf-main", frame: own });
+    // A Form whose main sprite is No image still borrows the default card's angry sprite, which keeps its framing.
+    const hidden = withForm({ ...c, forms: [{ id: "h", name: "Hidden", sprite: NO_IMAGE, spriteFrame: own }] } as unknown as Character, "h");
+    expect(spriteLook(hidden, "<laisee-face>angry</laisee-face>\nGrr.")).toEqual({ image: "body-angry", frame: base });
     // A Form with no sprite of its own shows the card's, framed as the card frames it.
     expect(withForm(c, "cloak").spriteFrame).toEqual(base);
     expect(withMainFrame(undefined, base)).toBeUndefined();

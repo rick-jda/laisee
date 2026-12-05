@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { CharacterForm, Expression } from "../../core/cards/types";
 import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS, NO_IMAGE, shownImage } from "../../core/expressions";
-import { mergeLooks } from "../../core/forms";
+import { formLooks, standsAlone } from "../../core/forms";
 import { findVariant } from "../../core/locationImages";
 import { findSprite } from "../../core/sprites";
 import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile, SPRITE_SIDE } from "../expressionFiles";
@@ -369,10 +369,13 @@ export function ExpressionsView({
   const previewName = previewItem ? expressionKeyword(previewItem.name) || "this variant" : "the main image";
   const previewOwn = previewItem ? previewItem.image : character.avatar;
 
-  // On a Form's page: the default card's pictures this Form doesn't have its own of.
+  // On a Form's page: the default card's pictures this Form doesn't have its own of. A Form with a
+  // main picture of its own borrows none: its missing moods show that main picture (see formLooks).
+  const ownMain = formId && standsAlone(character.avatar);
+  const borrows = !!formId && !ownMain;
   const ownKeys = new Set(list.map((e) => expressionKeyword(e.name)));
-  const inheritedKeys = new Set((formId ? (base?.expressions ?? []) : []).map((e) => expressionKeyword(e.name)).filter(Boolean));
-  const inherited = formId ? (base?.expressions ?? []).filter((e) => { const k = expressionKeyword(e.name); return k && !ownKeys.has(k); }) : [];
+  const inheritedKeys = new Set((borrows ? (base?.expressions ?? []) : []).map((e) => expressionKeyword(e.name)).filter(Boolean));
+  const inherited = borrows ? (base?.expressions ?? []).filter((e) => { const k = expressionKeyword(e.name); return k && !ownKeys.has(k); }) : [];
   const counts = new Map<string, number>();
   list.forEach((_, i) => {
     const k = expressionKeyword(keywordAt(i));
@@ -424,8 +427,8 @@ export function ExpressionsView({
     : location
       ? findVariant({ id: character.id, expressions: list }, trial)
       : sprites
-        ? findSprite({ id: character.id, sprites: formId ? mergeLooks(list, base?.expressions) : list, expressions: formId ? mergeLooks(ownForm?.expressions, owner?.expressions) : (owner?.expressions ?? []) }, trial)
-        : findExpression({ ...character, expressions: formId ? mergeLooks(list, base?.expressions) : list }, trial);
+        ? findSprite({ id: character.id, sprites: formId ? formLooks(list, character.avatar, base?.expressions) : list, expressions: formId ? formLooks(ownForm?.expressions, ownForm?.avatar, owner?.expressions) : (owner?.expressions ?? []) }, trial)
+        : findExpression({ ...character, expressions: formId ? formLooks(list, character.avatar, base?.expressions) : list }, trial);
 
   return (
     <section
@@ -745,6 +748,12 @@ export function ExpressionsView({
             );
           })}
         </ul>
+        {ownMain && (base?.expressions ?? []).length > 0 && (
+          <p className="muted small form-own-main">
+            This form has its own {mainLabel}, so a mood it has no {itemWord} for shows that {mainLabel}, not {base?.name}'s {itemWord} for the same mood. Clear the{" "}
+            {mainLabel} to borrow {base?.name}'s {itemWord}s again.
+          </p>
+        )}
         {formId && inherited.length > 0 && (
           <div className="form-inherited">
             <div className="field-head">
@@ -758,7 +767,7 @@ export function ExpressionsView({
               </button>
             </div>
             <p className="muted small">
-              This form uses these until you give it its own. Choose No image to show nothing for one, rather than {base?.name}'s picture.
+              This form uses these until you give it its own, or gives it a {mainLabel} of its own (then any mood it has no {itemWord} for shows that). Choose No image to show nothing for one, rather than {base?.name}'s picture.
             </p>
             <ul className="expressions-list inherited-list">
               {inherited.map((e) => {

@@ -6,6 +6,7 @@ import { useStore, type View } from "../store";
 function libraryEntry(view: View): LibraryFilter | null {
   if (view.name === "cards") return view.filter ?? (view.create === "persona" ? "persona" : "all");
   if (view.name === "character") return "character";
+  if (view.name === "sprites" && view.card) return "npc";
   if (view.name === "expressions" || view.name === "sprites") return view.persona ? "persona" : "location" in view && view.location ? "location" : "character";
   return null;
 }

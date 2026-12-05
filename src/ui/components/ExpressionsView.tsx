@@ -32,6 +32,7 @@ export function ExpressionsView({
   persona = false,
   location = false,
   sprites = false,
+  npc = false,
   form: formId,
   focus,
   backToChat = false,
@@ -40,22 +41,24 @@ export function ExpressionsView({
   persona?: boolean;
   location?: boolean;
   sprites?: boolean;
+  /** An NPC card's sprites (sprites only). */
+  npc?: boolean;
   form?: string;
   /** A variant's keyword to open at: its card is scrolled to and its lighting previewed. */
   focus?: string;
   /** Opened from the story: Back returns to it. */
   backToChat?: boolean;
 }) {
-  const ownCharacter = useStore((s) => (persona || location ? undefined : s.characters.find((c) => c.id === id)));
+  const ownCharacter = useStore((s) => (persona || location || npc ? undefined : s.characters.find((c) => c.id === id)));
   // One of the character's Forms: its own pictures, with the default card's behind any it doesn't have.
   const ownForm: CharacterForm | undefined = formId ? ownCharacter?.forms?.find((f) => f.id === formId) : undefined;
   const ownPersona = useStore((s) => (persona ? s.personas.find((p) => p.id === id) : undefined));
-  const ownCard = useStore((s) => (location ? s.cards.find((c) => c.id === id) : undefined));
+  const ownCard = useStore((s) => (location || npc ? s.cards.find((c) => c.id === id) : undefined));
   // A persona or a location works like a character here: a name, a main picture and keyword pictures.
   const owner =
     ownCharacter ??
     (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [], sprite: ownPersona.sprite, sprites: ownPersona.sprites, spriteFrame: ownPersona.spriteFrame }) ??
-    (ownCard && { id: ownCard.id, name: ownCard.title, avatar: ownCard.avatar ?? "", expressions: ownCard.expressions ?? [] });
+    (ownCard && { id: ownCard.id, name: ownCard.title, avatar: ownCard.avatar ?? "", expressions: ownCard.expressions ?? [], sprite: ownCard.sprite, sprites: ownCard.sprites, spriteFrame: ownCard.spriteFrame });
   // On the Sprites page the main picture is the main sprite and the list is the sprite variants.
   const base = owner && (sprites ? { id: owner.id, name: owner.name, avatar: owner.sprite ?? "", expressions: owner.sprites ?? [] } : owner);
   const character =
@@ -63,7 +66,7 @@ export function ExpressionsView({
       ? ownForm && { id: base.id, name: `${base.name} (${ownForm.name.trim() || "Form"})`, avatar: (sprites ? ownForm.sprite : ownForm.avatar) ?? "", expressions: (sprites ? ownForm.sprites : ownForm.expressions) ?? [] }
       : base;
   const { saveCharacter, savePersona, saveCard, setView, setNotice, setError } = useStore.getState();
-  const back = () => setView(backToChat ? { name: "chat" } : persona || location ? { name: "cards", id } : { name: "character", id });
+  const back = () => setView(backToChat ? { name: "chat" } : npc ? { name: "cards", filter: "npc", id } : persona || location ? { name: "cards", id } : { name: "character", id });
   /** Saves a change to the Form being edited. */
   const saveForm = async (patch: Partial<CharacterForm>) => {
     const fresh = useStore.getState().characters.find((c) => c.id === id);
@@ -93,6 +96,7 @@ export function ExpressionsView({
   const [framing, setFraming] = useState<string | null>(null);
   const allCharacters = useStore((s) => (sprites ? s.characters : null));
   const allPersonas = useStore((s) => (sprites ? s.personas : null));
+  const allCards = useStore((s) => (sprites ? s.cards : null));
   // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
   const [lightDrafts, setLightDrafts] = useState<Record<string, Lighting>>({});
   // Which picture the preview shows Lacy in front of, lit by its settings.
@@ -114,8 +118,8 @@ export function ExpressionsView({
     return (
       <section className="page">
         <div className="page-body narrow">
-          <p className="muted">This {location ? "location" : persona ? "persona" : "character"} no longer exists.</p>
-          <button onClick={() => setView(persona || location ? { name: "cards" } : { name: "cards", filter: "character", id })}>{persona || location ? "Back to cards" : "Back to characters"}</button>
+          <p className="muted">This {location ? "location" : persona ? "persona" : npc ? "NPC" : "character"} no longer exists.</p>
+          <button onClick={() => setView(persona || location || npc ? { name: "cards" } : { name: "cards", filter: "character", id })}>{persona || location || npc ? "Back to cards" : "Back to characters"}</button>
         </div>
       </section>
     );
@@ -140,8 +144,10 @@ export function ExpressionsView({
       const st = useStore.getState();
       const p = ownPersona && st.personas.find((x) => x.id === id);
       const c = ownCharacter && st.characters.find((x) => x.id === id);
+      const k = ownCard && st.cards.find((x) => x.id === id);
       if (p) await savePersona({ ...p, sprites: tidy });
       else if (c) await saveCharacter({ ...c, sprites: tidy });
+      else if (k) await saveCard({ ...k, sprites: tidy.length ? tidy : undefined });
     } else if (ownPersona) await savePersona({ ...ownPersona, expressions: tidy });
     else if (ownCard) await saveCard({ ...ownCard, expressions: tidy.length ? tidy : undefined });
     else if (ownCharacter) await saveCharacter({ ...ownCharacter, expressions: tidy });
@@ -194,6 +200,10 @@ export function ExpressionsView({
     if (sprites) {
       if (ownPersona) await savePersona({ ...ownPersona, sprite: avatar });
       else if (ownCharacter) await saveCharacter({ ...ownCharacter, sprite: avatar });
+      else if (ownCard) {
+        const fresh = useStore.getState().cards.find((c) => c.id === id);
+        if (fresh) await saveCard({ ...fresh, sprite: avatar || undefined });
+      }
       return;
     }
     if (ownPersona) await savePersona({ ...ownPersona, avatar });
@@ -216,7 +226,7 @@ export function ExpressionsView({
     const small = await imageFromFile(dataUrlToFile(image, `${name}.png`), side);
     const at = list.findIndex((e) => expressionKeyword(e.name) === name);
     if (at < 0 && list.length >= MAX_EXPRESSIONS)
-      throw new Error(`A ${location ? "location" : persona ? "persona" : "character"} can have up to ${MAX_EXPRESSIONS} ${itemWord}s.`);
+      throw new Error(`A${npc ? "n NPC" : location ? " location" : persona ? " persona" : " character"} can have up to ${MAX_EXPRESSIONS} ${itemWord}s.`);
     await persist(at >= 0 ? list.map((e, i) => (i === at ? { ...e, image: small } : e)) : [...list, { name, image: small }]);
     setNotice(at >= 0 ? `Replaced ${name}.` : `Added ${name}.`);
   };
@@ -282,7 +292,7 @@ export function ExpressionsView({
     ? null
     : formId
       ? parseFrame(ownForm?.sprite ? ownForm.spriteFrame : ownCharacter?.spriteFrame)
-      : parseFrame(ownPersona ? ownPersona.spriteFrame : ownCharacter?.spriteFrame);
+      : parseFrame(ownPersona ? ownPersona.spriteFrame : ownCard ? ownCard.spriteFrame : ownCharacter?.spriteFrame);
   const frameNote = (key: string): string => {
     if (key === "main") return describeFrame(mainFrameNow);
     const own = parseOwnFrame(list[Number(key.slice(1))]?.frame);
@@ -308,6 +318,9 @@ export function ExpressionsView({
     else if (ownPersona) {
       const fresh = useStore.getState().personas.find((p) => p.id === id);
       if (fresh) await savePersona({ ...fresh, spriteFrame: parseFrame(frame) ?? undefined });
+    } else if (ownCard) {
+      const fresh = useStore.getState().cards.find((c) => c.id === id);
+      if (fresh) await saveCard({ ...fresh, spriteFrame: parseFrame(frame) ?? undefined });
     } else {
       const fresh = useStore.getState().characters.find((c) => c.id === id);
       if (fresh) await saveCharacter({ ...fresh, spriteFrame: parseFrame(frame) ?? undefined });
@@ -382,6 +395,10 @@ export function ExpressionsView({
       ...(allPersonas ?? [])
         .filter((p) => p.id !== id && shownImage(p.sprite))
         .map((p) => ({ key: `p:${p.id}`, label: `${p.name} (persona)`, image: p.sprite!, frame: parseFrame(p.spriteFrame) })),
+      // NPC cards with sprites of their own (a linked NPC stands as its source, already listed).
+      ...(allCards ?? [])
+        .filter((c) => c.type === "npc" && !c.link && c.id !== id && shownImage(c.sprite))
+        .map((c) => ({ key: `n:${c.id}`, label: `${c.title} (NPC)`, image: c.sprite!, frame: parseFrame(c.spriteFrame) })),
       { key: "lacy", label: "Lacy (test sprite)", image: lacyUrl, frame: null },
     ];
     return (
@@ -479,9 +496,19 @@ export function ExpressionsView({
         <p className="muted expressions-intro">
           {sprites ? (
             <>
-              Sprites are full-body pictures of {character.name} that stand on the stage in the Visual Novel view (switch to it in the Scene pane). Pictures with a
-              see-through background look best. Each variant has a keyword, picked by the same mood as {persona ? "your" : "the"} expressions: give a sprite the same
-              keyword as an expression, such as <code>angry</code>, and the two always match.
+              Sprites are full-body pictures of {character.name} that stand on the stage in the Visual Novel and RPG views (switch to them in the Scene pane)
+              {npc ? <>, whenever a reply names {character.name} while the card is attached to the story</> : null}. Pictures with a
+              see-through background look best.{" "}
+              {npc ? (
+                <>
+                  Each variant has a keyword, such as <code>angry</code>, picked by the mood you set for {character.name} in the chat header.
+                </>
+              ) : (
+                <>
+                  Each variant has a keyword, picked by the same mood as {persona ? "your" : "the"} expressions: give a sprite the same keyword as an expression,
+                  such as <code>angry</code>, and the two always match.
+                </>
+              )}
             </>
           ) : location ? (
             <>
@@ -784,6 +811,15 @@ export function ExpressionsView({
         <div className="expressions-help">
           <h2>How a picture is chosen</h2>
           {sprites ? (
+            npc ? (
+              <ol>
+                <li>
+                  The mood you set or type for {character.name} in the chat header (Mood, then pick {character.name}), if one of its words is a sprite's keyword or
+                  "also matches" word. The model's hidden tag only describes the story's own character, so an NPC's sprite changes when you set its mood.
+                </li>
+                <li>Otherwise, a close word ("amused" shows <code>happy</code>), then the main sprite.</li>
+              </ol>
+            ) : (
             <ol>
               <li>
                 The same mood that picks {persona ? "your" : `${character.name}'s`} portrait: {persona ? "the mood you set in the chat header, then an action between asterisks" : "the mood you set or type in the chat header, then the expression the model names with each reply"}.
@@ -792,6 +828,7 @@ export function ExpressionsView({
               <li>Otherwise, the sprite with the same keyword as the expression that mood shows, so an expression's "also matches" words work for its sprite too.</li>
               <li>Otherwise, a close word ("amused" shows <code>happy</code>), then the main sprite.</li>
             </ol>
+            )
           ) : location ? (
             <>
               <ol>

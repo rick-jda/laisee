@@ -319,6 +319,7 @@ export function SettingsView() {
           </div>
         )}
         <PersonasCard />
+        <RepliesCard />
         <PicturesCard />
         <AppearanceCard />
       </div>
@@ -429,6 +430,26 @@ function Command({ text, note }: { text: string; note: string }) {
  * The picture server for making portraits and expressions. Draw Things only for
  * now: its HTTP API server needs no key, and it only listens on this Mac.
  */
+/** How replies are written: the hidden reroll. */
+function RepliesCard() {
+  const hiddenReroll = useStore((s) => s.hiddenReroll);
+  const { setHiddenReroll } = useStore.getState();
+  return (
+    <div className="card">
+      <h2>Replies</h2>
+      <label className="check">
+        <input type="checkbox" checked={hiddenReroll} onChange={(e) => void setHiddenReroll(e.target.checked)} />
+        Hidden reroll
+      </label>
+      <p className="muted small">
+        Each reply to your turn is written twice and only the second is shown, the way a reroll often follows your
+        lead better. The first is thrown away unseen. Replies take about twice as long on a local model, and the
+        chat shows "Thinking…" meanwhile. Continue and rerolls you ask for are written once.
+      </p>
+    </div>
+  );
+}
+
 function PicturesCard() {
   const savedUrl = useStore((s) => s.imageServerUrl);
   const savedStyle = useStore((s) => s.imageStyle);

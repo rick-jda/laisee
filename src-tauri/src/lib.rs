@@ -99,6 +99,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0015_genre_cards.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 16,
+            description: "side character mode",
+            sql: include_str!("../migrations/0016_side_character_mode.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

@@ -30,10 +30,12 @@ export interface NpcSource {
   sprite?: string;
   sprites?: Expression[];
   spriteFrame?: SpriteFrame;
+  /** The character's Side Character Mode text, used as the NPC's text when set (see core/side). */
+  side?: string;
 }
 
 export function npcSourceFromCharacter(c: Character): NpcSource {
-  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites, spriteFrame: c.spriteFrame };
+  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites, spriteFrame: c.spriteFrame, ...(c.side?.trim() ? { side: c.side } : {}) };
 }
 
 export function npcSourceFromPersona(p: Persona): NpcSource {
@@ -57,7 +59,7 @@ export function linkedSource(card: Pick<NarrativeCard, "link">, characters: Char
  * {{char}} is the character; in a persona {{user}} is. Either way, in the new
  * story that's this NPC, so it's written out by name.
  */
-function ownName(src: NpcSource, text: string): string {
+export function ownName(src: NpcSource, text: string): string {
   const self = src.kind === "character" ? /\{\{\s*char\s*\}\}/gi : /\{\{\s*user\s*\}\}/gi;
   return text.replace(self, src.name.trim() || "they");
 }
@@ -68,8 +70,11 @@ function plainText(src: NpcSource): string {
 }
 
 /** Fingerprint of what the NPC's text is made from, so an edit to the source is noticed. */
-export function sourceBasis(src: Pick<NpcSource, "name" | "description" | "personality">): string {
-  const text = [src.name.trim(), src.description.trim(), src.personality?.trim() ?? ""].join("\u0000");
+export function sourceBasis(src: Pick<NpcSource, "name" | "description" | "personality" | "side">): string {
+  const parts = [src.name.trim(), src.description.trim(), src.personality?.trim() ?? ""];
+  // A side version is what the NPC is made from when there is one; without one the fingerprint is as before.
+  if (src.side?.trim()) parts.push(src.side.trim());
+  const text = parts.join("\u0000");
   // FNV-1a, 32 bit: enough to tell versions of one card apart.
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
@@ -113,8 +118,14 @@ export function npcTurns(src: NpcSource, target = NPC_TARGET): ChatTurn[] {
 
 export interface NpcSummary {
   content: string;
-  /** "model": the model summarized it. "cut": cut at a sentence (no model, or it failed). "none": it already fit. */
-  how: "model" | "cut" | "none";
+  /** "model": the model summarized it. "cut": cut at a sentence (no model, or it failed). "none": it already fit. "side": the character's own side version. */
+  how: "model" | "cut" | "none" | "side";
+}
+
+/** The NPC text from the character's own side version, or null when they have none. */
+export function sideNpc(src: NpcSource): NpcSummary | null {
+  const side = src.side?.trim();
+  return side ? { content: ownName(src, side), how: "side" } : null;
 }
 
 /** Tidies the model's NPC summary, writing the character's own placeholder out as their name. */

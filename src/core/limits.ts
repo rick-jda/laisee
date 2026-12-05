@@ -11,6 +11,8 @@ const DESKTOP_LIMITS = {
   "character.firstMessage": 3000,
   "character.exampleDialogue": 3000,
   "character.postHistoryInstructions": 800,
+  // Side Character Mode: the short version sent when the character is a side character.
+  "character.side": 1500,
   persona: 1500,
   premise: 2000,
   // Sent with every reply while it is the story's genre, so kept short.

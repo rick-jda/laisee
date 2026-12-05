@@ -5,7 +5,8 @@ import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
-import { NPC_TARGET, cleanNpc, cutNpc, isStale, linkedNpcCard, linkedSource, npcNeedsSummary, npcSourceFromCharacter, npcSourceFromPersona, npcTurns, separateCopy, type NpcSource, type NpcSummary } from "../core/npcLink";
+import { SIDE_TARGET, cleanSide, cutSide, sideTurns, type SideSource } from "../core/side";
+import { NPC_TARGET, sideNpc, cleanNpc, cutNpc, isStale, linkedNpcCard, linkedSource, npcNeedsSummary, npcSourceFromCharacter, npcSourceFromPersona, npcTurns, separateCopy, type NpcSource, type NpcSummary } from "../core/npcLink";
 import { PERSONA_TARGET, cleanPersona, cutPersona, needsSummary, personaTurns, type PersonaSource, type PersonaSummary } from "../core/persona";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
@@ -256,6 +257,8 @@ interface State {
   /** Shortens a character into a persona description with the model ("Shorten to fit"), or cuts it at a sentence without one. The character is left unchanged. */
   summarizePersona(src: PersonaSource): Promise<PersonaSummary>;
   deletePersona(id: string): Promise<void>;
+  /** Writes a character's (or a Form's) Side Character Mode text with the model, or cuts the description without one. Saves nothing. */
+  writeSideVersion(src: SideSource): Promise<{ text: string; how: "model" | "cut" }>;
   setDefaultPersona(id: string): Promise<void>;
   /**
    * Attaches a character card or persona to the open story as an NPC, trimmed
@@ -591,6 +594,8 @@ export const useStore = create<State>((set, get) => {
 
   /** Shortens a character card or persona into an NPC's text with the model, or cuts it without one. */
   async function summarizeNpc(src: NpcSource): Promise<NpcSummary> {
+    const side = sideNpc(src);
+    if (side) return side;
     if (!npcNeedsSummary(src)) return cutNpc(src);
     set({ busy: `Trimming ${src.name} into an NPC card…` });
     try {
@@ -1283,6 +1288,19 @@ export const useStore = create<State>((set, get) => {
       return cutPersona(src);
     },
 
+    async writeSideVersion(src) {
+      set({ busy: `Writing ${src.name}'s side version…` });
+      try {
+        const text = stripReasoning(await backgroundCall(sideTurns(src), Math.ceil(SIDE_TARGET / 2), 0.3)).trim();
+        if (text) return { text: cleanSide(text, src), how: "model" };
+      } catch {
+        // Fall through to the cut; the field says so.
+      } finally {
+        set({ busy: null });
+      }
+      return { text: cutSide(src), how: "cut" };
+    },
+
     async deletePersona(id) {
       const repo = await getRepo();
       await unlinkFrom(id);
@@ -1315,7 +1333,9 @@ export const useStore = create<State>((set, get) => {
       if (get().activeStoryId !== story.id) return;
       await get().setStoryCard(card!.id, true);
       const note =
-        how === "model"
+        how === "side"
+          ? ` They use the Side Character Mode text from their card.`
+          : how === "model"
           ? ` The model trimmed their card to fit.`
           : how === "cut"
             ? ` No model answered, so their card was cut at a sentence to fit.`

@@ -109,6 +109,14 @@ export interface Character {
   spriteFrame?: SpriteFrame;
   /** Dynamic Shots: cut-in pictures for the Visual Novel view, fired by keywords (see core/dynamicShots). */
   shots?: DynamicShot[];
+  /**
+   * Side Character Mode: a short version of the character (about 1,000
+   * characters) sent when they're a side character rather than the main one.
+   * Empty means none yet (see core/side).
+   */
+  side?: string;
+  /** Fingerprint of the name and text the side version was written from, so a later edit is noticed. */
+  sideBasis?: string;
   /** The character's own pronouns ("she/her"), used when they have Forms. Optional. */
   pronouns?: string;
   /**
@@ -144,6 +152,10 @@ export interface CharacterForm {
   sprites?: Expression[];
   /** How this Form's own main sprite stands on the stage (see core/framing). */
   spriteFrame?: SpriteFrame;
+  /** This Form's own Side Character Mode text; empty uses the card's (see core/side). */
+  side?: string;
+  /** Fingerprint of what this Form's side version was written from. */
+  sideBasis?: string;
   /** A secret identity: only those in knownBy know who it really is. */
   secret?: boolean;
   /** Names of those who know, with {{user}} for the player's persona. */

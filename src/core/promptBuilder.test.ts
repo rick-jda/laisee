@@ -335,3 +335,21 @@ describe("character's thoughts", () => {
     expect(withFaces.sections.map((s) => s.name)).toContain("Expression");
   });
 });
+
+describe("Side Character Mode in the prompt", () => {
+  it("sends a linked NPC's Form side version while that Form is on", () => {
+    const elinor: Character = {
+      ...character,
+      id: "el",
+      name: "Elinor",
+      forms: [{ id: "f1", name: "Disguise", displayName: "Sir Ashby", side: "{{char}} poses as a gruff knight." }],
+    };
+    const npc = card({ type: "npc", title: "Elinor", content: "Elinor, a court mage.", activation: "always", link: { kind: "character", id: "el", basis: "" } });
+    const targets = [{ id: npc.id, name: "Elinor", character: elinor }];
+    const on = systemOf(buildPrompt(base({ cards: [npc], formTargets: targets, forms: { [npc.id]: "f1" } })));
+    expect(on).toContain("## Elinor\nElinor poses as a gruff knight.");
+    expect(on).not.toContain("a court mage");
+    const off = systemOf(buildPrompt(base({ cards: [npc], formTargets: targets, forms: {} })));
+    expect(off).toContain("## Elinor\nElinor, a court mage.");
+  });
+});

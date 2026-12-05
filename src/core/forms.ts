@@ -179,6 +179,8 @@ function cleanForm(v: unknown): CharacterForm | null {
     ...(o.secret === true ? { secret: true } : {}),
     ...(knownBy.length ? { knownBy } : {}),
     ...str("knownNote"),
+    ...str("side"),
+    ...str("sideBasis"),
   };
 }
 

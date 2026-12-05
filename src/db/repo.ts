@@ -360,8 +360,9 @@ export class Repo {
     await this.db.execute(
       `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
          example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
-         tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites, forms, sprite_frame, shots)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21, $22, $23)
+         tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites, forms, sprite_frame, shots,
+         side_description, side_basis)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21, $22, $23, $24, $25)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
          personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
          alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
@@ -370,7 +371,8 @@ export class Repo {
          character_version = excluded.character_version, tags = excluded.tags, avatar = excluded.avatar,
          expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at,
          sprite = excluded.sprite, sprites = excluded.sprites, forms = excluded.forms,
-         sprite_frame = excluded.sprite_frame, shots = excluded.shots`,
+         sprite_frame = excluded.sprite_frame, shots = excluded.shots,
+         side_description = excluded.side_description, side_basis = excluded.side_basis`,
       [
         c.id,
         c.name,
@@ -395,6 +397,8 @@ export class Repo {
         formsJson(c),
         frameJson(c.spriteFrame),
         JSON.stringify(c.shots ?? []),
+        c.side?.trim() ? c.side : "",
+        c.side?.trim() ? (c.sideBasis ?? "") : "",
       ],
     );
   }
@@ -625,6 +629,8 @@ interface CharacterRow {
   forms?: string;
   sprite_frame?: string;
   shots?: string;
+  side_description?: string;
+  side_basis?: string;
 }
 
 interface CardRow {
@@ -780,6 +786,8 @@ const toCharacter = (r: CharacterRow): Character => ({
   ...spriteFields(r.sprite, r.sprites, r.sprite_frame),
   ...shotFields(r.shots),
   ...parseForms(r.forms),
+  ...(r.side_description ? { side: r.side_description } : {}),
+  ...(r.side_basis ? { sideBasis: r.side_basis } : {}),
   sourceData: jsonObject(r.source_data),
 });
 

@@ -1177,3 +1177,4 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Starter genres offered in an empty Genres list. */
 .starter-genres { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
+.field-note.warn-text { color: var(--warn); }

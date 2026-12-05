@@ -54,7 +54,7 @@ export function SideField({ character, formId, onChange }: { character: Characte
       }
       note={
         stale ? (
-          <p className="field-note warn-text">The {form ? "form or the card" : "description"} changed since this side version was written. Rewrite it, or edit it to match.</p>
+          <p className="field-note warn-text">The {form ? "form or the card" : "card"} changed since this side version was written. Rewrite it, or edit it to match.</p>
         ) : how === "cut" ? (
           <p className="field-note warn-text">No model answered, so this is the description cut at a sentence. Rewrite it once a model is connected, or edit it.</p>
         ) : null

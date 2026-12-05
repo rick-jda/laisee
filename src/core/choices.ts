@@ -82,6 +82,13 @@ export function choiceLabel(choice: string): string {
   return choice.replace(/\*\*?|__?/g, "").trim();
 }
 
+/**
+ * Options mix action and speech, so spoken words must always be quoted to
+ * tell the two apart.
+ */
+export const CHOICES_QUOTE_RULE =
+  'Options can mix action and speech, so always put any spoken words in double quotation marks, even inside an action (I nod. "Lead the way.").';
+
 /** What the system prompt asks for in RPG mode. With thoughts on, the choices come after their block. */
 export function choicesInstruction(opts: { afterThoughts?: boolean } = {}): string {
   return [
@@ -92,7 +99,7 @@ export function choicesInstruction(opts: { afterThoughts?: boolean } = {}): stri
     "2. second option",
     "3. third option",
     `</${CHOICES_TAG}>`,
-    "Each option is one short line, under 15 words, in {{user}}'s own voice: an action in first person (\"I ask about the map.\") or a line {{user}} says, in quotes. Make them clearly different from each other and true to the scene right now. They're only what {{user}} might do: never say how anyone reacts. Name only people already in the story. Give fewer when fewer make sense.",
+    `Each option is one short line, under 15 words, in {{user}}'s own voice: an action in first person ("I ask about the map.") or a line {{user}} says, in quotes. ${CHOICES_QUOTE_RULE} Make them clearly different from each other and true to the scene right now. They're only what {{user}} might do: never say how anyone reacts. Name only people already in the story. Give fewer when fewer make sense.`,
     opts.afterThoughts
       ? `Put this block last, after the inner thoughts block. Write nothing after it. The tag is always <${CHOICES_TAG}>, word for word.`
       : `Write nothing after the block. The tag is always <${CHOICES_TAG}>, word for word.`,
@@ -117,7 +124,7 @@ export function choicesTurns(ctx: { characterName: string; playerName: string; p
         "2. second option",
         "3. third option",
         `</${CHOICES_TAG}>`,
-        `Each option is one short line, under 15 words, in ${ctx.playerName}'s own voice: an action in first person ("I ask about the map.") or a line ${ctx.playerName} says, in quotes. Make them clearly different and true to the scene. Never say how anyone reacts, and name only people in the story.`,
+        `Each option is one short line, under 15 words, in ${ctx.playerName}'s own voice: an action in first person ("I ask about the map.") or a line ${ctx.playerName} says, in quotes. ${CHOICES_QUOTE_RULE} Make them clearly different and true to the scene. Never say how anyone reacts, and name only people in the story.`,
       ].join("\n"),
     },
     {

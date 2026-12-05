@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choiceLabel, choicesInstruction, choicesTurns, formatChoices, parseChoices, parseChoicesAnswer, stripChoices, withChoices } from "./choices";
+import { CHOICES_QUOTE_RULE, choiceLabel, choicesInstruction, choicesTurns, formatChoices, parseChoices, parseChoicesAnswer, stripChoices, withChoices } from "./choices";
 import { continuedReply, splitReply, thoughtsInstruction, visibleText, withThought } from "./thoughts";
 
 const block = "<laisee-choices>\n1. I ask Wren where the path leads.\n2. \"We should turn back.\"\n3. I follow the tracks.\n</laisee-choices>";
@@ -66,6 +66,11 @@ describe("choices", () => {
     expect(t).not.toContain("Write nothing after the block.");
     expect(t).toContain("write only the <laisee-choices> block");
     expect(choicesTurns({ characterName: "Wren", playerName: "Ash", playerMessage: "Hi", reply: "Hello" })[1]!.content).toContain("Wren: Hello");
+  });
+
+  it("asks for spoken words in options to be quoted, in both prompts", () => {
+    expect(choicesInstruction()).toContain(CHOICES_QUOTE_RULE);
+    expect(choicesTurns({ characterName: "Wren", playerName: "Ash", playerMessage: "Hi", reply: "Hello" })[0]!.content).toContain(CHOICES_QUOTE_RULE);
   });
 
   it("shows options without Markdown marks", () => {

@@ -1,0 +1,155 @@
+# Current features
+
+Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned next is in `future_features.md`.
+
+## Models and connections
+
+- **Local model servers.** Ollama, LM Studio, KoboldCpp and llama.cpp server, found automatically on first launch by checking their default ports. Any address that isn't on this computer is refused.
+- **Streaming replies** that can be stopped, with errors shown in plain words.
+- **Ollama's native API** (`/api/chat` with `num_ctx`), so long stories aren't quietly cut to Ollama's default window.
+- **Real context size** read from the server (llama.cpp, KoboldCpp, LM Studio and Ollama), with a warning when it doesn't match the setting.
+- **Optional API key** per connection, sent as a Bearer token and kept in the system keychain, never in the database, exports or logs. Clear 401/403 messages, and auto-detect lists servers that need a key.
+- **First-run guide.** A welcome page that suggests installing Ollama, gives `ollama pull` commands to copy, and checks again every 5 seconds until a server appears.
+
+## Stories and chat
+
+- **Saved stories** in one SQLite file (`laisee.db`), kept between launches.
+- **New story** with the built-in **Narrator**, who narrates in second person, describes the world and voices everyone the player meets. Editable, not deletable, with Reset to original. A story with no character is told by the Narrator.
+- **Starter story.** Wren the lighthouse keeper, with a premise, a rule, three locations, an NPC, an item and a lore card.
+- **Reply versions.** Rerolls are kept as versions with ‹ › arrows. Edit and Delete on messages.
+- **Smart Continue.** Finishes a reply that was cut off; after a finished reply, adds a new one that moves time or the plot forward without writing for the player.
+- **Hidden reroll** (Settings > Replies, on by default). Each new turn's first reply is written unseen and thrown away, and the second one is shown.
+- **Chat formatting.** `*actions*` in italics and `**emphasis**` in bold; no HTML is interpreted.
+- **Story export** from the ⋮ menu: a Markdown transcript, or a full JSON backup with every reply version, the chronicle and the attached cards.
+- **Story header.** Context meter, ⋮ menu (Inspect prompt, exports), Thoughts toggle, a sliders button that shows or hides the Tone/Mood switchers (a green dot while one is still set), and an arrow that hides or shows the Scene pane.
+- **Location picture behind the chat**, fixed while the chat scrolls, with see-through blurred bubbles, a crossfade on changes, and Picture strength and bubble opacity sliders in Settings > Appearance.
+
+## The model's memory
+
+- **Chronicle.** After each reply (every reply, every 2, every 5, or off) a short background call records what changed as one-line entries. Entries come back into the prompt under "Story so far" when their keywords or cards come up, or when pinned, capped at 15% of the context. They can be pinned, edited or deleted in the Scene pane; rerolling or deleting a reply drops its entries.
+- **Memory line.** A dashed red divider above the oldest message the model still sees.
+- **Tick navigator** beside the chat: one tick per message, faint once out of memory, a red tick at the oldest one in memory, with hover previews and click to jump.
+- **Context meter** in the header (setup and cards, history, free room, space kept for the reply). Click opens Inspect prompt.
+- **Inspect prompt.** Shows every section sent, including tone, mood, genre, pacing and context size rows.
+
+## Scene pane and scene tracking
+
+- **Current location** dropdown. Only the current location's card is sent. Stories start in the character's highest-priority location.
+- **Scene tracking.** The background call reports scene moves. If the story moves the player, the scene follows with Undo; if the player heads somewhere, the move is offered instead. A new place can become a draft location card in one click.
+- **Location pictures** in the Scene pane, with a menu to pick one by hand and a line saying why it was chosen.
+- **Genre** dropdown (see Genre cards).
+- **Cast lists:** Main characters, Playing as, and Side characters, each row with a role switch (see Characters).
+- **Cards in this story**, with Attach and **Create new**, which makes a card in the Library and attaches it.
+- **Author's note**, sent with every reply.
+- **View switch:** Chat, Visual novel or RPG.
+
+## Characters
+
+- **One Characters type.** Main characters, the character you play and side characters are all ordinary character cards; each story says who plays which role. Old personas and NPC cards were moved into Characters automatically (NPC cards are kept in a backup table).
+- **Several main characters** in one story, with no lead among them. Each gets a full section in the prompt, with its own system prompt under "How to play …", and `{{char}}` means each card's own name in its own text. A new Main's greetings join the opening message as more versions. The chat portrait is the first Main's; the others stand beside them on the stage.
+- **Playing as** any character, or no one (with the Narrator as the centre). The played character sends its side version, or its description cut to about 600 characters.
+- **Side characters** per story, sent when named, every reply, or off.
+- **Side Character Mode.** An optional shorter version of a character (about 1,000 characters, up to 1,500), written by the model with **Write side version** and then edited. Forms can have their own. A note says when the card has changed since it was written. Exported as `extensions.laisee.side`.
+- **Character Forms.** Disguises and transformations, each with its own display name, pronouns, appearance, personality, expressions, sprites and side version. A Form can be a **secret**, with a "Who knows" list; everyone else treats it as who it appears to be. The **Form switcher** in the Tone/Mood bar picks Auto, Default or a Form, and on Auto the model can switch Forms with a hidden tag.
+- **Character card import** of V1, V2 and V3 (PNG or JSON) and **CharX**, by button or drag and drop. Embedded lorebooks become lore cards; V3 emotion assets and RisuAI-style asset chunks become expressions; fields LAISEE doesn't edit are kept and written back.
+- **Character card export** as PNG (V2, plus V3 with expressions when there are any) or JSON.
+- **Length limits** on every field and card type, with live counters (amber at 90%, red when over). Imported text over a limit is kept and flagged, never cut.
+- **Shorten to fit** for making a character into the one you play: the model summarizes the card to about 600 characters, falling back to a cut at a sentence that says so.
+
+## Narrative cards and the Library
+
+- **Card types:** Genre, Premise, Location, Lore, Item, Rule and Custom, each with keywords, priority and when it's sent (always, on a keyword, while it's the current location or genre, or off).
+- **Keyword cards** fire on whole-word matches in the last 4 messages, capped at 25% of the context, highest priority first.
+- **`<<term>>` shortcut.** Wrap a term in double angle brackets and the model writes a custom card for it after the reply, attaches it and saves it to the Library, or offers to update an existing one.
+- **Library** in the sidebar: Narrative cards with an entry per type (Characters, Genres, Premises, Locations and the rest), each with a count. A character summary pane with Start story and Edit character.
+- **List or Cards view**, with picture tiles, remembered between launches.
+- **New card popup** with every type and a one-line hint for each.
+
+## Genre cards
+
+- A **Genre** card holds a story's tropes, prose style and pacing (up to 800 characters, since it's sent every turn).
+- A story can have several; the Scene pane's Genre dropdown sets the current one, and a swap takes effect on the next turn. It's sent after the Rules and before the Premise, as its own line in Inspect prompt.
+- **Starter genres:** Fantasy, Science fiction, Noir, Horror, Mystery, Romance and Slice of life, from "Add starter genres".
+
+## Steering the model
+
+- **Tone switcher.** Auto, nine presets, or Write in…
+- **Mood switcher** with separate slots for a character and for your own character, each with presets, Auto or Write in…, and a readout of the mood in effect. Your mood can also be set in the chat by an asterisk before, after or around a word (`*very angry`).
+- **"In effect" borders.** Tone, Mood and the Author's note turn green while they shape the prompt.
+- **Always-on prompt lines**, sent even when a card brings its own system prompt:
+  - **Pacing:** characters act on their own wants and every reply adds something new.
+  - **Style:** no repeated sentences or openings, no stock AI phrases, show rather than tell, never write the player's part. A no-repeat reminder rides on the newest message.
+  - **Cast:** the list of named characters; no invented named characters or crowded scenes.
+  - **Follow the player's lead:** the player's newest turn, labelled `[Name's turn]`, sets the direction and its consequences come first.
+- **Strict-template friendly.** Turns always alternate and start with the player.
+
+## Character's Thoughts
+
+- An optional strip with what a character is thinking after each reply, from a hidden `<laisee-inner>` block (who, mood, thoughts), with a short fallback call when the model leaves it out or cuts it off.
+- Only the latest thought goes back to the model. Reasoning blocks (`<think>` and the like) are always stripped.
+- **Blur** spoiler mode, **Change character** to follow someone else's thoughts (saved per story and steering the model), and a Narrator's aside when no one else is in the scene.
+- Placed above the prompt box (default) or under the story header, with a small mood-matched portrait.
+
+## Expressions
+
+- **Extra portraits** per character, picked by the model with a hidden tag on each reply, falling back to the main portrait. With several Mains the tag names each one ("Ana: smug; Ben: calm").
+- **Expressions screen:** drop images or a zip (file names become keywords), set the main portrait, keywords and **Also matches** words, and a **Try a mood** box.
+- **Matching** word by word within one phrase, with an English mood-family fallback ("amused" → happy) and a "none" answer for the model.
+- **Your own portrait** follows your mood, then `*actions*` in your message.
+- **Each message keeps its look**: the mood in effect is saved with it, per version.
+- **Big portraits** (72 px) beside messages, yours on the right.
+
+## Pictures with Draw Things
+
+- **Settings > Pictures:** the Draw Things address with Test, and a style line for every picture.
+- **Make pictures** on the Expressions, Sprites and location Pictures pages: a per-card look (filled in from the card by the model), a fixed seed, a main picture and variants started from it, each previewed with Keep, Try again or Discard.
+
+## Locations
+
+- **Main image and landmark variants** per location card, picked by keywords in the dialogue, with Also matches words and a Try a line box. Kept up to 1024 px.
+- **Sprite lighting** per picture: Brightness and Warmth for sprites standing there, with a live preview of Lacy, the test sprite. Variants follow the main image's lighting until given their own.
+
+## Visual Novel view
+
+- The location picture fills the stage, with **sprites** in front: the Main characters, up to two side characters named in the latest reply, and you if "Show me on stage" is on.
+- **Sprites** per character and Form: a main sprite plus mood variants, picked by the same moods as expressions, on their own Sprites page.
+- **One large see-through text box** with the latest message, paged, without a name label; your line opens the reply it answers. Soft fading edges show when there's more to read. A **Log** shows earlier messages.
+- **Top row:** Log, versions, Reroll, Continue, Edit, Delete, **Location** (opens its Pictures page), **Box** darkness and Hide text.
+- **Sprite fades** for mood and Form changes, entrances and exits (Off, Fast, Normal, Slow; Reduce motion swaps at once).
+- **Stage-change pause.** The text box steps aside for a moment when someone changes or arrives, and the prompt box waits.
+- **Sprite framing.** A Frame stage with composition lines to move, zoom, crop and set distance, with others standing beside for comparison. **Auto** framing finds the figure and puts every sprite at the same height. Snap ticks, typed values, and **Save for all**.
+
+## RPG mode
+
+- A third view: the stage with the text on a soft shade at the bottom instead of a box.
+- **Choices.** The model ends each reply with up to 3 options for your next move (spoken words in quotes), shown as buttons above the text and picked by click or keys 1–3. A **write-in** option is always there in place of the prompt box. A short second call fills in missing options; each version keeps its own.
+- Everything else (sprites, lighting, fades, the pause, Dynamic Shots, Thoughts) works as in the Visual Novel view.
+
+## Dynamic Shots
+
+- A cut-in picture on any card: a special pose or close-up that slices in over the stage in the Visual Novel and RPG views, as a slanted triangle, circle or square (Settings > Appearance), while the scene darkens.
+- **Keywords** fire a shot when they come up in a reply or the line it answers; the first-mentioned wins. Each shot rests for 5 turns by default (0–99).
+- A shot uses the stage-change pause and fades out on the next prompt, reroll or Continue. Drag its preview to choose which part of the picture shows.
+
+## Quick start
+
+- **Lacy**, the campaign assistant, builds a deck by chatting: one card at a time, written right away when asked, with four story ideas to start from.
+- **Side pane** of every card, each with Edit and Delete; chips under Lacy's messages open them.
+- **One Character card** with a Role: Main character, Side character or Played by you, plus an optional side version with Write side version.
+- **Genre** cards from Lacy, one per campaign.
+- **Start the story** in one click ("Start talking to Ana and Ben"): every Main joins, side characters go in the side list, the one you play becomes Playing as, and all cards are saved to the Library.
+
+## Appearance and settings
+
+- Light, dark or system theme, and chat text size.
+- Settings > Appearance: Thoughts placement, location backdrop, sprite fade speed and Dynamic Shot shape.
+- A **Settings** button at the foot of the sidebar, beside the model tab.
+- The LAISEE wordmark with "Local AI Story Engine and Editor" under it.
+
+## Privacy and platform
+
+- No accounts, no telemetry, no network calls except to servers on this computer. The app reaches only its own data folder.
+- Desktop app built with Tauri 2 (React and TypeScript).
+- **Installers.** Unsigned Mac and Windows installers from GitHub Actions; on Apple Silicon, `scripts/install-mac-dev.sh` installs the newest dev build, and `--local` builds on the Mac with no Actions minutes.
+- **Coming from LMRP.** Stories and API keys from the old LMRP app are carried over on first launch.
+- **Real model check** workflow that plays the starter story with Ollama on GitHub and attaches a report.

@@ -1,3 +1,4 @@
+import { SideField } from "./SideField";
 import { useState } from "react";
 import type { Character, CharacterForm, Expression } from "../../core/cards/types";
 import { NO_IMAGE, shownImage } from "../../core/expressions";
@@ -163,6 +164,7 @@ function FormCard(props: {
             onChange={(e) => onChange({ personality: e.target.value })}
           />
         </label>
+        <SideField character={c} formId={f.id} onChange={(side, sideBasis) => onChange({ side, sideBasis })} />
 
         <div className="form-pictures">
           <button className="small-btn" onClick={() => props.openPictures(false)}>

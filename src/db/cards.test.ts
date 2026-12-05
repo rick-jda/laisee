@@ -104,6 +104,18 @@ describe("characters and cards", () => {
     expect(messageForms(fresh)).toBeUndefined();
   });
 
+  it("keeps a character's Side Character Mode text", async () => {
+    const r = repo();
+    const c = await r.importCharacter(imported);
+    expect((await r.getCharacter(c.id))!.side).toBeUndefined();
+    await r.saveCharacter({ ...c, side: "A short version.", sideBasis: "abc:1" });
+    expect(await r.getCharacter(c.id)).toMatchObject({ side: "A short version.", sideBasis: "abc:1" });
+    await r.saveCharacter({ ...c, side: "  ", sideBasis: "abc:1" });
+    const cleared = (await r.getCharacter(c.id))!;
+    expect(cleared.side).toBeUndefined();
+    expect(cleared.sideBasis).toBeUndefined();
+  });
+
   it("attaches and detaches cards, and tracks the current location", async () => {
     const r = repo();
     const story = await r.createStory("Heist");

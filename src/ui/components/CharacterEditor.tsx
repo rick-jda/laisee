@@ -11,6 +11,7 @@ import { Avatar } from "./Avatar";
 import { LimitedField } from "./LimitedField";
 import { FormsEditor } from "./FormsEditor";
 import { ShotsField } from "./ShotsView";
+import { SideField } from "./SideField";
 
 const blank = (): Character => ({
   id: newId(),
@@ -221,6 +222,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
 
         <LimitedField label="Description" limit="character.description" rows={8} value={c.description} onChange={(v) => update({ description: v })} hint="Who they are, how they look, what they want. Use {{char}} and {{user}} for names." />
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => update({ personality: v })} />
+        {!isNarrator(c.id) && <SideField character={c} onChange={(side, sideBasis) => update({ side, sideBasis })} />}
         <LimitedField label="Scenario" limit="character.scenario" rows={3} value={c.scenario} onChange={(v) => update({ scenario: v })} hint="The situation when the story starts. For a setting shared by many stories, use a premise card instead." />
         <LimitedField label="First message" limit="character.firstMessage" rows={5} value={c.firstMessage} onChange={(v) => update({ firstMessage: v })} hint="The character's opening line in a new story." />
 

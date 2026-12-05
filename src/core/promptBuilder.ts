@@ -2,7 +2,7 @@ import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
 import { EXPRESSION_REMINDER, expressionInstruction } from "./expressions";
 import { faceNames } from "./sprites";
-import { formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
+import { formById, formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
 import { matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
@@ -12,6 +12,7 @@ import { PACING_INSTRUCTION } from "./pacing";
 import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
 import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
 import { castNames, castSection } from "./cast";
+import { ownName } from "./npcLink";
 import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL } from "./lead";
 import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
@@ -117,9 +118,15 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   };
   const sentNpcIds: string[] = [];
   /** A card's text, followed by its NPC's form and mood. */
+  /** A linked NPC in a Form with its own Side Character Mode text is sent as that text. */
+  const npcBody = (c: NarrativeCard) => {
+    const t = c.type === "npc" && c.link?.kind === "character" ? formTargets.find((x) => x.id === c.id) : undefined;
+    const own = t ? formById(t.character, forms[t.id])?.side?.trim() : "";
+    return own ? ownName({ kind: "character", id: t!.character.id, name: c.title.trim() || t!.character.name, description: "" }, own) : c.content;
+  };
   const cardText = (c: NarrativeCard) => {
     const extra = [...npcForm(c), npcMood(c)].filter(Boolean);
-    return `## ${c.title}\n${c.content}${extra.length ? `\n${extra.join("\n")}` : ""}`;
+    return `## ${c.title}\n${npcBody(c)}${extra.length ? `\n${extra.join("\n")}` : ""}`;
   };
   const sections: PromptSection[] = [];
   const blocks: string[] = [];

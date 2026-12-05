@@ -1,3 +1,4 @@
+import { sideBasisOf, sideSource } from "../side";
 import { base64ToUtf8, bytesToDataUrl, dataUrlToBytes, isPng, readTextChunks, utf8ToBase64, writeTextChunks } from "./png";
 import type { Character, Expression, NarrativeCard } from "./types";
 import { cleanAlso, expressionKeyword } from "../expressions";
@@ -170,6 +171,13 @@ export function parseCardJson(json: unknown): ImportedCharacter {
     avatar: "",
     sourceData: { ...data },
   };
+  // LAISEE's own Side Character Mode text travels in its extension field; other apps ignore it.
+  const ext = isObject(data.extensions) && isObject(data.extensions.laisee) ? data.extensions.laisee : {};
+  const side = str(ext.side).trim();
+  if (side) {
+    character.side = side;
+    character.sideBasis = sideBasisOf(sideSource({ ...character, id: "" }));
+  }
   return { character, lore: loreFrom(data.character_book), spec };
 }
 
@@ -188,6 +196,15 @@ function loreFrom(book: unknown): Omit<NarrativeCard, "id">[] {
       priority: num(e.priority) ?? num(e.insertion_order) ?? 0,
     };
   });
+}
+
+/** The card's extensions with LAISEE's side version in extensions.laisee.side, or without it when there's none. */
+function withSideExtension(extensions: Record<string, unknown>, side: string | undefined): Record<string, unknown> {
+  const own = isObject(extensions.laisee) ? { ...extensions.laisee } : {};
+  if (side?.trim()) own.side = side.trim();
+  else delete own.side;
+  const { laisee: _old, ...rest } = extensions;
+  return Object.keys(own).length ? { ...rest, laisee: own } : rest;
 }
 
 /**
@@ -212,7 +229,7 @@ export function toCardV2(character: Character, lore: NarrativeCard[]): Record<st
     tags: character.tags,
     creator: character.creator,
     character_version: character.characterVersion,
-    extensions: isObject(original.extensions) ? original.extensions : {},
+    extensions: withSideExtension(isObject(original.extensions) ? original.extensions : {}, character.side),
   };
   if (lore.length) {
     data.character_book = {

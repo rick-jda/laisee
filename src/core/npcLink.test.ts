@@ -139,3 +139,16 @@ describe("NPC sprites", () => {
     expect(angry.frame).toEqual(frame);
   });
 });
+
+describe("linked NPCs and Side Character Mode", () => {
+  it("use the character's side version as the NPC's text, and notice when it changes", async () => {
+    const { sideNpc } = await import("./npcLink");
+    const plain = npcSourceFromCharacter(mira);
+    expect(sideNpc(plain)).toBeNull();
+    const withSide = npcSourceFromCharacter({ ...mira, side: "{{char}} keeps the light." });
+    expect(sideNpc(withSide)).toEqual({ content: "Mira Vell keeps the light.", how: "side" });
+    // Without a side version the fingerprint is what it always was, so old links aren't remade.
+    expect(sourceBasis(plain)).toBe(sourceBasis({ name: mira.name, description: mira.description, personality: mira.personality }));
+    expect(sourceBasis(withSide)).not.toBe(sourceBasis(plain));
+  });
+});

@@ -348,6 +348,7 @@ button.more-btn:hover:not(:disabled), button.more-btn.on { color: var(--text); b
 .stack > input, .stack > textarea, .stack > select { color: var(--text); }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; color: var(--muted); }
+.field-head .field-action { margin-right: auto; }
 .field textarea { resize: vertical; }
 .counter { font-size: 12px; font-variant-numeric: tabular-nums; }
 .counter.near { color: var(--warn); }

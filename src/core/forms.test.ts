@@ -12,6 +12,7 @@ import {
   formsJson,
   formsNow,
   hasForms,
+  formLooks,
   mergeLooks,
   parseForms,
   resolveForm,
@@ -78,7 +79,8 @@ describe("forms", () => {
     expect(ashby.personality).toBe("Proud, sharp.");
     // "happy" is No image in this form, but keeps the default's "also matches" words.
     expect(portraitFor(ashby, "<laisee-face>glad</laisee-face>\nHi")).toBe("");
-    expect(portraitFor(ashby, "<laisee-face>angry</laisee-face>\nHi")).toBe("data:image/png;base64,ANGRY");
+    // Ashby has a main portrait of its own, so a mood it has no picture for shows Ashby, not Elinor's angry face.
+    expect(portraitFor(ashby, "<laisee-face>angry</laisee-face>\nHi")).toBe("data:image/png;base64,ASHBY");
     expect(portraitFor(ashby, "Hi")).toBe("data:image/png;base64,ASHBY");
     const wolf = withForm(elinor, "f2");
     expect(wolf.personality).toBe("Feral.");
@@ -92,6 +94,35 @@ describe("forms", () => {
     const c = { ...plain, expressions: [{ name: "tired", image: NO_IMAGE }] };
     expect(portraitFor(c, "<laisee-face>tired</laisee-face>\nYawn")).toBe("");
     expect(portraitFor(c, "Yawn")).toBe(c.avatar);
+  });
+
+  it("a form with its own main picture falls back to it, not to the default's same mood", () => {
+    const farmgirl: Character = {
+      ...plain,
+      sprite: "FARM",
+      sprites: [
+        { name: "angry", image: "FARM-ANGRY" },
+        { name: "happy", image: "FARM-HAPPY" },
+      ],
+      forms: [
+        { id: "nun", name: "Nun", sprite: "NUN", sprites: [{ name: "happy", image: "NUN-HAPPY" }] },
+        { id: "ghost", name: "Ghost", sprites: [{ name: "happy", image: "GHOST-HAPPY" }] },
+        { id: "hidden", name: "Hidden", sprite: NO_IMAGE },
+      ],
+    };
+    const nun = withForm(farmgirl, "nun");
+    expect(spriteFor(nun, "<laisee-face>angry</laisee-face>\nHi")).toBe("NUN");
+    expect(spriteFor(nun, "<laisee-face>happy</laisee-face>\nHi")).toBe("NUN-HAPPY");
+    expect(spriteFor(nun, "Hi")).toBe("NUN");
+    // No main sprite of its own: moods it lacks still borrow the default's, as before.
+    const ghost = withForm(farmgirl, "ghost");
+    expect(spriteFor(ghost, "<laisee-face>angry</laisee-face>\nHi")).toBe("FARM-ANGRY");
+    expect(spriteFor(ghost, "<laisee-face>happy</laisee-face>\nHi")).toBe("GHOST-HAPPY");
+    // "No image" as the main sprite isn't a picture of its own, so moods still borrow.
+    expect(spriteFor(withForm(farmgirl, "hidden"), "<laisee-face>angry</laisee-face>\nHi")).toBe("FARM-ANGRY");
+    expect(formLooks([{ name: "happy", image: "a" }], "MAIN", [{ name: "happy", image: "b", also: ["glad"] }, { name: "sad", image: "c" }])).toEqual([
+      { name: "happy", image: "a", also: ["glad"] },
+    ]);
   });
 
   it("merges by keyword, own first", () => {

@@ -105,6 +105,26 @@ export function mergeLooks(own: Expression[] | undefined, base: Expression[] | u
   return [...merged, ...(base ?? []).filter((e) => !keys.has(expressionKeyword(e.name)))];
 }
 
+/** True for a real picture: not empty and not "No image". */
+const isPicture = (image: string | undefined): image is string => !!image && image !== NO_IMAGE;
+
+/**
+ * A Form's mood pictures (expressions or sprites), given its own main picture.
+ * A Form with a main picture of its own stands on its own: a mood it has no
+ * picture for shows that main picture, not the default card's picture for the
+ * same mood (a Nun's "angry" falls back to the Nun, not the Farmgirl's angry).
+ * Its own pictures still keep the default's "also matches" words. A Form with
+ * no main picture of its own (empty, or "No image") borrows the default's, as
+ * mergeLooks does.
+ */
+export function formLooks(own: Expression[] | undefined, ownMain: string | undefined, base: Expression[] | undefined): Expression[] {
+  const merged = mergeLooks(own, base);
+  return isPicture(ownMain) ? merged.slice(0, (own ?? []).length) : merged;
+}
+
+/** True when a Form's moods fall back to its own main picture rather than the default card's moods. */
+export const standsAlone = (ownMain: string | undefined) => isPicture(ownMain);
+
 /**
  * The character as it is in a form: the Form's personality and pictures where
  * it has them, the card's everywhere else. The default form is the card itself.
@@ -116,9 +136,9 @@ export function withForm<C extends Character>(c: C, id: string | undefined): C {
     ...c,
     personality: f.personality?.trim() ? f.personality : c.personality,
     avatar: f.avatar || c.avatar,
-    expressions: mergeLooks(f.expressions, c.expressions),
+    expressions: formLooks(f.expressions, f.avatar, c.expressions),
     sprite: f.sprite || c.sprite || "",
-    sprites: mergeLooks(f.sprites, f.sprite ? withMainFrame(c.sprites, c.spriteFrame) : c.sprites),
+    sprites: formLooks(f.sprites, f.sprite, f.sprite ? withMainFrame(c.sprites, c.spriteFrame) : c.sprites),
     spriteFrame: f.sprite ? f.spriteFrame : c.spriteFrame,
   };
 }
@@ -134,9 +154,9 @@ export function looksInForm<L extends { avatar: string; expressions: Expression[
   return {
     ...looks,
     avatar: f.avatar || looks.avatar,
-    expressions: mergeLooks(f.expressions, looks.expressions),
+    expressions: formLooks(f.expressions, f.avatar, looks.expressions),
     sprite: f.sprite || looks.sprite,
-    sprites: mergeLooks(f.sprites, f.sprite ? withMainFrame(looks.sprites, looks.spriteFrame) : looks.sprites),
+    sprites: formLooks(f.sprites, f.sprite, f.sprite ? withMainFrame(looks.sprites, looks.spriteFrame) : looks.sprites),
     spriteFrame: f.sprite ? f.spriteFrame : looks.spriteFrame,
   };
 }

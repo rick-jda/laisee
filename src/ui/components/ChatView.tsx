@@ -294,7 +294,7 @@ export function ChatView() {
         </div>
         )}
 
-        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" />}
+        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" atBottom={rpg} />}
         {!rpg && (
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           <textarea

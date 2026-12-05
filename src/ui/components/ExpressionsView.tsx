@@ -66,7 +66,7 @@ export function ExpressionsView({
       ? ownForm && { id: base.id, name: `${base.name} (${ownForm.name.trim() || "Form"})`, avatar: (sprites ? ownForm.sprite : ownForm.avatar) ?? "", expressions: (sprites ? ownForm.sprites : ownForm.expressions) ?? [] }
       : base;
   const { saveCharacter, savePersona, saveCard, setView, setNotice, setError } = useStore.getState();
-  const back = () => setView(backToChat ? { name: "chat" } : npc ? { name: "cards", filter: "npc", id } : persona || location ? { name: "cards", id } : { name: "character", id });
+  const back = () => setView(backToChat ? { name: "chat" } : persona ? { name: "character", id } : npc || location ? { name: "cards", id } : { name: "character", id });
   /** Saves a change to the Form being edited. */
   const saveForm = async (patch: Partial<CharacterForm>) => {
     const fresh = useStore.getState().characters.find((c) => c.id === id);
@@ -95,7 +95,6 @@ export function ExpressionsView({
   // The sprite whose framing preview is open: "main" or "v<index>".
   const [framing, setFraming] = useState<string | null>(null);
   const allCharacters = useStore((s) => (sprites ? s.characters : null));
-  const allPersonas = useStore((s) => (sprites ? s.personas : null));
   const allCards = useStore((s) => (sprites ? s.cards : null));
   // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
   const [lightDrafts, setLightDrafts] = useState<Record<string, Lighting>>({});
@@ -392,9 +391,6 @@ export function ExpressionsView({
       ...(allCharacters ?? [])
         .filter((c) => c.id !== id && shownImage(c.sprite))
         .map((c) => ({ key: `c:${c.id}`, label: c.name, image: c.sprite!, frame: parseFrame(c.spriteFrame) })),
-      ...(allPersonas ?? [])
-        .filter((p) => p.id !== id && shownImage(p.sprite))
-        .map((p) => ({ key: `p:${p.id}`, label: `${p.name} (persona)`, image: p.sprite!, frame: parseFrame(p.spriteFrame) })),
       // NPC cards with sprites of their own (a linked NPC stands as its source, already listed).
       ...(allCards ?? [])
         .filter((c) => c.type === "npc" && !c.link && c.id !== id && shownImage(c.sprite))

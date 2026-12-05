@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import type { ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
+import { CAST_ACTIVATION_LABELS, CAST_ACTIVATIONS, type CastActivation } from "../../core/storyCast";
+import { sideIsStale } from "../../core/side";
 import { findExpression, shownImage, usableExpressions } from "../../core/expressions";
 import { looksInForm } from "../../core/forms";
 import { useStoryForms } from "../forms";
@@ -29,35 +31,32 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const chronicleEvery = useStore((s) => s.chronicleEvery);
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
-  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, attachAsNpc, setGenre, addStarterGenres } = useStore.getState();
-  const [linking, setLinking] = useState<string | null>(null);
+  const cast = useStore((s) => s.cast);
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, setGenre, addStarterGenres } = useStore.getState();
+  const [adding, setAdding] = useState<string | null>(null);
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
 
   const attached = new Set(storyCardIds);
   const locations = cards.filter((c) => c.type === "location" && attached.has(c.id));
-  const attachedCards = cards.filter((c) => attached.has(c.id));
+  // Side characters have their own section; here only the story's own cards.
+  const attachedCards = cards.filter((c) => attached.has(c.id) && !c.cast);
+  const libraryCards = cards.filter((c) => !c.cast && c.type !== "npc");
   const currentLocation = locations.find((c) => c.id === story.currentLocationId);
   // Genres: the story's own first, then the rest of the library's, which join the story when picked.
   const genres = cards.filter((c) => c.type === "genre" && c.activation === "current");
   const storyGenres = genres.filter((c) => attached.has(c.id));
   const otherGenres = genres.filter((c) => !attached.has(c.id));
   const currentGenre = storyGenres.find((c) => c.id === story.currentGenreId);
-  // Characters and personas that can join as NPCs: not the story's own character, not who you're playing.
-  const castCharacters = characters.filter((c) => !isNarrator(c.id) && c.id !== story.characterId);
-  const castPersonas = personas.filter((p) => p.id !== story.personaId);
-  const linkedCard = (kind: "character" | "persona", id: string) => cards.find((c) => c.link?.kind === kind && c.link.id === id);
-  const toggleCast = async (kind: "character" | "persona", id: string, on: boolean) => {
-    const card = linkedCard(kind, id);
-    if (!on) {
-      if (card) await setStoryCard(card.id, false);
-      return;
-    }
-    setLinking(id);
+  const player = characters.find((c) => c.id === story.personaId);
+  // Characters who can join as side characters: not the main character, not who you're playing, not already in.
+  const addable = characters.filter((c) => !isNarrator(c.id) && c.id !== story.characterId && c.id !== story.personaId && !cast.some((e) => e.characterId === c.id));
+  const add = async (id: string) => {
+    setAdding(id);
     try {
-      await attachAsNpc(kind, id);
+      await addToCast(id);
     } finally {
-      setLinking(null);
+      setAdding(null);
     }
   };
 
@@ -87,20 +86,92 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
       <section>
         <h2>Playing as</h2>
         <select
-          aria-label="Persona"
+          aria-label="Playing as"
           value={story.personaId ?? ""}
           onChange={(e) => void updateStory({ personaId: e.target.value || null })}
         >
-          <option value="">No persona</option>
-          {personas.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
+          <option value="">No one (just you)</option>
+          {personas
+            .filter((p) => p.id !== story.characterId && !cast.some((e) => e.characterId === p.id))
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
         </select>
-        <button className="link small" onClick={() => setView({ name: "cards", create: "persona", attachTo: story.id })}>
-          New persona
-        </button>
+        {player ? (
+          <button className="link small" onClick={() => setView({ name: "character", id: player.id })}>
+            Edit {player.name}
+          </button>
+        ) : (
+          <button className="link small" onClick={() => setView({ name: "character", id: null })}>
+            New character
+          </button>
+        )}
+        {player && <p className="muted small">Sent with every reply as {player.side?.trim() ? "their Side Character Mode text" : "their description cut short (give them a side version on their card)"}.</p>}
+      </section>
+
+      <section>
+        <h2>Side characters</h2>
+        {cast.length === 0 ? (
+          <p className="muted small">None yet. Side characters are sent with their short Side Character Mode text.</p>
+        ) : (
+          <ul className="cast-list">
+            {cast.map((e) => {
+              const c = characters.find((x) => x.id === e.characterId);
+              const card = cards.find((x) => x.id === e.characterId && x.cast);
+              if (!c) return null;
+              return (
+                <li key={e.characterId}>
+                  {card && <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} />}
+                  <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
+                    {c.name}
+                  </button>
+                  {!c.side?.trim() ? (
+                    <span className="muted small" title="Sent as their description cut short. Write a side version on their card.">
+                      no side version
+                    </span>
+                  ) : sideIsStale(c) ? (
+                    <span className="muted small" title="Their card changed since the side version was written.">
+                      side version out of date
+                    </span>
+                  ) : null}
+                  <select
+                    className="small-select"
+                    aria-label={`When ${c.name} is sent`}
+                    value={e.activation}
+                    onChange={(ev) => void saveCastEntry({ ...e, activation: ev.target.value as CastActivation })}
+                  >
+                    {CAST_ACTIVATIONS.map((a) => (
+                      <option key={a} value={a}>
+                        {CAST_ACTIVATION_LABELS[a]}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeFromCast(c.id)}>
+                    ✕
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {addable.length > 0 && (
+          <select
+            aria-label="Add a side character"
+            value=""
+            disabled={adding !== null}
+            onChange={(ev) => ev.target.value && void add(ev.target.value)}
+          >
+            <option value="">{adding ? `Adding ${characters.find((c) => c.id === adding)?.name ?? ""}…` : "Add a side character…"}</option>
+            {addable.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+                {c.side?.trim() ? "" : " (writes a side version first)"}
+              </option>
+            ))}
+          </select>
+        )}
       </section>
 
       <section>
@@ -178,14 +249,13 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         </div>
         {picking ? (
           <div className="picker">
-            {cards.length === 0 && castCharacters.length === 0 && castPersonas.length === 0 && (
+            {libraryCards.length === 0 && (
               <button className="link small" onClick={() => setView({ name: "cards" })}>
                 No cards yet. Make some in Narrative cards.
               </button>
             )}
             {CARD_TYPES.map((type) => {
-              // Linked NPCs are listed under the character or persona they come from.
-              const ofType = cards.filter((c) => c.type === type && !c.link);
+              const ofType = libraryCards.filter((c) => c.type === type);
               if (!ofType.length) return null;
               return (
                 <fieldset key={type}>
@@ -199,27 +269,9 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
                 </fieldset>
               );
             })}
-            {castCharacters.length > 0 && (
-              <CastFieldset
-                legend="Characters, as NPCs"
-                people={castCharacters.map((c) => ({ id: c.id, name: c.name }))}
-                isOn={(id) => attached.has(linkedCard("character", id)?.id ?? "")}
-                linking={linking}
-                onToggle={(id, on) => void toggleCast("character", id, on)}
-              />
-            )}
-            {castPersonas.length > 0 && (
-              <CastFieldset
-                legend="Personas, as NPCs"
-                people={castPersonas.map((p) => ({ id: p.id, name: p.name || "Unnamed" }))}
-                isOn={(id) => attached.has(linkedCard("persona", id)?.id ?? "")}
-                linking={linking}
-                onToggle={(id, on) => void toggleCast("persona", id, on)}
-              />
-            )}
           </div>
         ) : attachedCards.length === 0 ? (
-          <p className="muted small">None yet. Attach a premise, rules, lore, locations, or characters from other stories as NPCs.</p>
+          <p className="muted small">None yet. Attach a premise, rules, lore, locations or items.</p>
         ) : (
           <ul className="attached">
             {attachedCards.map((c) => (
@@ -229,7 +281,6 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
                 <button className="link" onClick={() => setView({ name: "cards", id: c.id })}>
                   {c.title}
                 </button>
-                {c.link && <span className="muted small" title={`Follows ${c.title}'s ${c.link.kind === "character" ? "character card" : "persona"}`}>linked</span>}
                 {c.activation === "off" && <span className="muted small">off</span>}
               </li>
             ))}
@@ -314,28 +365,6 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         </section>
       )}
     </aside>
-  );
-}
-
-/** A list of characters or personas to tick on and off as NPCs in the story. */
-function CastFieldset(props: {
-  legend: string;
-  people: { id: string; name: string }[];
-  isOn: (id: string) => boolean;
-  linking: string | null;
-  onToggle: (id: string, on: boolean) => void;
-}) {
-  return (
-    <fieldset>
-      <legend>{props.legend}</legend>
-      {props.people.map((p) => (
-        <label key={p.id} className="check">
-          <input type="checkbox" checked={props.isOn(p.id)} disabled={props.linking !== null} onChange={(e) => props.onToggle(p.id, e.target.checked)} />
-          {p.name}
-          {props.linking === p.id && <span className="muted small busy"> trimming…</span>}
-        </label>
-      ))}
-    </fieldset>
   );
 }
 
@@ -486,7 +515,7 @@ function ViewSwitch() {
             Show me on stage
           </label>
           {persona && showMe && !hasSprites(persona) && (
-            <button className="link small" onClick={() => setView({ name: "sprites", id: persona.id, persona: true })}>
+            <button className="link small" onClick={() => setView({ name: "sprites", id: persona.id })}>
               Add sprites for {persona.name}
             </button>
           )}

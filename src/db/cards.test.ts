@@ -145,20 +145,6 @@ describe("characters and cards", () => {
     expect(await r.listCards()).toHaveLength(1);
   });
 
-  it("saves personas", async () => {
-    const r = repo();
-    const ash = { id: newId(), name: "Ash", description: "A courier." };
-    await r.savePersona(ash);
-    await r.savePersona({ ...ash, description: "A courier with a debt." });
-    expect(await r.listPersonas()).toEqual([{ ...ash, description: "A courier with a debt.", avatar: "", expressions: [] }]);
-  });
-
-  it("saves a persona's portrait and expressions", async () => {
-    const r = repo();
-    const p = { id: newId(), name: "Ash", description: "A courier.", avatar: "data:image/png;base64,AA", expressions: [{ name: "grin", image: "data:image/png;base64,BB" }] };
-    await r.savePersona(p);
-    expect(await r.listPersonas()).toEqual([p]);
-  });
 });
 
 describe("swipes and chronicle", () => {
@@ -234,15 +220,12 @@ describe("linked NPC cards", () => {
 describe("sprite framing", () => {
   const f = { size: 0.8, distance: 1.5, x: 0.1, y: -0.05, crop: { top: 0, right: 0.1, bottom: 0.2, left: 0.1 } };
 
-  it("stores a character's, a persona's and an NPC's main sprite framing, and each variant's", async () => {
+  it("stores a character's and a card's main sprite framing, and each variant's", async () => {
     const r = repo();
     const c = await r.importCharacter(imported);
     const sprites = [{ name: "angry", image: "data:image/png;base64,BB", frame: { ...f, size: 0.6 } }];
     await r.saveCharacter({ ...c, sprite: "data:image/png;base64,AA", spriteFrame: f, sprites });
     expect(await r.getCharacter(c.id)).toMatchObject({ spriteFrame: f, sprites });
-    const p = { id: newId(), name: "Ash", description: "", avatar: "", expressions: [], sprite: "data:image/png;base64,CC", spriteFrame: f };
-    await r.savePersona(p);
-    expect((await r.listPersonas())[0]).toMatchObject({ spriteFrame: f });
     await r.saveCard({ id: "n1", type: "npc", title: "Hobb", content: "", activation: "keyword", keywords: [], priority: 0, sprite: "data:image/png;base64,DD", spriteFrame: f });
     expect((await r.listCards()).find((x) => x.id === "n1")).toMatchObject({ spriteFrame: f });
   });
@@ -266,14 +249,12 @@ describe("sprite framing", () => {
 describe("dynamic shots", () => {
   const shots = [{ id: "s1", name: "Sword drawn", image: "data:image/png;base64,AA", keywords: ["draws her sword"], cooldown: 8, focus: { x: 0.4, y: 0.3 } }];
 
-  it("stores shots on characters, personas and any narrative card", async () => {
+  it("stores shots on characters and any narrative card", async () => {
     const r = repo();
     const c = await r.importCharacter(imported);
     expect("shots" in (await r.getCharacter(c.id))!).toBe(false);
     await r.saveCharacter({ ...c, shots });
     expect((await r.getCharacter(c.id))!.shots).toEqual(shots);
-    await r.savePersona({ id: newId(), name: "Ash", description: "", avatar: "", expressions: [], shots });
-    expect((await r.listPersonas())[0]!.shots).toEqual(shots);
     await r.saveCard({ id: "i1", type: "item", title: "Lantern", content: "", activation: "keyword", keywords: [], priority: 0, shots });
     expect((await r.listCards()).find((x) => x.id === "i1")!.shots).toEqual(shots);
   });

@@ -83,17 +83,15 @@ export function App() {
         {view.name === "character" && (
           <CharacterEditor key={view.id ?? "new"} id={view.id} />
         )}
-        {view.name === "expressions" && <ExpressionsView key={`${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} location={view.location ?? false} form={view.form} focus={view.focus} backToChat={view.back === "chat"} />}
+        {view.name === "expressions" && <ExpressionsView key={`${view.id}:${view.form ?? ""}`} id={view.id} location={view.location ?? false} form={view.form} focus={view.focus} backToChat={view.back === "chat"} />}
         {view.name === "shots" && <ShotsView key={`shots:${view.kind}:${view.id}`} id={view.id} kind={view.kind} backToChat={view.back === "chat"} />}
-        {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} persona={view.persona ?? false} npc={view.card ?? false} sprites form={view.form} />}
+        {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} sprites form={view.form} />}
         {view.name === "cards" && (
           <CardsView
-            key={view.create ? `new-${view.create}-${view.from ?? ""}-${view.attachTo ?? ""}` : view.attachTo ? `new-for-${view.attachTo}` : `${view.filter ?? "all"}:${view.id ?? ""}`}
+            key={view.attachTo ? `new-for-${view.attachTo}` : `${view.filter ?? "all"}:${view.id ?? ""}`}
             initialId={view.id ?? null}
-            create={view.create}
-            from={view.from}
             attachTo={view.attachTo ?? null}
-            filter={view.filter ?? (view.create === "persona" ? "persona" : "all")}
+            filter={view.filter ?? "all"}
           />
         )}
         {view.name === "chat" && <ChatView />}

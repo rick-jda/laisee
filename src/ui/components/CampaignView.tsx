@@ -165,7 +165,7 @@ export function CampaignView() {
 }
 
 /** The builder's words, with any Markdown code block shown as a block rather than as backticks. */
-function BuilderText({ text }: { text: string }) {
+export function BuilderText({ text }: { text: string }) {
   const parts = text.split(/```[^\n`]*\n?([\s\S]*?)(?:```|$)/);
   return (
     <>

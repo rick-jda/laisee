@@ -140,6 +140,11 @@ export function CardsView({
               e.target.value = "";
             }}
           />
+          {filter === "genre" && (
+            <button onClick={() => setView({ name: "genreChat" })} title="Define a genre's tropes, tone, style and pacing by chatting with Lacy">
+              ✦ Create with Lacy
+            </button>
+          )}
           <button className="primary with-icon" onClick={() => setPicking(true)} aria-haspopup="dialog">
             <PlusIcon size={14} />
             New card
@@ -251,6 +256,12 @@ export function CardsView({
                 <p className="muted small">Cards you attach to a story shape every reply. Attach them from the scene panel in a story.</p>
               )}
               {(filter === "genre" || filter === "all") && <StarterGenres cards={cards} />}
+              {filter === "genre" && (
+                <div className="starter-genres">
+                  <p className="muted small">Make your own: Lacy asks about the tropes, tone, style and pacing you want and writes the card with you.</p>
+                  <button onClick={() => setView({ name: "genreChat" })}>✦ Create a genre with Lacy</button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -562,6 +573,14 @@ function CardEditor({
         <p className="muted small">
           A story can have several genres attached; pick the one in effect under Genre in the Scene pane, and swap it at any point. It goes near the top of the prompt, after the Rules and before the Premise, and the Tone switcher fine-tunes it for each scene.
         </p>
+      )}
+      {c.type === "genre" && stored && (
+        <div className="row">
+          <button className="small-btn" title="Open this genre in a chat with Lacy to sharpen its tropes, tone, style and pacing" onClick={() => void useStore.getState().refineGenre(stored.id)}>
+            ✦ Refine with Lacy
+          </button>
+          <span className="muted small">Uses the saved version; save your changes here first.</span>
+        </div>
       )}
       {c.activation === "keyword" && (
         <label className="stack">

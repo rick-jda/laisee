@@ -12,6 +12,7 @@ import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
 import { missingStarterGenres } from "../core/genres";
+import { emptyGenreDraft, genreCardFrom, genreTurns, mergeGenreCards, readGenreDraft, splitGenreReply, withLibraryGenre, type GenreDraft, type GenreDraftCard } from "../core/genreChat";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { LibraryFilter } from "../core/library";
@@ -42,6 +43,7 @@ const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const HIDDEN_REROLL = "hiddenReroll";
 const CAMPAIGN_DRAFT = "campaignDraft";
+const GENRE_DRAFT = "genreChatDraft";
 const SCENE_PANE = "scenePaneOpen";
 const CARDS_LAYOUT = "cardsLayout";
 const TONE_MOOD_BAR = "toneMoodShown";
@@ -131,7 +133,9 @@ export type View =
    * filter: which kind of card the list shows (the sidebar's entries under Narrative cards); all when left out.
    */
   | { name: "cards"; id?: string | null; attachTo?: string; filter?: LibraryFilter }
-  | { name: "campaign" };
+  | { name: "campaign" }
+  /** The genre chat with Lacy, under the Genres library entry. */
+  | { name: "genreChat" };
 
 interface State {
   ready: boolean;
@@ -332,10 +336,26 @@ interface State {
    * the main character the player's own persona, with the Narrator telling the story.
    */
   createCampaign(): Promise<void>;
+
+  /** Genre chat: a chat with Lacy that writes genre cards, kept until cleared. */
+  genreChat: GenreDraft;
+  /** True while Lacy is writing a reply in the genre chat. */
+  genreStreaming: boolean;
+  genreSend(text: string): Promise<void>;
+  genreReroll(): Promise<void>;
+  genreStop(): void;
+  saveGenreDraftCard(card: GenreDraftCard): Promise<void>;
+  deleteGenreDraftCard(id: string): Promise<void>;
+  /** Saves a genre card from the chat to the library, or updates the library card it was saved as. */
+  saveGenreToLibrary(id: string): Promise<void>;
+  /** Opens a library genre card in the genre chat to work on it with Lacy. */
+  refineGenre(cardId: string): Promise<void>;
+  resetGenreChat(): Promise<void>;
 }
 
 let abort: AbortController | null = null;
 let campaignAbort: AbortController | null = null;
+let genreAbort: AbortController | null = null;
 let pictureAbort: AbortController | null = null;
 
 type ChatTurnList = Parameters<typeof streamChat>[1];
@@ -851,6 +871,56 @@ export const useStore = create<State>((set, get) => {
     await (await getRepo()).setSetting(CAMPAIGN_DRAFT, JSON.stringify(get().campaign));
   }
 
+  async function saveGenreChat() {
+    await (await getRepo()).setSetting(GENRE_DRAFT, JSON.stringify(get().genreChat));
+  }
+
+  /** Streams Lacy's next reply in the genre chat, then adds any genre card she wrote to the side pane. */
+  async function genreReply() {
+    const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+    if (!profile?.model) {
+      set({ error: profile ? "Pick a model in Settings first." : "Connect a model first." });
+      return;
+    }
+    const library = get().cards.filter((c) => c.type === "genre" && !c.cast).map((c) => c.title);
+    const turns = genreTurns(get().genreChat, library, profile.contextSize, profile.maxTokens);
+    const base = get().genreChat.messages;
+    const show = (content: string) => set({ genreChat: { ...get().genreChat, messages: [...base, { role: "assistant", content }] } });
+    show("");
+    set({ genreStreaming: true, error: null });
+    genreAbort = new AbortController();
+    let out = "";
+    let pending = false;
+    try {
+      // A whole card needs room: never ask for fewer than 800 tokens.
+      for await (const piece of streamChat({ ...profile, maxTokens: Math.max(profile.maxTokens, 800) }, turns, { fetch: httpFetch, signal: genreAbort.signal })) {
+        out += piece;
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(() => {
+            pending = false;
+            if (get().genreStreaming) show(out);
+          });
+        }
+      }
+    } catch (err) {
+      if (!isAbort(err)) set({ error: describe(err) });
+    } finally {
+      genreAbort = null;
+    }
+    out = stripReasoning(out).trim();
+    const { cards } = splitGenreReply(out);
+    set({
+      genreStreaming: false,
+      genreChat: {
+        messages: out ? [...base, { role: "assistant", content: out }] : base,
+        cards: mergeGenreCards(get().genreChat.cards, cards, newId),
+      },
+    });
+    await saveGenreChat();
+    if (cards.length) set({ notice: { text: `Lacy wrote ${cards.map((c) => c.title).join(", ")}. Save it to your library from the right.` } });
+  }
+
   /** Streams the builder's next reply, then adds any cards it wrote to the side pane. */
   async function campaignReply() {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
@@ -970,6 +1040,8 @@ export const useStore = create<State>((set, get) => {
     notice: null,
     campaign: emptyCampaign(),
     campaignStreaming: false,
+    genreChat: emptyGenreDraft(),
+    genreStreaming: false,
 
     async init() {
       try {
@@ -979,7 +1051,7 @@ export const useStore = create<State>((set, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -991,6 +1063,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(THOUGHTS_SPOILER),
           repo.getSetting(THOUGHTS_PLACE),
           repo.getSetting(CAMPAIGN_DRAFT),
+          repo.getSetting(GENRE_DRAFT),
           repo.getSetting(SCENE_PANE),
           repo.getSetting(TONE_MOOD_BAR),
           repo.getSetting(IMAGE_URL),
@@ -1015,6 +1088,7 @@ export const useStore = create<State>((set, get) => {
           hiddenReroll: hiddenReroll !== "0",
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
+          genreChat: readGenreDraft(genreDraft),
           scenePaneOpen: scenePane !== "0",
           toneMoodShown: toneMoodBar !== "0",
           backdropOn: backdropOn !== "0",
@@ -1762,6 +1836,66 @@ export const useStore = create<State>((set, get) => {
       campaignAbort?.abort();
       set({ campaign: emptyCampaign() });
       await saveCampaign();
+    },
+
+    async genreSend(text) {
+      if (get().genreStreaming || !text.trim()) return;
+      set({ genreChat: { ...get().genreChat, messages: [...get().genreChat.messages, { role: "user", content: text.trim() }] } });
+      await saveGenreChat();
+      await genreReply();
+    },
+
+    async genreReroll() {
+      const msgs = get().genreChat.messages;
+      // Only Lacy's written replies, which answer the player, can be rerolled; not the greeting or the app's "Let's work on…" line.
+      if (get().genreStreaming || msgs.at(-1)?.role !== "assistant" || msgs.at(-2)?.role !== "user") return;
+      set({ genreChat: { ...get().genreChat, messages: msgs.slice(0, -1) } });
+      await genreReply();
+    },
+
+    genreStop() {
+      genreAbort?.abort();
+    },
+
+    async saveGenreDraftCard(card) {
+      const cards = get().genreChat.cards;
+      const next = cards.some((c) => c.id === card.id) ? cards.map((c) => (c.id === card.id ? card : c)) : [...cards, card];
+      set({ genreChat: { ...get().genreChat, cards: next } });
+      await saveGenreChat();
+    },
+
+    async deleteGenreDraftCard(id) {
+      set({ genreChat: { ...get().genreChat, cards: get().genreChat.cards.filter((c) => c.id !== id) } });
+      await saveGenreChat();
+    },
+
+    async saveGenreToLibrary(id) {
+      const draft = get().genreChat.cards.find((c) => c.id === id);
+      if (!draft?.content.trim()) return;
+      const updating = !!draft.savedId && get().cards.some((c) => c.id === draft.savedId);
+      const card = genreCardFrom(draft, get().cards, newId);
+      await get().saveCard(card);
+      await get().saveGenreDraftCard({ ...draft, title: card.title, savedId: card.id });
+      set({
+        notice: {
+          text: updating ? `Updated ${card.title} in your genres.` : `Saved ${card.title} to your genres. Pick it under Genre in a story's Scene pane.`,
+          actions: [{ label: "Open card", run: () => get().setView({ name: "cards", id: card.id, filter: "genre" }) }],
+        },
+      });
+    },
+
+    async refineGenre(cardId) {
+      const card = get().cards.find((c) => c.id === cardId && c.type === "genre");
+      if (!card) return;
+      if (get().genreStreaming) get().genreStop();
+      set({ genreChat: withLibraryGenre(get().genreChat, card, newId), view: { name: "genreChat" } });
+      await saveGenreChat();
+    },
+
+    async resetGenreChat() {
+      genreAbort?.abort();
+      set({ genreChat: emptyGenreDraft() });
+      await saveGenreChat();
     },
 
     async createCampaign() {

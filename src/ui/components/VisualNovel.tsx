@@ -301,35 +301,56 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
  * The text of one message, a page at a time: click the box (or press Space or
  * the down arrow while it has focus) for the next page, scroll or press the up
  * arrow to go back. Pages end on a whole line. A new message starts on page one.
+ *
+ * Above and below the page sits a thin band where the neighbouring line peeks
+ * in and fades away, so it's plain when there's more to read. Each band shows
+ * only on the side that has more text.
  */
 /** Room kept under the text for the page counter, in pixels. */
 const PAGER_HEIGHT = 26;
+/** How much of the next (or last) line peeks in at each edge, as a share of a line. */
+const PEEK = 0.9;
 
 function PagedText({ children, live }: { children: React.ReactNode; live: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [pages, setPages] = useState({ at: 0, of: 1 });
+  const frostTop = useRef<HTMLDivElement>(null);
+  const frostBottom = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState({ at: 0, of: 1, above: false, below: false });
 
   const step = useCallback(() => {
     const el = ref.current;
     if (!el) return 0;
     const line = lineHeightOf(el);
-    return Math.max(line, Math.floor(el.clientHeight / line) * line);
+    const peek = peekOf(el, line);
+    return Math.max(line, Math.floor((el.clientHeight - 2 * peek) / line) * line);
   }, []);
 
   const measure = useCallback(() => {
     const el = ref.current;
     const wrap = wrapRef.current;
     if (!el || !wrap) return;
-    // The text shows whole lines only, so a page never ends on half a line.
+    // The page shows whole lines only, so a page never ends on half a line; the
+    // peek bands above and below it are padding the text scrolls through.
     const line = lineHeightOf(el);
-    const room = wrap.clientHeight - PAGER_HEIGHT;
-    const fit = `${Math.max(line, Math.floor(room / line) * line)}px`;
+    const peek = peekOf(el, line);
+    // A negative top margin (the RPG view) lends the text room from the shade above it.
+    const lent = Math.max(0, -parseFloat(getComputedStyle(el).marginTop) || 0);
+    const room = wrap.clientHeight - PAGER_HEIGHT + lent - 2 * peek;
+    const fit = `${Math.max(line, Math.floor(room / line) * line) + 2 * peek}px`;
     if (el.style.height !== fit) el.style.height = fit;
+    // The frosted bands sit over the text's own top and bottom padding.
+    const ft = frostTop.current;
+    const fb = frostBottom.current;
+    if (ft) ft.style.top = `${el.offsetTop}px`;
+    if (fb) fb.style.top = `${el.offsetTop + el.offsetHeight - peek}px`;
     const s = step();
-    const of = Math.max(1, Math.ceil((el.scrollHeight - 2) / s));
+    const text = el.scrollHeight - 2 * peek;
+    const of = Math.max(1, Math.ceil((text - 2) / s));
     const at = Math.min(of - 1, Math.round(el.scrollTop / s));
-    setPages((p) => (p.at === at && p.of === of ? p : { at, of }));
+    const above = el.scrollTop > 1;
+    const below = el.scrollTop < el.scrollHeight - el.clientHeight - 1;
+    setPages((p) => (p.at === at && p.of === of && p.above === above && p.below === below ? p : { at, of, above, below }));
   }, [step]);
 
   useLayoutEffect(() => {
@@ -354,7 +375,7 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
     <div className="vn-text-wrap" ref={wrapRef}>
       <div
         ref={ref}
-        className="vn-text"
+        className={`vn-text ${pages.above ? "fade-top" : ""} ${pages.below ? "fade-bottom" : ""}`}
         tabIndex={0}
         onScroll={measure}
         onClick={(e) => {
@@ -375,6 +396,9 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
       >
         {children}
       </div>
+      {/* Frosted glass over each fading band, so the peeking line is blurred as well as faint. */}
+      <div ref={frostTop} className={`vn-frost ${pages.above ? "on" : ""}`} aria-hidden />
+      <div ref={frostBottom} className={`vn-frost bottom ${pages.below ? "on" : ""}`} aria-hidden />
       {pages.of > 1 && (
         <div className="vn-pager" style={{ height: PAGER_HEIGHT }}>
           <button className="ghost" disabled={pages.at === 0} onClick={() => go(-1)} aria-label="Previous page">
@@ -518,4 +542,20 @@ function lineHeightOf(el: HTMLElement): number {
   const line = Math.round((parseFloat(getComputedStyle(el).fontSize) || 16) * 1.75);
   if (el.style.lineHeight !== `${line}px`) el.style.lineHeight = `${line}px`;
   return line;
+}
+
+/**
+ * The height of each fading band above and below the page, in whole pixels,
+ * set as padding (so the text scrolls through it) and as --vn-peek (for the fade).
+ */
+function peekOf(el: HTMLElement, line: number): number {
+  const peek = Math.round(line * PEEK);
+  const px = `${peek}px`;
+  if (el.style.paddingTop !== px) {
+    el.style.paddingTop = px;
+    el.style.paddingBottom = px;
+    // On the wrap, so the frosted bands beside the text can read it too.
+    el.parentElement?.style.setProperty("--vn-peek", px);
+  }
+  return peek;
 }

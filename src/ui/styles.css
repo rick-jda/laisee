@@ -770,7 +770,7 @@ button.card-chip:hover { border-color: var(--accent); }
 /* Stepping aside while someone changes on the stage (see VisualNovel.tsx): out quickly, back gently. */
 .vn-box.paused { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s ease, visibility 0s 0.12s; }
 @media (prefers-reduced-motion: reduce) { .vn-box, .vn-box.paused { transition: none; } }
-.vn-text-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vn-text-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .vn-text {
   flex: none;
   overflow-y: auto;
@@ -783,6 +783,34 @@ button.card-chip:hover { border-color: var(--accent); }
   outline: none;
 }
 .vn-text::-webkit-scrollbar { display: none; }
+/* Soft edges (see PagedText in VisualNovel.tsx): the page sits between two thin bands, padding the
+   text scrolls through, where the neighbouring line peeks in. A band fades only while there's more
+   text on its side; with nothing there it is empty anyway. */
+.vn-text {
+  --vn-top: #000;
+  --vn-bottom: #000;
+  -webkit-mask-image: linear-gradient(to bottom, var(--vn-top) 0, #000 var(--vn-peek, 0px), #000 calc(100% - var(--vn-peek, 0px)), var(--vn-bottom) 100%);
+  mask-image: linear-gradient(to bottom, var(--vn-top) 0, #000 var(--vn-peek, 0px), #000 calc(100% - var(--vn-peek, 0px)), var(--vn-bottom) 100%);
+}
+.vn-text.fade-top { --vn-top: transparent; }
+.vn-text.fade-bottom { --vn-bottom: transparent; }
+.vn-frost {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--vn-peek, 0px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.vn-frost { -webkit-mask-image: linear-gradient(to bottom, #000, transparent); mask-image: linear-gradient(to bottom, #000, transparent); }
+.vn-frost.bottom { -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent); }
+.vn-frost.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .vn-frost { transition: none; } }
+/* RPG: the top band borrows room from the shade above the text, so the page keeps its lines. */
+.rpg-dialogue .vn-text { margin-top: calc(-1 * var(--vn-peek, 0px)); }
 .vn-text p { margin: 0 0 0.6em; }
 .vn-text em { color: #d9d3e6; }
 .vn-empty { opacity: 0.8; }
@@ -875,7 +903,7 @@ button.rpg-choice:hover:not(:disabled) .rpg-diamond, button.rpg-choice:focus-vis
 .rpg-send:disabled { opacity: 0.35; }
 .rpg-dialogue {
   flex: none;
-  height: clamp(150px, 32%, 250px);
+  height: clamp(190px, 40%, 300px); /* a line taller than the page needs, for the fading bands */
   display: flex;
   flex-direction: column;
   padding: 44px 8% 10px;

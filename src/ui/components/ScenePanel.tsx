@@ -66,8 +66,8 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         void run(c.id, () => setCastRole(c.id, next));
       }}
     >
-      <option value="main">Main character</option>
-      <option value="side">Side character</option>
+      <option value="main">Main</option>
+      <option value="side">Side</option>
     </select>
   );
   const run = async (id: string, fn: () => Promise<void>) => {

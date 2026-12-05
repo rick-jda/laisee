@@ -2,11 +2,11 @@ import { create } from "zustand";
 import { isAbort, listModels, streamChat } from "../core/adapters";
 import { isLocalUrl } from "../core/backends";
 import { readCharacterFile } from "../core/cards/characterCard";
-import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
+import { builderTurns, campaignPlan, GREETING, normalizeCampaignCard, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
-import { asPlayer, castCards, moreMains, simpleCharacter, type CastEntry } from "../core/storyCast";
+import { asPlayer, castCards, moreMains, type CastEntry } from "../core/storyCast";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
@@ -331,7 +331,7 @@ interface State {
    * "talk" (the default) has the model play the main character; "play" makes
    * the main character the player's own persona, with the Narrator telling the story.
    */
-  createCampaign(mode?: "talk" | "play"): Promise<void>;
+  createCampaign(): Promise<void>;
 }
 
 let abort: AbortController | null = null;
@@ -1764,73 +1764,57 @@ export const useStore = create<State>((set, get) => {
       await saveCampaign();
     },
 
-    async createCampaign(mode = "talk") {
+    async createCampaign() {
       const plan = campaignPlan(get().campaign.cards);
-      if (!plan.cards.length && !plan.character && !plan.opening) return;
+      if (!plan.cards.length && !plan.character && !plan.opening && !plan.player && !plan.sides.length) return;
       if (get().campaignStreaming) get().campaignStop();
       const repo = await getRepo();
-      // A persona card becomes a character, and the story is played as them.
-      const written = plan.persona ? simpleCharacter(newId(), plan.persona.name, plan.persona.description) : null;
-      if (written) {
-        await repo.saveCharacter(written);
-        if (!get().defaultPersonaId) await get().setDefaultPersona(written.id);
+      const notes: string[] = [];
+      // Characters sent as their side version get one written by the model when the builder left it out.
+      const withSide = async (c: Character): Promise<Character> => {
+        if (c.side?.trim()) return c;
+        const src = sideSource(c);
+        const made = await get().writeSideVersion(src);
+        const saved = { ...c, side: made.text, sideBasis: sideBasisOf(src) };
+        await repo.saveCharacter(saved);
+        if (made.how === "model") notes.push(`The model wrote ${c.name}'s Side Character Mode text; check it on their card.`);
+        else notes.push(`No model answered, so ${c.name}'s description was cut short for their Side Character Mode text; edit it on their card.`);
+        return saved;
+      };
+      // The one the player plays.
+      let player: Character | null = null;
+      if (plan.player) {
+        player = await withSide(await repo.importCharacter({ spec: "v2", character: plan.player, lore: [] }));
+        if (!get().defaultPersonaId) await get().setDefaultPersona(player.id);
       }
-      const personaId = written?.id ?? (get().characters.some((c) => c.id === get().defaultPersonaId) ? get().defaultPersonaId : null);
-      const play = mode === "play" ? playAsPlan(get().campaign.cards) : null;
+      const personaId = player?.id ?? (get().characters.some((c) => c.id === get().defaultPersonaId) ? get().defaultPersonaId : null);
       let storyId: string;
-      if (play) {
-        // The main character becomes the player's own character, sent as their short
-        // Side Character Mode text; the Narrator tells the story.
-        const full = { ...campaignPlan(get().campaign.cards).character!, firstMessage: "" };
-        const made = await repo.importCharacter({ spec: "v2", character: full, lore: [] });
-        const src = sideSource(made);
-        const side = await get().writeSideVersion(src);
-        await repo.saveCharacter({ ...made, side: side.text, sideBasis: sideBasisOf(src) });
-        storyId = await narratorStory(play, made.id);
-        // The other main characters still share the story, with no one in charge.
-        await addCampaignMains(storyId, campaignPlan(get().campaign.cards).mains, false);
-        await absorbNpcCards();
-        await Promise.all([refresh.library(), refresh.stories()]);
-        set({ campaign: emptyCampaign() });
-        await saveCampaign();
-        await get().openStory(storyId);
-        const how =
-          side.how === "model"
-            ? ` The model wrote ${made.name}'s short Side Character Mode text, which is what the story sees; check it on their card.`
-            : ` No model answered, so ${made.name}'s description was cut short for their Side Character Mode text; edit it on their card.`;
-        const kept = written ? ` Your persona card ${written.name} was saved as a character too.` : "";
-        set({
-          notice: {
-            text: `Created "${play.title}". You're playing as ${made.name}, and the Narrator tells the story.${how}${kept}`,
-            actions: [{ label: "Open their card", run: () => get().setView({ name: "character", id: made.id }) }],
-          },
-        });
-        return;
-      }
       if (plan.character) {
-        // The character owns the cards, like an imported card's lorebook: every
-        // story started with it gets them, starts in its first location, and
-        // opens with the opening scene as its greeting.
-        // Talking to the main character starts with no persona (unless the campaign wrote
-        // one), so a persona left over from another story doesn't wander in; the player
-        // can pick one in the scene panel.
+        // The first main character owns the cards, like an imported card's lorebook: every
+        // story started with it gets them, starts in its first location, and opens with the
+        // opening scene as its greeting. The other main characters join as equals.
         const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
-        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: written?.id ?? null })).id;
+        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: player?.id ?? null })).id;
         await addCampaignMains(storyId, plan.mains, true);
       } else {
         storyId = await narratorStory(plan, personaId);
       }
-      // NPC cards the campaign wrote become characters, as side characters of the new story.
+      // Side characters are saved as characters and join the story's side list.
+      for (const side of plan.sides) {
+        const made = await withSide(await repo.importCharacter({ spec: "v2", character: side.character, lore: [] }));
+        await repo.saveCastEntry(storyId, { characterId: made.id, activation: "keyword", keywords: side.keywords, priority: 0 });
+      }
       await absorbNpcCards();
       await Promise.all([refresh.library(), refresh.stories()]);
       set({ campaign: emptyCampaign() });
       await saveCampaign();
       await get().openStory(storyId);
-      const as = written ? ` You're playing as ${written.name}, now saved to your characters.` : "";
+      const people = (plan.character ? 1 : 0) + plan.mains.length + plan.sides.length + (plan.player ? 1 : 0);
+      const as = player ? ` You're playing as ${player.name}.` : "";
       set({
         notice: {
-          text: `Created "${plan.title}" with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}.${as}`,
-          ...(written ? { actions: [{ label: "Open their card", run: () => get().setView({ name: "character", id: written.id }) }] } : {}),
+          text: `Created "${plan.title}"${[plan.cards.length ? `${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : "", people ? `${people} character${people === 1 ? "" : "s"} (saved to your characters)` : ""].filter(Boolean).reduce((t, part, i) => `${t}${i ? " and " : " with "}${part}`, "")}.${as}${notes.length ? ` ${notes.join(" ")}` : ""}`,
+          ...(player ? { actions: [{ label: `Open ${player.name}'s card`, run: () => get().setView({ name: "character", id: player.id }) }] } : {}),
         },
       });
     },
@@ -1843,7 +1827,7 @@ function readCampaign(raw: string | null): CampaignDraft {
   try {
     const parsed = JSON.parse(raw) as Partial<CampaignDraft>;
     if (!Array.isArray(parsed.messages) || !Array.isArray(parsed.cards)) return emptyCampaign();
-    return { messages: parsed.messages.length ? parsed.messages : emptyCampaign().messages, cards: parsed.cards };
+    return { messages: parsed.messages.length ? parsed.messages : emptyCampaign().messages, cards: parsed.cards.map(normalizeCampaignCard) };
   } catch {
     return emptyCampaign();
   }

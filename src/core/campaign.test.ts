@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAY_AS_LIMIT, builderSystemPrompt, builderTurns, campaignPlan, playAsPlan, mergeCards, roleOf, switchRole, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
+import { builderSystemPrompt, builderTurns, campaignPlan, mergeCards, normalizeCampaignCard, roleOf, switchRole, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
 
 let n = 0;
 const id = () => `id${++n}`;
@@ -49,6 +49,7 @@ describe("parseCardBlock", () => {
       content: "Keeps the lighthouse.",
       personality: "Dry and kind.",
       keywords: [],
+      role: "main",
     });
   });
 
@@ -98,15 +99,15 @@ describe("campaignPlan", () => {
   });
 
   it("makes a Narrator campaign when there is no main character", () => {
-    const plan = campaignPlan([card("premise", "Storm coast"), card("location", "Harbour"), card("location", "Cliffs"), card("npc", "Tamsin"), card("opening", "Opening scene", "You wake.")]);
+    const plan = campaignPlan([card("premise", "Storm coast"), card("location", "Harbour"), card("location", "Cliffs"), card("character", "Tamsin", "A reeve.", { role: "side", keywords: ["Tamsin", "reeve"] }), card("opening", "Opening scene", "You wake.")]);
     expect(plan.character).toBeNull();
+    expect(plan.sides).toEqual([{ character: expect.objectContaining({ name: "Tamsin", description: "A reeve." }), keywords: ["reeve"] }]);
     expect(plan.title).toBe("Storm coast");
     expect(plan.opening).toBe("You wake.");
     expect(plan.cards.map((c) => [c.type, c.activation, c.keywords, c.priority])).toEqual([
       ["premise", "always", [], 0],
       ["location", "current", ["Harbour"], 10],
       ["location", "current", ["Cliffs"], 0],
-      ["npc", "keyword", ["Tamsin"], 0],
     ]);
     expect(plan.startIndex).toBe(1);
   });
@@ -162,7 +163,7 @@ describe("cards written as a code block", () => {
     const { text, cards, writing } = splitCampaignReply(fenced);
     expect(text).toBe("Here's the card.\n\nShall we add a location next?");
     expect(writing).toBe(false);
-    expect(cards).toEqual([{ kind: "npc", title: "Odile", content: "The lighthouse keeper.", personality: "", keywords: ["Odile"] }]);
+    expect(cards).toEqual([{ kind: "character", role: "side", title: "Odile", content: "The lighthouse keeper.", personality: "", keywords: ["Odile"] }]);
   });
 
   it("hides the block while it streams in", () => {
@@ -182,43 +183,63 @@ describe("cards written as a code block", () => {
   });
 });
 
-describe("main character and side characters", () => {
-  const written = (type: string, name: string) => parseCardBlock(`type: ${type}\ntitle: ${name}\npersonality: Gruff.\ncontent:\n${name} text.`)!;
-  const wren: CampaignCard = { id: "w", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [] };
+describe("characters and their roles", () => {
+  const written = (type: string, name: string, extra = "") => parseCardBlock(`type: ${type}\ntitle: ${name}\npersonality: Gruff.\n${extra}content:\n${name} text.`)!;
+  const wren: CampaignCard = { id: "w", kind: "character", title: "Wren", content: "Keeper.", personality: "Dry.", keywords: [], role: "main" };
 
-  it("reads main_character, with or without the underscore", () => {
-    expect(written("main_character", "Wren").kind).toBe("character");
-    expect(written("Main Character", "Wren").kind).toBe("character");
+  it("reads every character as one kind of card, the type giving the role", () => {
+    expect(written("main_character", "Wren")).toMatchObject({ kind: "character", role: "main" });
+    expect(written("Main Character", "Wren")).toMatchObject({ kind: "character", role: "main" });
+    expect(written("side_character", "Hobb")).toMatchObject({ kind: "character", role: "side" });
+    expect(written("npc", "Hobb")).toMatchObject({ kind: "character", role: "side" });
+    for (const type of ["player_character", "persona", "your_character", "**Persona**"]) expect(written(type, "Ash")).toMatchObject({ kind: "character", role: "player" });
     expect(written("main_character", "Wren").loose).toBeUndefined();
   });
 
-  it("adds a second plain character with another name as an NPC", () => {
-    const out = mergeCards([wren], [written("character", "Tamsin")], id);
-    expect(out[0]).toEqual(wren);
-    expect(out[1]).toMatchObject({ kind: "npc", title: "Tamsin", content: "Tamsin text.\nPersonality: Gruff.", personality: "", keywords: ["Tamsin"] });
+  it("reads a side version", () => {
+    expect(written("side_character", "Hobb", "side: A ferryman who sees everything.\n")).toMatchObject({ side: "A ferryman who sees everything.", content: "Hobb text." });
   });
 
-  it("lets a plain character with the same name update the main character, and main_character add another", () => {
+  it("adds a second plain character with another name as a side character", () => {
+    const out = mergeCards([wren], [written("character", "Tamsin")], id);
+    expect(out[0]).toEqual(wren);
+    expect(out[1]).toMatchObject({ kind: "character", role: "side", title: "Tamsin", content: "Tamsin text.", personality: "Gruff.", keywords: ["Tamsin"] });
+  });
+
+  it("lets a plain character with the same name update a character in their role, and main_character add another", () => {
     expect(mergeCards([wren], [written("character", "wren")], id)).toEqual([{ ...wren, title: "wren", content: "wren text.", personality: "Gruff." }]);
     const two = mergeCards([wren], [written("main_character", "Ash")], id);
-    expect(two.map((c) => [c.kind, c.title])).toEqual([
-      ["character", "Wren"],
-      ["character", "Ash"],
+    expect(two.map((c) => [roleOf(c), c.title])).toEqual([
+      ["main", "Wren"],
+      ["main", "Ash"],
     ]);
   });
 
-  it("moves a character between main and side when written under the other type", () => {
-    const side = mergeCards([wren], [written("side_character", "Wren")], id);
-    expect(side).toHaveLength(1);
-    expect(side[0]).toMatchObject({ id: "w", kind: "npc", title: "Wren" });
+  it("moves a character to another role when written under the other type, keeping their side version", () => {
+    const out = mergeCards([{ ...wren, side: "Short Wren." }], [written("side_character", "Wren")], id);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ id: "w", role: "side", side: "Short Wren.", content: "Wren text." });
   });
 
-  it("switches a card's role, keeping the personality in a side character's text", () => {
-    const side = switchRole({ ...wren, personality: "Dry." }, "side");
-    expect(side).toMatchObject({ kind: "npc", personality: "", keywords: ["Wren"] });
-    expect(side.content.endsWith("Personality: Dry.")).toBe(true);
-    expect(switchRole(side, "main")).toMatchObject({ kind: "character", keywords: [] });
+  it("keeps one character played by the player", () => {
+    const out = mergeCards([{ ...wren, role: "player" }], [written("player_character", "Ash")], id);
+    expect(out.map((c) => [c.title, roleOf(c)])).toEqual([
+      ["Wren", "side"],
+      ["Ash", "player"],
+    ]);
+  });
+
+  it("switches a card's role, keeping everything else", () => {
+    const side = switchRole(wren, "side");
+    expect(side).toMatchObject({ kind: "character", role: "side", personality: "Dry.", content: "Keeper.", keywords: ["Wren"] });
+    expect(switchRole(side, "player")).toMatchObject({ role: "player" });
     expect(roleOf({ kind: "lore" })).toBeNull();
+    expect(roleOf({ kind: "character" })).toBe("main");
+  });
+
+  it("reads NPC and persona cards from older drafts as characters", () => {
+    expect(normalizeCampaignCard({ id: "n", kind: "npc", title: "Hobb", content: "Ferryman.", personality: "", keywords: [] })).toMatchObject({ kind: "character", role: "side", side: "Ferryman." });
+    expect(normalizeCampaignCard({ id: "p", kind: "persona", title: "Ash", content: "Courier.", personality: "", keywords: [] })).toMatchObject({ kind: "character", role: "player", side: "Courier." });
   });
 
   it("plans several main characters: the first opens the story, the rest join it", () => {
@@ -228,14 +249,23 @@ describe("main character and side characters", () => {
     expect(plan.title).toBe("Story with Wren and Ash");
   });
 
-  it("makes the first plain character the main character", () => {
-    expect(mergeCards([], [written("character", "Wren")], id)[0]).toMatchObject({ kind: "character", title: "Wren" });
+  it("plans the player's character in full, with their side version", () => {
+    const plan = campaignPlan([{ ...wren, role: "player", side: "Wren, a keeper." }]);
+    expect(plan.character).toBeNull();
+    expect(plan.player).toMatchObject({ name: "Wren", description: "Keeper.", personality: "Dry.", side: "Wren, a keeper." });
   });
 
-  it("names the main character main_character in the builder prompt", () => {
-    const system = builderSystemPrompt([wren]);
-    expect(system).toContain("- main_character:");
-    expect(system).toContain("[main_character] Wren");
+  it("makes the first plain character the main character", () => {
+    expect(mergeCards([], [written("character", "Wren")], id)[0]).toMatchObject({ kind: "character", role: "main", title: "Wren" });
+  });
+
+  it("explains the roles to the builder and lists each character under their role's type", () => {
+    const system = builderSystemPrompt([wren, { ...wren, id: "h", title: "Hobb", role: "side", side: "A ferryman." }]);
+    expect(system).toContain("main_character, side_character or player_character");
+    expect(system).toContain("[main_character] Wren\npersonality: Dry.\nKeeper.");
+    expect(system).toContain("[side_character] Hobb\npersonality: Dry.\nside: A ferryman.\nKeeper.");
+    expect(system).not.toContain("[persona]");
+    expect(system).not.toContain("- persona:");
   });
 });
 
@@ -249,78 +279,5 @@ describe("drafts saved before the rename to LAISEE", () => {
   it("still reads a block labelled with the old tag", () => {
     const r = splitCampaignReply("Here.\n\n```lmrp-card\ntype: npc\ntitle: Odile\ncontent:\nThe keeper.\n```");
     expect(r.cards.map((c) => c.title)).toEqual(["Odile"]);
-  });
-});
-
-describe("playing as the main character", () => {
-  const base: CampaignCard[] = [
-    { id: "c", kind: "character", title: "Wren", content: "{{char}} keeps the lighthouse.", personality: "Dry.", keywords: [] },
-    { id: "l", kind: "location", title: "Lamp room", content: "Where {{char}} sleeps.", personality: "", keywords: [] },
-    { id: "o", kind: "opening", title: "Opening scene", content: "{{char}} wakes to a knock.", personality: "", keywords: [] },
-  ];
-
-  it("turns the main character into the player's persona, with the Narrator's cards pointing at the player", () => {
-    const plan = playAsPlan(base)!;
-    expect(plan.title).toBe("Playing as Wren");
-    expect(plan.persona).toEqual({ name: "Wren", description: "{{user}} keeps the lighthouse." });
-    expect(plan.shortened).toBe(false);
-    expect(plan.cards[0]!.content).toBe("Where {{user}} sleeps.");
-    expect(plan.opening).toBe("{{user}} wakes to a knock.");
-    expect(plan.startIndex).toBe(0);
-    // The full card goes to the summarizer, which writes the persona.
-    expect(plan.source).toEqual({ name: "Wren", description: "{{char}} keeps the lighthouse.", personality: base[0]!.personality });
-  });
-
-  it("keeps only a short description, cut at a sentence", () => {
-    const long = Array.from({ length: 40 }, (_, i) => `Sentence number ${i} about Wren.`).join(" ");
-    const plan = playAsPlan([{ ...base[0]!, content: long }])!;
-    expect(plan.shortened).toBe(true);
-    expect(plan.persona.description.length).toBeLessThanOrEqual(PLAY_AS_LIMIT);
-    expect(plan.persona.description.endsWith(".")).toBe(true);
-  });
-
-  it("needs a main character", () => {
-    expect(playAsPlan(base.slice(1))).toBeNull();
-  });
-
-  it("has Lacy explain both ways to start and warn about the context window", () => {
-    const system = builderSystemPrompt(base);
-    expect(system).toContain('"Play as <name>"');
-    expect(system).toContain("context window");
-    expect(system).toContain("speak and act for them");
-  });
-});
-
-describe("persona cards", () => {
-  it("reads a persona block under its usual names", () => {
-    for (const type of ["persona", "Player character", "your_character", "**Persona**"]) {
-      expect(parseCardBlock(`type: ${type}\ntitle: Ash\ncontent: A courier with a bad knee.`)).toMatchObject({ kind: "persona", title: "Ash", content: "A courier with a bad knee." });
-    }
-  });
-
-  it("keeps one persona per campaign: writing another replaces it", () => {
-    const base = mergeCards([], [{ kind: "persona", title: "Ash", content: "Courier.", personality: "", keywords: [] }], id);
-    const out = mergeCards(base, [{ kind: "persona", title: "Rook", content: "Thief.", personality: "", keywords: [] }], id);
-    expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ id: base[0]!.id, title: "Rook" });
-  });
-
-  it("goes to the plan as the player's persona, not as a narrative card", () => {
-    const plan = campaignPlan([
-      { id: "p", kind: "persona", title: " Ash ", content: "{{char}} is a courier.", personality: "", keywords: [] },
-      { id: "l", kind: "location", title: "Harbour", content: "Wet.", personality: "", keywords: [] },
-    ]);
-    expect(plan.persona).toEqual({ name: "Ash", description: "{{user}} is a courier." });
-    expect(plan.cards.map((c) => c.title)).toEqual(["Harbour"]);
-  });
-
-  it("leaves an empty persona card out", () => {
-    expect(campaignPlan([{ id: "p", kind: "persona", title: "Ash", content: " ", personality: "", keywords: [] }]).persona).toBeNull();
-  });
-
-  it("is explained to the builder and listed with the cards written so far", () => {
-    const prompt = builderSystemPrompt([{ id: "p", kind: "persona", title: "Ash", content: "Courier.", personality: "", keywords: [] }]);
-    expect(prompt).toContain("- persona: the player's own character");
-    expect(prompt).toContain("[persona] Ash\nCourier.");
   });
 });

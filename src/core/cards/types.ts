@@ -46,7 +46,7 @@ export interface CardLink {
 export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; defaultActivation: Activation }> = {
   genre: {
     label: "Genre",
-    hint: "The story's genre: its tropes, prose style and pacing. Pick the current one in the Scene pane; it's sent with every reply.",
+    hint: "The story's tropes, prose style and pacing. Sent with every reply while it's the story's genre.",
     defaultActivation: "current",
   },
   premise: { label: "Premise", hint: "The story's setup and tone.", defaultActivation: "always" },

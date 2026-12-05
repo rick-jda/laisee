@@ -1,6 +1,6 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
-import { EXPRESSION_REMINDER, expressionInstruction } from "./expressions";
+import { EXPRESSION_REMINDER, expressionInstruction, expressionInstructionFor } from "./expressions";
 import { faceNames } from "./sprites";
 import { formById, formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
 import { matchesKeywords } from "./keywords";
@@ -9,7 +9,8 @@ import { fillMacros } from "./macros";
 import { DEFAULT_MOODS, moodLine, toneLine, type MoodMap } from "./mood";
 import { isNarrator } from "./narrator";
 import { PACING_INSTRUCTION } from "./pacing";
-import { DEFAULT_SYSTEM_PROMPT } from "./prompt";
+import { DEFAULT_SYSTEM_PROMPT, SEVERAL_MAINS_PROMPT } from "./prompt";
+import { joinNames } from "./storyCast";
 import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
 import { castNames, castSection } from "./cast";
 import { ownName } from "./npcLink";
@@ -21,6 +22,13 @@ import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
   character: Character | null;
+  /**
+   * The story's other main characters, after `character`. With any, no one
+   * leads: the built-in storyteller prompt voices them all, each card's own
+   * prompt goes in its section, and {{char}} is each card's own name in its
+   * own text and all their names in shared text.
+   */
+  mains?: Character[];
   persona: Persona | null;
   /** Every card attached to the story; the builder decides which are sent. */
   cards: NarrativeCard[];
@@ -100,13 +108,22 @@ const ALWAYS_SENT_TYPES = new Set(["lore", "npc", "item", "custom"]);
  */
 export function buildPrompt(input: PromptInput): BuiltPrompt {
   const count = input.countTokens ?? estimateTokens;
-  const names = { char: input.character?.name || "Character", user: input.persona?.name || "User" };
+  const extraMains = (input.mains ?? []).filter((m) => !isNarrator(m.id) && m.id !== input.character?.id);
+  const several = extraMains.length > 0;
+  const ch = input.character;
+  // Everyone sent in full as a main character; the Narrator steps back when others share the story.
+  const mains = several ? [...(ch && !isNarrator(ch.id) ? [ch] : []), ...extraMains] : ch ? [ch] : [];
+  const mainIds = new Set(mains.map((m) => m.id));
+  const user = input.persona?.name || "User";
+  const names = { char: several ? joinNames(mains.map((m) => m.name)) : ch?.name || "Character", user };
   const fill = (s: string) => fillMacros(s, names).trim();
+  /** A main character's own text: {{char}} is their own name. */
+  const own = (m: Character, s: string) => fillMacros(s, { char: m.name, user }).trim();
   const budget = Math.max(0, input.contextSize - input.maxTokens);
   const moods = input.moods ?? {};
   // An NPC the player gave a mood to is in the scene, so it's sent every turn.
   const cards = input.cards
-    .filter((c) => c.content.trim() && c.activation !== "off")
+    .filter((c) => c.content.trim() && c.activation !== "off" && !mainIds.has(c.id))
     .map((c) => (c.type === "npc" && moods[c.id]?.trim() && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
   const overrides: string[] = [];
   const npcMood = (c: NarrativeCard) => (c.type === "npc" ? moodLine(c.title.trim(), moods[c.id] ?? "") : "");
@@ -138,7 +155,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   };
 
   // 1. System prompt
-  add("System prompt", input.character?.systemPrompt.trim() ? input.character.systemPrompt : DEFAULT_SYSTEM_PROMPT);
+  add("System prompt", several ? SEVERAL_MAINS_PROMPT : ch?.systemPrompt.trim() ? ch.systemPrompt : DEFAULT_SYSTEM_PROMPT);
   // 1b. Pacing, whatever the card's own prompt says, so characters take initiative.
   add("Pacing", PACING_INSTRUCTION);
   // 1c. Style: no repeating earlier replies, no purple prose or stock phrases.
@@ -155,23 +172,23 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const genre = input.currentGenreId ? cards.find((c) => c.id === input.currentGenreId && c.type === "genre" && c.activation === "current") : undefined;
   if (genre) add(`Genre: ${genre.title}`, `## Genre: ${genre.title}\n${genre.content}`);
   for (const c of always("premise")) add(`Premise: ${c.title}`, `## Premise\n${c.content}`);
-  // 4. Character
-  const ch = input.character;
-  if (ch) {
-    const mood = moodLine(ch.name, moods[ch.id] ?? "");
+  // 4. Main characters, each in their own section.
+  for (const m of mains) {
+    const mood = own(m, moodLine(m.name, moods[m.id] ?? ""));
     if (mood) overrides.push(fill(mood));
     // A Form's personality stands in for the card's; with no Forms nothing changes.
-    const form = forms[ch.id];
-    const shaped = withForm(ch, form);
-    const formText = formLines(ch, form);
-    if (formText.length && input.formPicks?.[ch.id]) overrides.push(fill(formText[0]!));
+    const form = forms[m.id];
+    const shaped = withForm(m, form);
+    const formText = formLines(m, form).map((l) => own(m, l));
+    if (formText.length && input.formPicks?.[m.id]) overrides.push(fill(formText[0]!));
     add(
-      "Character",
+      several ? `Main character: ${m.name}` : "Character",
       [
-        `## ${ch.name}`,
-        ch.description,
-        shaped.personality && `Personality: ${shaped.personality}`,
-        ch.scenario && `Scenario: ${ch.scenario}`,
+        `## ${m.name}`,
+        own(m, m.description),
+        shaped.personality && `Personality: ${own(m, shaped.personality)}`,
+        m.scenario && `Scenario: ${own(m, m.scenario)}`,
+        several && m.systemPrompt.trim() && `How to play ${m.name}: ${own(m, m.systemPrompt)}`,
         ...formText,
         mood,
       ]
@@ -231,7 +248,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 12. Expressions and Character's Thoughts, last in the system message so they're fresh in the model's mind.
   // Sprites follow the same tag, so a character with only sprites is asked for it too.
   const faces = faceNames(ch);
-  const expressionText = faces.length ? fill(expressionInstruction(faces)) : "";
+  const people = mains.map((m) => ({ name: m.name, faces: faceNames(m) }));
+  const hasFaces = several ? people.some((p) => p.faces.length) : faces.length > 0;
+  const expressionText = !hasFaces ? "" : fill(several ? expressionInstructionFor(people) : expressionInstruction(faces));
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
   const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus, choicesAfter: input.choices })) : "";
@@ -240,14 +259,15 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const choicesText = input.choices ? fill(choicesInstruction({ afterThoughts: input.thoughts })) : "";
   const choicesTokens = choicesText ? count(choicesText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
-  const formsHere = formTargets.filter((t) => t.id === ch?.id || sentNpcIds.includes(t.id));
+  const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id));
   const formsText = fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
   const formsTokens = formsText ? count(formsText) : 0;
   const formNotes = formsHere.map((t) => formReminder(t.character, forms[t.id], t.name));
 
   // 11. Post-history instructions and author's note travel with the last player message.
   const playerTurn = endsWithPlayerTurn(input.history);
-  const notes = [ch?.postHistoryInstructions ?? "", input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, faces.length ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : "", input.choices ? CHOICES_REMINDER : ""]
+  const postHistory = mains.map((m) => own(m, m.postHistoryInstructions ?? ""));
+  const notes = [...postHistory, input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, hasFaces ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : "", input.choices ? CHOICES_REMINDER : ""]
     .map(fill)
     .filter(Boolean);
   const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
@@ -255,11 +275,19 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
-  const exampleText = (ch?.exampleDialogue ?? "").replace(/^\s*<START>\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
-  const examples = exampleText ? fill(`## Example dialogue\n${exampleText}`) : "";
+  const cleanExamples = (m: Character | null) => (m?.exampleDialogue ?? "").replace(/^\s*<START>\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
+  const exampleText = several ? "" : cleanExamples(ch);
+  const examples = several
+    ? mains
+        .filter((m) => cleanExamples(m))
+        .map((m) => fill(`## Example dialogue: ${m.name}\n${own(m, cleanExamples(m))}`))
+        .join("\n\n")
+    : exampleText
+      ? fill(`## Example dialogue\n${exampleText}`)
+      : "";
   const exampleTokens = examples ? count(examples) : 0;
   // Thoughts and reasoning come out of every reply but the latest, whose thoughts stay when they're on.
-  const history = historyForPrompt(input.history, Boolean(input.thoughts), faces.length > 0)
+  const history = historyForPrompt(input.history, Boolean(input.thoughts), hasFaces)
     .map((m, i) => ({ role: m.role, content: fill(m.content), turn: i + 1 }))
     .filter((m) => m.content);
   // The player's newest message is labeled as their turn, in the prompt only.

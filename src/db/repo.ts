@@ -223,10 +223,11 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms">>,
+    fields: Partial<Pick<Story, "title" | "characterId" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
+      characterId: "character_id",
       systemPrompt: "system_prompt",
       authorNote: "author_note",
       personaId: "player_id",
@@ -459,20 +460,50 @@ export class Repo {
   // Story cast: side characters
 
   async listCast(storyId: string): Promise<CastEntry[]> {
-    const rows = await this.db.select<{ character_id: string; activation: string; keywords: string; priority: number }[]>(
-      "SELECT character_id, activation, keywords, priority FROM story_cast WHERE story_id = $1 AND role = 'side' ORDER BY created_at, rowid",
+    const rows = await this.db.select<{ character_id: string; role: string; activation: string; keywords: string; priority: number }[]>(
+      "SELECT character_id, role, activation, keywords, priority FROM story_cast WHERE story_id = $1 ORDER BY created_at, rowid",
       [storyId],
     );
-    return rows.map((r) => ({ characterId: r.character_id, activation: parseCastActivation(r.activation), keywords: jsonList(r.keywords), priority: Number(r.priority) || 0 }));
+    return rows.map((r) => ({
+      characterId: r.character_id,
+      ...(r.role === "main" ? { role: "main" as const } : {}),
+      activation: parseCastActivation(r.activation),
+      keywords: jsonList(r.keywords),
+      priority: Number(r.priority) || 0,
+    }));
   }
 
-  /** Adds a side character to the story, or changes how they're sent. */
+  /** Adds a side or main character to the story, or changes their role or how they're sent. */
   async saveCastEntry(storyId: string, e: CastEntry): Promise<void> {
     await this.db.execute(
-      `INSERT INTO story_cast (story_id, character_id, role, activation, keywords, priority, created_at) VALUES ($1, $2, 'side', $3, $4, $5, $6)
-       ON CONFLICT (story_id, character_id) DO UPDATE SET role = 'side', activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority`,
-      [storyId, e.characterId, e.activation, JSON.stringify(e.keywords), e.priority, this.now()],
+      `INSERT INTO story_cast (story_id, character_id, role, activation, keywords, priority, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (story_id, character_id) DO UPDATE SET role = excluded.role, activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority`,
+      [storyId, e.characterId, e.role ?? "side", e.activation, JSON.stringify(e.keywords), e.priority, this.now()],
     );
+  }
+
+  /**
+   * A main character added before the story has moved past its greeting
+   * brings their greetings along, as more versions (swipes) of the opening
+   * message. {{char}} in each greeting is written out as the name of the one
+   * it belongs to, since with several main characters it would mean them all.
+   * Returns whether anything was added.
+   */
+  async addMainGreetings(storyId: string, firstName: string, c: Character): Promise<boolean> {
+    const messages = await this.listMessages(storyId);
+    if (messages.length > 1 || (messages[0] && messages[0].role !== "assistant")) return false;
+    const named = (text: string, name: string) => text.replace(/\{\{\s*char\s*\}\}|<bot>/gi, name);
+    const added = [c.firstMessage, ...c.alternateGreetings].filter((g) => g.trim()).map((g) => named(g, c.name));
+    if (!added.length) return false;
+    const first = messages[0];
+    if (!first) {
+      const m = await this.addMessage(storyId, "assistant", added[0]!, null);
+      if (added.length > 1) await this.db.execute("UPDATE messages SET swipes = $2 WHERE id = $1", [m.id, JSON.stringify(added)]);
+      return true;
+    }
+    const swipes = [...first.swipes.map((g) => named(g, firstName)), ...added];
+    await this.db.execute("UPDATE messages SET swipes = $2 WHERE id = $1", [first.id, JSON.stringify(swipes)]);
+    return true;
   }
 
   async removeCastEntry(storyId: string, characterId: string): Promise<void> {

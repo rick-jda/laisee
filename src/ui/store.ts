@@ -6,7 +6,7 @@ import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCamp
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
-import { asPlayer, castCards, simpleCharacter, type CastEntry } from "../core/storyCast";
+import { asPlayer, castCards, moreMains, simpleCharacter, type CastEntry } from "../core/storyCast";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
@@ -265,6 +265,12 @@ interface State {
   /** Changes how a side character is sent in the open story. */
   saveCastEntry(entry: CastEntry): Promise<void>;
   removeFromCast(characterId: string): Promise<void>;
+  /** Adds a main character to the open story; a Narrator story makes them its first. */
+  addMain(characterId: string): Promise<void>;
+  /** Makes someone in the open story a main or a side character. */
+  setCastRole(characterId: string, role: "main" | "side"): Promise<void>;
+  /** Takes a main character out of the open story; the next main becomes the first. */
+  removeMain(characterId: string): Promise<void>;
 
   /** Starts a story with a character, or with just the Narrator when none is given. */
   newStory(characterId?: string | null): Promise<void>;
@@ -1334,6 +1340,63 @@ export const useStore = create<State>((set, get) => {
       syncCast({ cast: get().cast.filter((e) => e.characterId !== characterId) });
     },
 
+    async addMain(characterId) {
+      const story = activeStory();
+      const c = get().characters.find((x) => x.id === characterId);
+      if (!story || !c || isNarrator(c.id) || c.id === story.characterId) return;
+      const repo = await getRepo();
+      if (story.personaId === c.id) await repo.updateStory(story.id, { personaId: null });
+      const first = storyCharacter(story.characterId, get().characters);
+      let greeted = false;
+      if (!first || isNarrator(first.id)) {
+        // The Narrator steps back: the story now has a main character of its own.
+        await repo.removeCastEntry(story.id, c.id);
+        await repo.updateStory(story.id, { characterId: c.id });
+        greeted = await repo.addMainGreetings(story.id, c.name, c);
+        syncCast({ cast: get().cast.filter((e) => e.characterId !== c.id) });
+      } else {
+        const entry = get().cast.find((e) => e.characterId === c.id);
+        await get().saveCastEntry({ ...(entry ?? { characterId: c.id, keywords: [], priority: 0 }), activation: "always", role: "main" });
+        greeted = await repo.addMainGreetings(story.id, first.name, c);
+      }
+      await refresh.stories();
+      if (greeted && get().activeStoryId === story.id) set({ messages: await repo.listMessages(story.id) });
+      set({
+        notice: {
+          text: `${c.name} is now a main character in this story, sent in full with every reply.${greeted ? " Their greetings were added to the opening message; swipe it to pick one." : ""}`,
+        },
+      });
+    },
+
+    async setCastRole(characterId, role) {
+      const story = activeStory();
+      if (!story) return;
+      if (role === "main") return get().addMain(characterId);
+      const isFirst = story.characterId === characterId;
+      if (isFirst || get().cast.some((e) => e.characterId === characterId && e.role === "main")) {
+        // Out of the mains first, then in as a side character (which writes their side version if needed).
+        if (isFirst && !get().cast.some((e) => e.role === "main")) return;
+        await get().removeMain(characterId);
+      }
+      await get().addToCast(characterId);
+    },
+
+    async removeMain(characterId) {
+      const story = activeStory();
+      if (!story) return;
+      const repo = await getRepo();
+      if (story.characterId !== characterId) {
+        await get().removeFromCast(characterId);
+        return;
+      }
+      // The next main character becomes the first; with none left the Narrator tells the story.
+      const next = get().cast.find((e) => e.role === "main");
+      if (next) await repo.removeCastEntry(story.id, next.characterId);
+      await repo.updateStory(story.id, { characterId: next?.characterId ?? NARRATOR_ID });
+      await refresh.stories();
+      syncCast({ cast: get().cast.filter((e) => e.characterId !== next?.characterId) });
+    },
+
     async setDefaultPersona(id) {
       await (await getRepo()).setSetting(DEFAULT_PERSONA, id);
       set({ defaultPersonaId: id });
@@ -1505,6 +1568,7 @@ export const useStore = create<State>((set, get) => {
         forms: formsNow(shown.map(messageForms), story.forms, formTargets),
         formPicks: story.forms,
         character: storyCharacter(story.characterId, characters),
+        mains: moreMains(get().cast, characters),
         persona: personas.find((p) => p.id === story.personaId) ?? null,
         cards: cards.filter((c) => attached.has(c.id)),
         currentLocationId: story.currentLocationId,

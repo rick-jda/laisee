@@ -70,6 +70,8 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 - A **Genre** card holds a story's tropes, prose style and pacing (up to 800 characters, since it's sent every turn).
 - A story can have several; the Scene pane's Genre dropdown sets the current one, and a swap takes effect on the next turn. It's sent after the Rules and before the Premise, as its own line in Inspect prompt.
 - **Starter genres:** Fantasy, Science fiction, Noir, Horror, Mystery, Romance and Slice of life, from "Add starter genres".
+- **Create with Lacy:** a genre chat under Genres. Lacy asks about the genre's tropes, conventions, tone and themes, style, pacing, stakes and things to avoid, then writes the card as short labelled lines in the side pane. Edit it there, Save to library, and ask for changes; Update in library saves over the same card. The chat is kept until Start over.
+- **Refine with Lacy** on a saved genre card opens it in that chat to rework it.
 
 ## Steering the model
 

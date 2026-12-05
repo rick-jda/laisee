@@ -416,7 +416,16 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
  * prompt, so older chat can drop off when the context runs short.
  */
 export function builderTurns(draft: CampaignDraft, contextSize: number, maxTokens: number): ChatTurn[] {
-  const system = builderSystemPrompt(draft.cards);
+  return lacyTurns(builderSystemPrompt(draft.cards), draft.messages, contextSize, maxTokens);
+}
+
+/**
+ * A chat with Lacy as turns: the system prompt, then as much of the latest
+ * chat as fits. Whatever she has written lives in the system prompt, so older
+ * chat can drop off when the context runs short.
+ */
+export function lacyTurns(system: string, messages: CampaignMessage[], contextSize: number, maxTokens: number): ChatTurn[] {
+  const draft = { messages };
   let budget = contextSize - maxTokens - estimateTokens(system) - 64;
   const history: ChatTurn[] = [];
   for (let i = draft.messages.length - 1; i >= 0; i--) {
@@ -424,7 +433,9 @@ export function builderTurns(draft: CampaignDraft, contextSize: number, maxToken
     const cost = estimateTokens(m.content) + 4;
     if (cost > budget && history.length) break;
     budget -= cost;
-    history.unshift({ role: m.role, content: m.content });
+    // Two turns in a row from the same side (such as an app-written line after a reply) are joined: some chat templates insist they alternate.
+    if (history[0]?.role === m.role) history[0] = { role: m.role, content: `${m.content}\n\n${history[0].content}` };
+    else history.unshift({ role: m.role, content: m.content });
   }
   // Some chat templates insist the conversation opens with the player.
   while (history[0]?.role === "assistant") history.shift();

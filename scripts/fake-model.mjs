@@ -65,9 +65,29 @@ function campaignAnswer(req) {
   return "So you'd like something gentle and mysterious by the sea. Here's an idea:\n\n- **Premise:** Gullhaven, a fishing village whose lighthouse blinks a pattern no one taught it.\n- **Starting place:** the Drowned Bell, a harbour tavern whose bell rings before storms.\n\nShall I write these two cards?";
 }
 
+// Genre chat: asks one question, then writes a genre card, and rewrites it on feedback.
+const weirdWest = (extra) =>
+  "<laisee-card>\ntype: genre\ntitle: Weird west\ncontent:\n" +
+  "Weird west. The frontier, where gunsmoke meets the uncanny and the land itself is haunted.\n" +
+  "Tropes: drifters with pasts, cursed gold, preachers who know too much, towns with a secret, deals at the crossroads.\n" +
+  "Conventions: the supernatural is real but rare and costly; guns help, but never against everything; the law is far away.\n" +
+  "Tone and themes: dusty, eerie and morally grey; guilt, survival, the price of a new start.\n" +
+  `Style: spare, sun-bleached prose; heat, dust, creaking wood and long silences; laconic dialogue.${extra ? " " + extra : ""}\n` +
+  "Pacing: long, quiet rides broken by sudden showdowns; dread builds at night.\n" +
+  "Stakes: a town, a soul, a debt; stories turn a simple job into a reckoning.\n" +
+  "Avoid: cartoon cowboys, explaining the monsters, modern slang.\n</laisee-card>";
+
+function genreAnswer(req) {
+  const users = req.messages.filter((m) => m.role === "user");
+  if (users.length <= 1) return "A weird west sounds great. Two quick questions:\n\n1. How dark should it get: **eerie and melancholy**, or **full horror**?\n2. Any touchstones, like a book, film or game it should feel like?";
+  if (users.length === 2) return `Here's a first take: eerie rather than gory, with the supernatural kept rare.\n\n${weirdWest("")}\n\nWant more humour in it, or a harder edge? You can save it to your library from the right.`;
+  return `Done, with a touch of gallows humour.\n\n${weirdWest("Dry gallows humour.")}\n\nSave it whenever you're happy with it.`;
+}
+
 function answerFor(body) {
   const req = JSON.parse(body || "{}");
   const system = req.messages?.[0]?.content ?? "";
+  if (system.startsWith("You are Lacy, LAISEE's genre assistant")) return genreAnswer(req);
   if (system.startsWith("You are Lacy")) return campaignAnswer(req);
   if (system.startsWith("You keep the chronicle")) return turn >= 2 ? chronicle : quiet;
   if (system.startsWith("You write reference cards")) {

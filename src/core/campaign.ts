@@ -4,6 +4,7 @@ import { stripReasoning } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import type { ChatTurn } from "./types";
 import { STARTER_GENRES } from "./genres";
+import { joinNames } from "./storyCast";
 import { PERSONA_TARGET, asUser, shortenAtSentence, type PersonaSource } from "./persona";
 
 export { shortenAtSentence };
@@ -36,15 +37,17 @@ export const LEGACY_CARD_TAG = "lmrp-card";
 const ANY_CARD_TAG = `(?:${CARD_TAG}|${LEGACY_CARD_TAG})`;
 
 /**
- * "character" is the story's main character (written main_character by the
- * builder), "opening" its first message, and "persona" the player's own
- * character, saved to the Library as a persona.
+ * "character" is a main character (written main_character by the builder;
+ * a campaign may have several, none of them leading), "npc" a side character
+ * (side_character), "opening" the first message, and "persona" the player's
+ * own character. All three kinds of character are saved as characters; a
+ * card's role can be switched between Main and Side (see switchRole).
  */
 export type CampaignKind = "character" | "persona" | "opening" | CardType;
 export const CAMPAIGN_KINDS: CampaignKind[] = ["character", "persona", "genre", "premise", "opening", "location", "npc", "lore", "item", "rule", "custom"];
 
 /** Only one of each of these per campaign; writing another replaces it. */
-export const SINGLE: CampaignKind[] = ["character", "persona", "genre", "premise", "opening"];
+export const SINGLE: CampaignKind[] = ["persona", "genre", "premise", "opening"];
 
 export interface CampaignCard {
   id: string;
@@ -53,7 +56,7 @@ export interface CampaignCard {
   title: string;
   /** The card's text, the character's description, or the opening scene. */
   content: string;
-  /** Main character only. */
+  /** Main characters only. */
   personality: string;
   keywords: string[];
 }
@@ -73,7 +76,7 @@ export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; h
   character: {
     label: "Main character",
     limit: "character.description",
-    hint: "Who the story revolves around. Leave it out and the Narrator tells the story instead.",
+    hint: "Sent in full with every reply. A story can have several, none of them in charge; with none, the Narrator tells the story.",
   },
   persona: {
     label: "Your persona",
@@ -84,7 +87,32 @@ export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; h
   ...(Object.fromEntries(
     CARD_TYPES.map((t) => [t, { label: CARD_TYPE_INFO[t].label, limit: t, hint: CARD_TYPE_INFO[t].hint }]),
   ) as Record<CardType, { label: string; limit: LimitKey; hint: string }>),
+  npc: {
+    label: "Side character",
+    limit: "npc",
+    hint: "Someone the story can bring in. Saved as a character, and sent as this short text when their name comes up.",
+  },
 };
+
+export type CampaignRole = "main" | "side";
+
+/** A character card's role: main for "character", side for "npc"; null for any other card. */
+export function roleOf(c: Pick<CampaignCard, "kind">): CampaignRole | null {
+  return c.kind === "character" ? "main" : c.kind === "npc" ? "side" : null;
+}
+
+/**
+ * The same character in the other role. A side character's text holds the
+ * personality too, since side characters have no field of their own for it.
+ */
+export function switchRole(c: CampaignCard, role: CampaignRole): CampaignCard {
+  if (roleOf(c) === role || !roleOf(c)) return c;
+  if (role === "side") {
+    const content = c.personality.trim() ? `${c.content.trim()}\nPersonality: ${c.personality.trim()}` : c.content;
+    return { ...c, kind: "npc", content, personality: "", keywords: c.keywords.length ? c.keywords : [c.title.trim()].filter(Boolean) };
+  }
+  return { ...c, kind: "character", keywords: [] };
+}
 
 export const GREETING =
   "Hi, I'm Lacy. Let's build a campaign together. Tell me what kind of story you'd like to play: a genre, a place, a character, or just a mood. I'll ask a few questions, suggest ideas, and write the cards with you. Each card shows up on the right, where you can change it. When it's ready, start the campaign from the buttons on the right.";
@@ -119,6 +147,7 @@ const KIND_ALIASES: Record<string, CampaignKind> = {
   place: "location",
   npc: "npc",
   "side character": "npc",
+  "supporting character": "npc",
   lore: "lore",
   world: "lore",
   item: "item",
@@ -238,19 +267,21 @@ export function parseCardBlock(body: string): WrittenCard | null {
   };
 }
 
-/** Whether two cards are the same card: same type and title, or the one premise, main character or opening. */
+/** Whether two cards are the same card: same type and title, or the one premise, genre, persona or opening. */
 export const sameCard = (a: Pick<CampaignCard, "kind" | "title">, b: Pick<CampaignCard, "kind" | "title">) =>
   a.kind === b.kind && (SINGLE.includes(a.kind) || a.title.trim().toLowerCase() === b.title.trim().toLowerCase());
 
 /**
- * Where a written card lands. A card typed just "character" whose name differs
- * from the main character already in the campaign is a side character, so it
- * becomes an NPC instead of replacing the main character.
+ * Where a written card lands. A card typed just "character" when the campaign
+ * already has a main character, and isn't one of them, is a side character.
+ * A card written again under the other role (a main character rewritten as a
+ * side one, or the other way) replaces the old one, so a name is never in
+ * both lists.
  */
 export function placeCard(existing: Pick<CampaignCard, "kind" | "title">[], card: WrittenCard): Omit<CampaignCard, "id"> {
   const { loose, ...rest } = card;
-  const main = existing.find((c) => c.kind === "character");
-  if (!loose || !main || main.title.trim().toLowerCase() === card.title.trim().toLowerCase()) return rest;
+  const mains = existing.filter((c) => c.kind === "character");
+  if (!loose || !mains.length || mains.some((m) => m.title.trim().toLowerCase() === card.title.trim().toLowerCase())) return rest;
   const content = rest.personality.trim() ? `${rest.content}\nPersonality: ${rest.personality.trim()}` : rest.content;
   return { ...rest, kind: "npc", content, personality: "", keywords: rest.keywords.length ? rest.keywords : [rest.title] };
 }
@@ -263,7 +294,9 @@ export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], ma
   const out = [...existing];
   for (const written of incoming) {
     const card = placeCard(out, written);
-    const i = out.findIndex((c) => sameCard(c, card));
+    let i = out.findIndex((c) => sameCard(c, card));
+    // The same character under the other role moves to the new one.
+    if (i < 0 && roleOf(card)) i = out.findIndex((c) => roleOf(c) && c.title.trim().toLowerCase() === card.title.trim().toLowerCase());
     if (i >= 0) out[i] = { ...card, id: out[i]!.id };
     else out.push({ ...card, id: makeId() });
   }
@@ -272,13 +305,13 @@ export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], ma
 
 export function builderSystemPrompt(cards: CampaignCard[]): string {
   const kinds = [
-    `- main_character: the story's main character. Optional: without one, a Narrator tells the story and plays everyone. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters). The player decides at the end whether to talk to this character (the model plays them) or to play as them (they become the player's own character).`,
+    `- main_character: a main character, sent in full with every reply. Optional: without one, a Narrator tells the story and plays everyone. A story can have several main characters, and none of them leads: they share the story as equals. The title is their name; add a "personality:" line; the content says who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters). The player decides at the end whether to talk to the main characters (the model plays them) or to play as the first one (they become the player's own character).`,
     `- persona: the player's own character, the one they play. Optional: without one, the player plays their default persona. The title is their name; the content says who they are, how they look, their background and what they want, in third person, in about ${PERSONA_TARGET} characters at most. Leave out personality, speech and inner thoughts, because the player decides what their character says, thinks and does, and the persona is sent with every reply. Write {{user}} for them in other cards. It is saved to the player's personas, so they can reuse it.`,
     `- genre: the story's genre: its tropes, prose style and pacing, as short guidance for the storyteller, not plot. One per campaign, sent with every reply, so keep it brief (up to ${LIMITS.genre}). Base it on one of ${STARTER_GENRES.map((g) => g.title).join(", ")}, or a blend, shaped to this campaign; the title is the genre's name, such as "Cozy mystery".`,
     `- premise: the story's setup and tone: who, where, and what's at stake. One per campaign (up to ${LIMITS.premise}). The genre has its own card, so don't repeat it here.`,
     `- opening: the opening scene, the story's first message. Written as the storyteller would write it, addressed to the player's character as "you", ending at a moment where the player can act (up to ${LIMITS["character.firstMessage"]}).`,
     `- location: a place the story can be in. The first location is where the story starts (up to ${LIMITS.location}).`,
-    `- npc: a side character the player may meet (up to ${LIMITS.npc}). A campaign has at most one main_character; everyone else is an npc.`,
+    `- side_character: someone the story can bring in, sent only when their name comes up, so keep them short: who they are, how they look, how they act, what they want (up to ${LIMITS.npc}). Anyone who isn't a main_character or the player's persona is a side_character. To move a character between main and side, write them again under the other type with the same title.`,
     `- lore: world facts, history, factions or magic (up to ${LIMITS.lore}).`,
     `- item: an object that matters to the plot (up to ${LIMITS.item}).`,
     `- rule: how the story should be written, such as point of view or things to avoid (up to ${LIMITS.rule}).`,
@@ -308,15 +341,15 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "",
     "- keywords are words that bring the card into the story when they come up. Use the card's name and one or two other words people would use for it.",
     "- To change a card, write it again with the same type and title. The new version replaces the old one.",
-    "- Inside cards, write {{char}} for the main character and {{user}} for the player's character.",
-    `- Once a main_character exists, explain the two ways to start, once: "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by having the model summarize the card into a short persona of about ${PLAY_AS_LIMIT} characters (looks, background and what they want, rather than personality and speech), which they can edit later under Narrative cards. If they'd rather play someone new, offer to write a short persona card instead.`,
-    "- After each card, suggest what the campaign still needs: a genre, a premise, a starting location, an opening scene, perhaps a main character, a side character, or a persona for the player to play. When it has those, tell the player they can start: with the Create campaign button, or, once there is a main_character, with 'Start talking to <name>' or 'Play as <name>'.",
+    "- Inside cards, write {{user}} for the player's character. Inside a character's own card, {{char}} means that character; elsewhere, call the characters by name.",
+    `- Once a main_character exists, explain the two ways to start, once (with several main characters, "Play as" means the first one, and the others stay main characters): "Start talking to <name>" (the model plays them, the usual way) or "Play as <name>" (they become the player's own character, and a Narrator tells the story). If the player leans toward playing as them, warn them plainly that a full main character card is less efficient as their own character, and why: everything sent about the player's character is sent with every single reply, so a long description takes up room in the model's context window (its limited working memory) that would otherwise hold the story so far, and the more detail the model has about the player's character, the more it tends to speak and act for them. Tell them LAISEE handles this by having the model summarize the card into a short persona of about ${PLAY_AS_LIMIT} characters (looks, background and what they want, rather than personality and speech), which they can edit later under Narrative cards. If they'd rather play someone new, offer to write a short persona card instead.`,
+    "- After each card, suggest what the campaign still needs: a genre, a premise, a starting location, an opening scene, perhaps a main character or two, a side character, or a persona for the player to play. When it has those, tell the player they can start: with the Create campaign button, or, once there is a main_character, with 'Start talking to <name>' or 'Play as <name>'.",
   ];
   if (cards.length) {
     lines.push("", "Cards written so far (the player may have edited or deleted some since; these versions are current, and a card missing from this list was deleted, so don't write it again unless the player asks):");
     for (const c of cards) {
       const extra = c.kind === "character" && c.personality ? `\npersonality: ${c.personality}` : "";
-      lines.push(`[${c.kind === "character" ? "main_character" : c.kind}] ${c.title}${extra}\n${c.content}`);
+      lines.push(`[${c.kind === "character" ? "main_character" : c.kind === "npc" ? "side_character" : c.kind}] ${c.title}${extra}\n${c.content}`);
     }
   } else {
     lines.push("", "No cards have been written yet.");
@@ -351,7 +384,10 @@ export const PLAY_AS_LIMIT = PERSONA_TARGET;
 
 export interface CampaignPlan {
   title: string;
+  /** The first main character, who opens with the opening scene. */
   character: Omit<Character, "id"> | null;
+  /** The other main characters, in order. */
+  mains: Omit<Character, "id">[];
   cards: Omit<NarrativeCard, "id">[];
   opening: string;
   /** Index in `cards` of the location the story starts in. */
@@ -362,7 +398,8 @@ export interface CampaignPlan {
 
 /** Turns the campaign's cards into what gets saved: a character (if any), narrative cards and the opening. */
 export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
-  const main = cards.find((c) => c.kind === "character" && c.title.trim());
+  const allMains = cards.filter((c) => c.kind === "character" && c.title.trim());
+  const main = allMains[0];
   const premise = cards.find((c) => c.kind === "premise");
   const opening = cards.find((c) => c.kind === "opening")?.content.trim() ?? "";
   const persona = cards.find((c) => c.kind === "persona" && c.title.trim() && c.content.trim());
@@ -386,30 +423,34 @@ export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
   });
   const startIndex = out.findIndex((c) => c.type === "location");
   return {
-    title: premise?.title.trim() || (main ? `Story with ${main.title.trim()}` : "New campaign"),
-    character: main
-      ? {
-          name: main.title.trim(),
-          description: main.content.trim(),
-          personality: main.personality.trim(),
-          scenario: "",
-          firstMessage: opening,
-          alternateGreetings: [],
-          exampleDialogue: "",
-          systemPrompt: "",
-          postHistoryInstructions: "",
-          creatorNotes: "Made with the Quick Campaign Creator.",
-          creator: "",
-          characterVersion: "1.0",
-          tags: ["campaign"],
-          avatar: "",
-          sourceData: {},
-        }
-      : null,
+    title: premise?.title.trim() || (main ? `Story with ${joinNames(allMains.map((m) => m.title))}` : "New campaign"),
+    character: main ? asCharacter(main, opening) : null,
+    mains: allMains.slice(1).map((m) => asCharacter(m, "")),
     cards: out,
     opening,
     startIndex: startIndex >= 0 ? startIndex : null,
     persona: persona ? { name: persona.title.trim(), description: asUser(persona.content.trim()) } : null,
+  };
+}
+
+/** A main character card as the character it's saved as. */
+function asCharacter(c: CampaignCard, firstMessage: string): Omit<Character, "id"> {
+  return {
+    name: c.title.trim(),
+    description: c.content.trim(),
+    personality: c.personality.trim(),
+    scenario: "",
+    firstMessage,
+    alternateGreetings: [],
+    exampleDialogue: "",
+    systemPrompt: "",
+    postHistoryInstructions: "",
+    creatorNotes: "Made with the Quick Campaign Creator.",
+    creator: "",
+    characterVersion: "1.0",
+    tags: ["campaign"],
+    avatar: "",
+    sourceData: {},
   };
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, SINGLE, campaignPlan, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
+import { CAMPAIGN_KINDS, KIND_INFO, SEEDS, SINGLE, campaignPlan, roleOf, switchRole, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
+import { joinNames } from "../../core/storyCast";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
@@ -213,6 +214,8 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   const { createCampaign, saveCampaignCard, setError } = useStore.getState();
   const [creating, setCreating] = useState(false);
   const plan = campaignPlan(cards);
+  // Everyone the model plays: "Wren", or "Wren and Ash" with several main characters.
+  const mainNames = plan.character ? joinNames([plan.character.name, ...plan.mains.map((m) => m.name)]) : "";
   const ready = plan.cards.length > 0 || !!plan.character || !!plan.opening;
   const ordered = CAMPAIGN_KINDS.flatMap((k) => cards.filter((c) => c.kind === k));
 
@@ -239,17 +242,17 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
         {plan.character ? (
           <>
             <div className="start-choice">
-              <button className="primary" disabled={creating || streaming} onClick={() => void create("talk")} title={`The model plays ${plan.character.name}; you play ${plan.persona ? plan.persona.name : "your own persona"}.`}>
-                Start talking to {plan.character.name}
+              <button className="primary" disabled={creating || streaming} onClick={() => void create("talk")} title={`The model plays ${mainNames}; you play ${plan.persona ? plan.persona.name : "your own persona"}.`}>
+                Start talking to {mainNames}
               </button>
-              <button className="primary" disabled={creating || streaming} onClick={() => void create("play")} title={`${plan.character.name} becomes your own character; the Narrator tells the story.`}>
+              <button className="primary" disabled={creating || streaming} onClick={() => void create("play")} title={`${plan.character.name} becomes your own character; ${plan.mains.length ? `${joinNames(plan.mains.map((m) => m.name))} stay main characters` : "the Narrator tells the story"}.`}>
                 Play as {plan.character.name}
               </button>
             </div>
             <p className="muted small">
               {creating
                 ? "Creating…"
-                : `Talk to ${plan.character.name}, played by the model${plan.persona ? `, as ${plan.persona.name}` : ""}, or play as ${plan.character.name} yourself with the Narrator telling the story. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.${plan.persona ? ` Either way, ${plan.persona.name} is saved to your characters.` : ""}`}
+                : `Talk to ${mainNames}, played by the model${plan.persona ? `, as ${plan.persona.name}` : ""}, or play as ${plan.character.name} yourself${plan.mains.length ? ` alongside ${joinNames(plan.mains.map((m) => m.name))}` : " with the Narrator telling the story"}. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.${plan.persona ? ` Either way, ${plan.persona.name} is saved to your characters.` : ""}`}
             </p>
           </>
         ) : (
@@ -339,9 +342,27 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
 
   return (
     <div className="campaign-editor" onBlur={() => commit()}>
+      {roleOf(c) && (
+        <label className="stack">
+          Role
+          <select
+            value={roleOf(c)!}
+            onChange={(e) => {
+              const next = switchRole(c, e.target.value as "main" | "side");
+              setC(next);
+              setKeywords(next.keywords.join(", "));
+              void saveCampaignCard(next);
+            }}
+          >
+            <option value="main">Main character</option>
+            <option value="side">Side character</option>
+          </select>
+          <span className="muted small">{roleOf(c) === "main" ? "Sent in full with every reply." : "Sent as this short text when their name comes up."}</span>
+        </label>
+      )}
       {c.kind !== "opening" && (
         <label className="stack">
-          {c.kind === "character" || c.kind === "persona" ? "Name" : "Title"}
+          {roleOf(c) || c.kind === "persona" ? "Name" : "Title"}
           <input value={c.title} onChange={(e) => setC({ ...c, title: e.target.value })} />
         </label>
       )}
@@ -349,7 +370,7 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => setC({ ...c, personality: v })} />
       )}
       <LimitedField
-        label={c.kind === "character" || c.kind === "persona" ? "Description" : c.kind === "opening" ? "First message" : "Content"}
+        label={roleOf(c) || c.kind === "persona" ? "Description" : c.kind === "opening" ? "First message" : "Content"}
         limit={info.limit}
         rows={c.kind === "opening" ? 9 : 6}
         value={c.content}

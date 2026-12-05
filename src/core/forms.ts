@@ -20,6 +20,12 @@ import { expressionKeyword, NO_IMAGE } from "./expressions";
  * which the app strips from the chat. Each reply saves the Forms in effect
  * when it was written, so older portraits keep the look they had.
  *
+ * The character the player plays has Forms too. Theirs is the player's to
+ * set in the switcher (no Auto: the model never switches it), and it shapes
+ * what the prompt says about them (the Form's Side Character Mode text, its
+ * "Current form" lines) and their portraits and sprites. Each message the
+ * player sends saves the Form they were in.
+ *
  * A character with no Forms gets none of this: no line in the prompt, no
  * switcher, nothing in the editor but the button to add one.
  */
@@ -44,6 +50,11 @@ export interface FormTarget {
   /** The name the story knows them by. */
   name: string;
   character: Character;
+  /**
+   * The character the player plays. Their Form is the player's to set: the
+   * model is never offered the tag for it, and a tag naming them is ignored.
+   */
+  player?: boolean;
 }
 
 /** True when the character has at least one Form besides the default. */
@@ -251,8 +262,10 @@ function switchTarget(s: FormSwitch, targets: FormTarget[]): { target: FormTarge
 export function formsAfterReply(raw: string, before: FormMap, picks: FormPicks, targets: FormTarget[]): FormMap {
   const out: FormMap = {};
   const switched: FormMap = {};
+  // The player's own character only changes form when the player says so.
+  const switchable = targets.filter((t) => !t.player);
   for (const s of stripForms(raw).switches) {
-    const hit = switchTarget(s, targets);
+    const hit = switchTarget(s, switchable);
     if (hit) switched[hit.target.id] = hit.form;
   }
   for (const t of targets) {
@@ -301,7 +314,7 @@ export function knowers(f: CharacterForm): string[] {
  * The lines that tell the model which form someone is in, for the character's
  * section of the prompt (or an NPC's card). Empty for a character with no Forms.
  */
-export function formLines(c: Character, id: string | undefined, storyName = c.name): string[] {
+export function formLines(c: Character, id: string | undefined, storyName = c.name, player = false): string[] {
   if (!hasForms(c)) return [];
   const name = storyName.trim() || c.name.trim();
   const f = formById(c, id);
@@ -313,7 +326,8 @@ export function formLines(c: Character, id: string | undefined, storyName = c.na
   ];
   if (f.appearance?.trim()) lines.push(`Appearance in this form: ${f.appearance.trim()}`);
   if (f.secret) {
-    const who = knowers(f);
+    // The player knows their own secret; listing them as a knower would only confuse the model.
+    const who = knowers(f).filter((k) => !player || k !== USER_KNOWS);
     const truth = `${shown === name ? `this form of ${name}` : shown} is really ${name}`;
     const own = c.pronouns?.trim();
     lines.push(
@@ -344,7 +358,8 @@ export function formReminder(c: Character, id: string | undefined, storyName = c
 }
 
 /** The system prompt section that lets the model switch forms, for everyone on Auto. */
-export function formsInstruction(targets: FormTarget[]): string {
+export function formsInstruction(all: FormTarget[]): string {
+  const targets = all.filter((t) => !t.player);
   if (!targets.length) return "";
   const lines = targets.map((t) => {
     const c = t.character;
@@ -383,20 +398,26 @@ export const isNoImage = (image: string | undefined) => image === NO_IMAGE;
 
 /**
  * Everyone in a story who has Forms: the story's own character (not the
- * Narrator), and NPC cards attached to it that follow a character card with Forms.
+ * Narrator), NPC cards attached to it that follow a character card with Forms
+ * (side characters and more main characters), and the character the player
+ * plays, last.
  */
 export function formTargetsFor(
   character: Character | null,
   cards: { id: string; type: string; title: string; activation: string; link?: { kind: string; id: string } }[],
   characters: Character[],
   isNarratorId: (id: string) => boolean,
+  player: Character | null = null,
 ): FormTarget[] {
   const out: FormTarget[] = [];
   if (character && !isNarratorId(character.id) && hasForms(character)) out.push({ id: character.id, name: character.name.trim(), character });
   for (const c of cards) {
     if (c.type !== "npc" || c.activation === "off" || c.link?.kind !== "character") continue;
     const src = characters.find((x) => x.id === c.link!.id);
-    if (src && hasForms(src) && src.id !== character?.id) out.push({ id: c.id, name: c.title.trim() || src.name.trim(), character: src });
+    if (src && hasForms(src) && src.id !== character?.id && src.id !== player?.id) out.push({ id: c.id, name: c.title.trim() || src.name.trim(), character: src });
+  }
+  if (player && !isNarratorId(player.id) && hasForms(player) && !out.some((t) => t.id === player.id)) {
+    out.push({ id: player.id, name: player.name.trim(), character: player, player: true });
   }
   return out;
 }

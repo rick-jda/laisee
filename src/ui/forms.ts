@@ -1,4 +1,7 @@
+import { useMemo } from "react";
+import type { Persona } from "../core/cards/types";
 import { DEFAULT_FORM, formTargetsFor, formsNow, type FormMap, type FormTarget } from "../core/forms";
+import { playerInForm } from "../core/storyCast";
 import { isNarrator, storyCharacter } from "../core/narrator";
 import { messageForms, type Message } from "../db/repo";
 import { useStore } from "./store";
@@ -22,6 +25,7 @@ export function useStoryForms(): { targets: FormTarget[]; now: FormMap } {
     cards.filter((c) => attached.has(c.id)),
     characters,
     isNarrator,
+    story.personaId ? (characters.find((c) => c.id === story.personaId) ?? null) : null,
   );
   if (!targets.length) return { targets, now: {} };
   const shown = messages.filter((m) => m.id !== streamingId);
@@ -38,4 +42,22 @@ export function formAt(messages: Message[], index: number, id: string): string {
     if (f) return f;
   }
   return DEFAULT_FORM;
+}
+
+/**
+ * The character the player plays, as the chat and the stage show them: in
+ * the Form they're in now (at(i) gives the Form for message i instead), or
+ * as they are when they have no Forms. player is null when nobody is played.
+ */
+export function usePlayerForms(): { player: Persona | null; target: FormTarget | null; at: (messages: Message[], index: number) => Persona | null } {
+  const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
+  const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId)) ?? null;
+  const { targets, now } = useStoryForms();
+  const target = persona ? (targets.find((t) => t.player && t.id === persona.id) ?? null) : null;
+  const formNow = target ? now[target.id] : undefined;
+  const character = target?.character;
+  // Kept the same object while nothing changes, so the stage doesn't redraw for nothing.
+  const player = useMemo(() => (character ? playerInForm(character, formNow) : persona), [character, formNow, persona]);
+  if (!persona || !target) return { player: persona, target: null, at: () => persona };
+  return { player, target, at: (messages, index) => playerInForm(target.character, formAt(messages, index, target.id)) };
 }

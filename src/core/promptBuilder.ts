@@ -58,7 +58,7 @@ export interface PromptInput {
   thoughtsFocus?: string;
   /** RPG mode: ask for up to three options for the player's next move at the end of each reply. */
   choices?: boolean;
-  /** Everyone in the story with Forms: the story's character, and NPC cards that follow a character card. */
+  /** Everyone in the story with Forms: the story's character, NPC cards that follow a character card, and the player's character (player: true). */
   formTargets?: FormTarget[];
   /** The Form each of them is in now, by id. */
   forms?: FormMap;
@@ -197,11 +197,14 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     );
   }
   // 5. Persona
+  // The persona arrives already in its Form (its Side text and pictures); the Form's own lines follow.
+  const playerTarget = input.persona ? formTargets.find((t) => t.player && t.id === input.persona!.id) : undefined;
   if (input.persona?.description.trim()) {
     // The mood the player set for their own character, if any.
     const mood = moodLine(input.persona.name, moods[input.persona.id] ?? "");
     if (mood) overrides.push(fill(mood));
-    add("Persona", [`## ${input.persona.name}`, input.persona.description, mood].filter(Boolean).join("\n"));
+    const formText = playerTarget ? formLines(playerTarget.character, forms[playerTarget.id], input.persona.name, true) : [];
+    add("Persona", [`## ${input.persona.name}`, input.persona.description, ...formText, mood].filter(Boolean).join("\n"));
   }
   // 6. Current location
   const location = cards.find((c) => c.id === input.currentLocationId && c.activation === "current");
@@ -259,7 +262,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const choicesText = input.choices ? fill(choicesInstruction({ afterThoughts: input.thoughts })) : "";
   const choicesTokens = choicesText ? count(choicesText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
-  const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id));
+  const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id) || (t === playerTarget && !!input.persona?.description.trim()));
   const formsText = fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
   const formsTokens = formsText ? count(formsText) : 0;
   const formNotes = formsHere.map((t) => formReminder(t.character, forms[t.id], t.name));

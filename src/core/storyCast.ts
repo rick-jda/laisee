@@ -2,6 +2,7 @@ import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { npcKeywords, ownName } from "./npcLink";
 import { PERSONA_TARGET, asUser, shortenAtSentence } from "./persona";
 import { cutSide, sideSource, sideText } from "./side";
+import { formById, withForm } from "./forms";
 
 /**
  * Who is in a story. Every character is one Characters type; the story says
@@ -98,6 +99,18 @@ export function asPlayer(c: Character): Persona {
     ...(c.spriteFrame ? { spriteFrame: c.spriteFrame } : {}),
     ...(c.shots ? { shots: c.shots } : {}),
   };
+}
+
+/**
+ * The player's character in a Form: the Form's pictures over the card's, and
+ * the Form's own Side Character Mode text in place of the card's, when it has
+ * one. The default form (or a character with no Forms) is asPlayer(c).
+ */
+export function playerInForm(c: Character, formId: string | undefined): Persona {
+  const f = formById(c, formId);
+  if (!f) return asPlayer(c);
+  const side = f.side?.trim();
+  return { ...asPlayer(withForm(c, formId)), ...(side ? { description: asUser(side) } : {}) };
 }
 
 /** Reads a stored cast activation, falling back to "keyword". */

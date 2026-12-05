@@ -4,7 +4,7 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { messageMood, messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
-import { formAt, useStoryForms } from "../forms";
+import { formAt, usePlayerForms, useStoryForms } from "../forms";
 import { formDisplayName, withForm } from "../../core/forms";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
@@ -52,6 +52,7 @@ export function ChatView() {
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
   const backdrop = useLocationPicture(useCurrentLocation())?.image ?? "";
   const forms = useStoryForms();
+  const playerForms = usePlayerForms();
 
   // Keep the newest text in view while it streams.
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
@@ -102,10 +103,15 @@ export function ChatView() {
   const lookNow = character && hasForms ? withForm(character, forms.now[character.id]) : character;
   const headerPortrait = portraitFor(lookNow, lastReply ? rawMessageText(lastReply) : "", playerMood);
   const userName = persona?.name ?? "You";
+  // Your character looks (and is named) as the Form they were in when you wrote; your newest message follows the Form now.
+  const you = playerForms.target;
+  const youFormAt = (i: number) => (!you ? undefined : messages[i]?.id === lastUser?.id ? forms.now[you.id] : formAt(messages, i, you.id));
+  const youAt = (i: number) => (you ? (messages[i]?.id === lastUser?.id ? playerForms.player : playerForms.at(messages, i)) : persona);
+  const userNameAt = (i: number) => (you ? formDisplayName(you.character, youFormAt(i)) : userName);
   // With a portrait image, portraits sit large beside the messages (the character's on the left,
   // yours on the right) so expressions are easy to see; a letter placeholder stays small by the name.
   const bigLeft = !!character?.avatar || !!character?.expressions?.length || (hasForms && !!character?.forms?.some((f) => f.avatar || f.expressions?.length));
-  const bigRight = !!persona?.avatar || !!persona?.expressions?.length;
+  const bigRight = !!persona?.avatar || !!persona?.expressions?.length || !!you?.character.forms?.some((f) => f.avatar || f.expressions?.length);
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const personaMood = persona ? (story.moods[persona.id] ?? "") : "";
   // Hidden switchers still shape replies, so the toggle shows a green dot while anything is set.
@@ -194,7 +200,7 @@ export function ChatView() {
               // The opening message's alternatives are greetings; later ones are rerolls.
               const altLabel = i === 0 && !isUser ? "greetings" : "versions";
               const portrait = isUser
-                ? personaPortraitFor(persona, messageText(m), m.id === lastUser?.id ? personaMood : messageMood(m))
+                ? personaPortraitFor(youAt(i), messageText(m), m.id === lastUser?.id ? personaMood : messageMood(m))
                 : portraitFor(inForm(i), rawMessageText(m), m.id === lastReply?.id ? playerMood : messageMood(m));
               const big = isUser ? bigRight && !!portrait : bigLeft && !!portrait;
               const small = !big && (isUser ? !!persona : !!character);
@@ -209,8 +215,8 @@ export function ChatView() {
                   <div className="msg-portrait left">{!isUser && big && <Avatar src={portrait} name={nameAt(i)} size={PORTRAIT} />}</div>
                   <div className="msg-body">
                   <div className="who">
-                    {small && <Avatar src={portrait} name={isUser ? userName : nameAt(i)} size={20} />}
-                    {isUser ? userName : nameAt(i)}
+                    {small && <Avatar src={portrait} name={isUser ? userNameAt(i) : nameAt(i)} size={20} />}
+                    {isUser ? userNameAt(i) : nameAt(i)}
                   </div>
                   {isEditing ? (
                     <div className="edit-box">
@@ -278,7 +284,7 @@ export function ChatView() {
                     </div>
                   )}
                   </div>
-                  <div className="msg-portrait right">{isUser && big && <Avatar src={portrait} name={userName} size={PORTRAIT} />}</div>
+                  <div className="msg-portrait right">{isUser && big && <Avatar src={portrait} name={userNameAt(i)} size={PORTRAIT} />}</div>
                 </article>,
               ];
             })

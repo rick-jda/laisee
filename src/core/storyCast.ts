@@ -1,0 +1,123 @@
+import type { Character, NarrativeCard, Persona } from "./cards/types";
+import { npcKeywords, ownName } from "./npcLink";
+import { PERSONA_TARGET, asUser, shortenAtSentence } from "./persona";
+import { cutSide, sideSource, sideText } from "./side";
+
+/**
+ * Who is in a story. Every character is one Characters type; the story says
+ * which role each one plays:
+ *
+ * - the main character (stories.character_id), sent in full every reply;
+ * - the character the player plays (stories.player_id), sent every reply as
+ *   their Side Character Mode text, so it stays short;
+ * - side characters (story_cast), sent as their Side Character Mode text when
+ *   their name comes up, on every reply, or not at all for now.
+ *
+ * Side characters reach the rest of the app as NPC cards made on the fly
+ * (castCard): linked to the character, with the character's id as the card's,
+ * so pictures, Forms, moods and the prompt treat them as they treated linked
+ * NPC cards before.
+ */
+
+export type CastActivation = "always" | "keyword" | "off";
+export const CAST_ACTIVATIONS: CastActivation[] = ["keyword", "always", "off"];
+
+export const CAST_ACTIVATION_LABELS: Record<CastActivation, string> = {
+  keyword: "When their name comes up",
+  always: "Every reply",
+  off: "Off for now",
+};
+
+/** A side character in a story. */
+export interface CastEntry {
+  characterId: string;
+  activation: CastActivation;
+  /** More words that bring them in, besides their name. */
+  keywords: string[];
+  /** Higher goes first when keyword-triggered cards compete for space. */
+  priority: number;
+}
+
+/** The text a side character is sent with: their side version, else their description cut at a sentence. */
+export function sideCardText(c: Character): string {
+  const own = sideText(c);
+  const src = { kind: "character" as const, id: c.id, name: c.name, description: c.description };
+  return own ? ownName(src, own) : cutSide(sideSource(c));
+}
+
+/** A side character as the NPC card the prompt, the stage and the Scene pane work with. */
+export function castCard(entry: CastEntry, c: Character): NarrativeCard {
+  const keywords = [...new Set([...npcKeywords(c.name), ...entry.keywords.map((k) => k.trim()).filter(Boolean)])];
+  return {
+    id: c.id,
+    type: "npc",
+    title: c.name.trim(),
+    content: sideCardText(c),
+    activation: entry.activation,
+    keywords,
+    priority: entry.priority,
+    link: { kind: "character", id: c.id, basis: "" },
+    cast: true,
+  };
+}
+
+/** The story's side characters as NPC cards, for characters that still exist. */
+export function castCards(cast: CastEntry[], characters: Character[]): NarrativeCard[] {
+  return cast.flatMap((e) => {
+    const c = characters.find((x) => x.id === e.characterId);
+    return c ? [castCard(e, c)] : [];
+  });
+}
+
+/**
+ * The text the player's character is sent with on every reply: their side
+ * version, else their description cut at a sentence to persona length.
+ * {{char}} in the card is the one the player plays now, so it becomes {{user}}.
+ */
+export function playerText(c: Character): string {
+  const own = c.side?.trim();
+  return asUser(own || shortenAtSentence(c.description, PERSONA_TARGET));
+}
+
+/** A character as the player's character, in the shape the prompt, chat and stage use for it. */
+export function asPlayer(c: Character): Persona {
+  return {
+    id: c.id,
+    name: c.name,
+    description: playerText(c),
+    avatar: c.avatar,
+    ...(c.expressions ? { expressions: c.expressions } : {}),
+    ...(c.sprite ? { sprite: c.sprite } : {}),
+    ...(c.sprites ? { sprites: c.sprites } : {}),
+    ...(c.spriteFrame ? { spriteFrame: c.spriteFrame } : {}),
+    ...(c.shots ? { shots: c.shots } : {}),
+  };
+}
+
+/** Reads a stored cast activation, falling back to "keyword". */
+export function parseCastActivation(v: unknown): CastActivation {
+  return v === "always" || v === "off" ? v : "keyword";
+}
+
+/** A character with only a name and a description (also their side version), as a persona or NPC card becomes one. */
+export function simpleCharacter(id: string, name: string, description: string): Character {
+  return {
+    id,
+    name: name.trim(),
+    description: description.trim(),
+    side: description.trim(),
+    personality: "",
+    scenario: "",
+    firstMessage: "",
+    alternateGreetings: [],
+    exampleDialogue: "",
+    systemPrompt: "",
+    postHistoryInstructions: "",
+    creatorNotes: "",
+    creator: "",
+    characterVersion: "",
+    tags: [],
+    avatar: "",
+    sourceData: {},
+  };
+}

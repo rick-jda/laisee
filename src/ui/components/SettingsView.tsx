@@ -328,8 +328,8 @@ export function SettingsView() {
 }
 
 /**
- * The player's personas live in the Library with the narrative cards; this
- * points there and shows which one new stories start with.
+ * Who the player plays: any character. This shows which one new stories start
+ * with, and points to the Library, where it's chosen.
  */
 function PersonasCard() {
   const personas = useStore((s) => s.personas);
@@ -338,18 +338,14 @@ function PersonasCard() {
   const current = personas.find((p) => p.id === defaultPersonaId);
   return (
     <div className="card">
-      <h2>Your personas</h2>
+      <h2>Who you play</h2>
       <p className="muted">
-        Personas, the characters you play, are made and edited in the Library under Narrative cards.{" "}
-        {current ? `New stories start with ${current.name}.` : "You don't have one yet."}
+        You can play any character, sent with their short Side Character Mode text. Pick one for each story under Playing as in the Scene pane, or a default with Play as by
+        default on their card. {current ? `New stories start with you as ${current.name}.` : "New stories start with no one picked."}
       </p>
       <div className="actions">
-        <button onClick={() => setView({ name: "cards", create: "persona" })}>New persona</button>
-        {personas.length > 0 && (
-          <button onClick={() => setView({ name: "cards", id: current?.id ?? personas[0]!.id })}>
-            Edit your personas
-          </button>
-        )}
+        <button onClick={() => setView({ name: "character", id: null })}>New character</button>
+        {current && <button onClick={() => setView({ name: "character", id: current.id })}>Edit {current.name}</button>}
       </div>
     </div>
   );

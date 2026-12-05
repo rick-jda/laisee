@@ -35,7 +35,8 @@ const blank = (): Character => ({
 
 export function CharacterEditor({ id }: { id: string | null }) {
   const existing = useStore((s) => s.characters.find((c) => c.id === id));
-  const { saveCharacter, deleteCharacter, newStory, setView, setNotice, setError } = useStore.getState();
+  const { saveCharacter, deleteCharacter, newStory, setView, setNotice, setError, setDefaultPersona } = useStore.getState();
+  const defaultPersonaId = useStore((s) => s.defaultPersonaId);
   const [c, setC] = useState<Character>(() => existing ?? blank());
   const [armed, setArmed] = useState(false);
   const [tagText, setTagText] = useState(c.tags.join(", "));
@@ -113,14 +114,14 @@ export function CharacterEditor({ id }: { id: string | null }) {
               Save and start story
             </button>
           )}
-          {existing && !isNarrator(c.id) && (
+          {existing && !isNarrator(c.id) && defaultPersonaId !== c.id && (
             <button
               onClick={async () => {
-                if (await save()) setView({ name: "cards", create: "persona", from: c.id });
+                if (await save()) await setDefaultPersona(c.id);
               }}
-              title="Make a persona from this character, so you can play as them. The model shortens the card; the card stays as it is."
+              title={`New stories are played as ${c.name || "this character"}, until you pick someone else under Playing as. They're sent as their short Side Character Mode text.`}
             >
-              Turn into persona
+              Play as by default
             </button>
           )}
           <button className="primary" onClick={() => void save()}>

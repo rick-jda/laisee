@@ -105,6 +105,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0016_side_character_mode.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 17,
+            description: "one characters type with story cast",
+            sql: include_str!("../migrations/0017_unified_characters.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

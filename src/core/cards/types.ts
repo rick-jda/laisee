@@ -33,6 +33,12 @@ export interface NarrativeCard {
   light?: Lighting;
   /** Dynamic Shots: cut-in pictures for the Visual Novel view, fired by keywords (see core/dynamicShots). Any card type. */
   shots?: DynamicShot[];
+  /**
+   * Not a stored card: a side character of the open story, shown to the rest
+   * of the app as a linked NPC card (see core/storyCast). Its id is the
+   * character's. Never saved, and left out of the Library.
+   */
+  cast?: boolean;
 }
 
 /** The character card or persona a linked NPC follows. */

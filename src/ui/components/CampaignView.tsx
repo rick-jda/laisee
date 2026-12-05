@@ -249,7 +249,7 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
             <p className="muted small">
               {creating
                 ? "Creating…"
-                : `Talk to ${plan.character.name}, played by the model${plan.persona ? `, as ${plan.persona.name}` : ""}, or play as ${plan.character.name} yourself with the Narrator telling the story. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.${plan.persona ? ` Either way, ${plan.persona.name} is saved to your personas.` : ""}`}
+                : `Talk to ${plan.character.name}, played by the model${plan.persona ? `, as ${plan.persona.name}` : ""}, or play as ${plan.character.name} yourself with the Narrator telling the story. Playing as them keeps only their name and a short description, so it doesn't crowd out the story.${plan.persona ? ` Either way, ${plan.persona.name} is saved to your characters.` : ""}`}
             </p>
           </>
         ) : (

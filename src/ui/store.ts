@@ -5,9 +5,8 @@ import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
-import { SIDE_TARGET, cleanSide, cutSide, sideTurns, type SideSource } from "../core/side";
-import { NPC_TARGET, sideNpc, cleanNpc, cutNpc, isStale, linkedNpcCard, linkedSource, npcNeedsSummary, npcSourceFromCharacter, npcSourceFromPersona, npcTurns, separateCopy, type NpcSource, type NpcSummary } from "../core/npcLink";
-import { PERSONA_TARGET, cleanPersona, cutPersona, needsSummary, personaTurns, type PersonaSource, type PersonaSummary } from "../core/persona";
+import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
+import { asPlayer, castCards, simpleCharacter, type CastEntry } from "../core/storyCast";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
@@ -33,6 +32,8 @@ import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynam
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
+/** Set once personas and NPC cards have been moved into Characters. */
+const CHARACTERS_UNIFIED = "charactersUnified";
 const CHRONICLE_EVERY = "chronicleEvery";
 const THEME = "theme";
 const TEXT_SIZE = "textSize";
@@ -109,11 +110,10 @@ export type View =
   | { name: "chat" }
   | { name: "settings" }
   | { name: "character"; id: string | null }
-  /** A character's expressions, a persona's when persona is true, or a location card's pictures when location is true. */
+  /** A character's expressions, or a location card's pictures when location is true. */
   | {
       name: "expressions";
       id: string;
-      persona?: boolean;
       location?: boolean;
       form?: string;
       /** A location variant's keyword to open at (its lighting in the preview). */
@@ -121,21 +121,16 @@ export type View =
       /** "chat": opened from the story (the Visual Novel view), so Back returns there. */
       back?: "chat";
     }
-  /**
-   * A character's sprites (full-body pictures for the Visual Novel view), or a persona's when persona is true,
-   * or an NPC card's when card is true. form: one of the character's Forms.
-   */
-  | { name: "sprites"; id: string; persona?: boolean; card?: boolean; form?: string }
-  /** The Dynamic Shots of a character, persona or narrative card (any type). back "chat": opened from the story. */
+  /** A character's sprites (full-body pictures for the Visual Novel view). form: one of the character's Forms. */
+  | { name: "sprites"; id: string; form?: string }
+  /** The Dynamic Shots of a character or narrative card (any type). back "chat": opened from the story. */
   | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat" }
   /**
-   * id opens that card or persona; create: "persona" opens a new persona, filled in
-   * from the character `from` when given.
-   * attachTo: a story id. Opens a new card that's added to that story when saved (or a
-   * new persona that becomes its Playing as), then returns to its chat.
+   * id opens that card or character.
+   * attachTo: a story id. Opens a new card that's added to that story when saved, then returns to its chat.
    * filter: which kind of card the list shows (the sidebar's entries under Narrative cards); all when left out.
    */
-  | { name: "cards"; id?: string | null; create?: "persona"; from?: string; attachTo?: string; filter?: LibraryFilter }
+  | { name: "cards"; id?: string | null; attachTo?: string; filter?: LibraryFilter }
   | { name: "campaign" };
 
 interface State {
@@ -145,8 +140,12 @@ interface State {
   activeProfileId: string | null;
   characters: Character[];
   cards: NarrativeCard[];
+  /** Every character but the Narrator, in the shape of the player's character (see core/storyCast). */
   personas: Persona[];
+  /** The character new stories are played as by default. */
   defaultPersonaId: string | null;
+  /** The open story's side characters. They're also in cards (as NPC cards marked cast) and storyCardIds. */
+  cast: CastEntry[];
   stories: Story[];
   activeStoryId: string | null;
   messages: Message[];
@@ -253,23 +252,19 @@ interface State {
   deleteCharacter(id: string): Promise<void>;
   saveCard(c: NarrativeCard): Promise<void>;
   deleteCard(id: string): Promise<void>;
-  savePersona(p: Persona): Promise<void>;
-  /** Shortens a character into a persona description with the model ("Shorten to fit"), or cuts it at a sentence without one. The character is left unchanged. */
-  summarizePersona(src: PersonaSource): Promise<PersonaSummary>;
-  deletePersona(id: string): Promise<void>;
   /** Writes a character's (or a Form's) Side Character Mode text with the model, or cuts the description without one. Saves nothing. */
   writeSideVersion(src: SideSource): Promise<{ text: string; how: "model" | "cut" }>;
+  /** Saves the pictures of a character given in the player's-character shape (its text is the character's own). */
+  savePersona(p: Persona): Promise<void>;
   setDefaultPersona(id: string): Promise<void>;
   /**
-   * Attaches a character card or persona to the open story as an NPC, trimmed
-   * to fit and linked to the original (see core/npcLink). A source already
-   * linked reuses its card.
+   * Adds a character to the open story as a side character. One with no side
+   * version yet gets one written first (and saved on their card).
    */
-  attachAsNpc(kind: "character" | "persona", id: string): Promise<void>;
-  /** Makes the linked NPC's text again for every linked card whose source changed (or only that source's). */
-  refreshLinkedNpcs(sourceId?: string): Promise<void>;
-  /** Swaps a linked NPC for a separate copy in the open story (or makes one, outside a story). Returns the copy. */
-  copyLinkedNpc(cardId: string): Promise<NarrativeCard | null>;
+  addToCast(characterId: string): Promise<void>;
+  /** Changes how a side character is sent in the open story. */
+  saveCastEntry(entry: CastEntry): Promise<void>;
+  removeFromCast(characterId: string): Promise<void>;
 
   /** Starts a story with a character, or with just the Narrator when none is given. */
   newStory(characterId?: string | null): Promise<void>;
@@ -354,10 +349,34 @@ export const useStore = create<State>((set, get) => {
     },
     async library() {
       const repo = await getRepo();
-      const [characters, cards, personas] = await Promise.all([repo.listCharacters(), repo.listCards(), repo.listPersonas()]);
-      set({ characters, cards, personas });
+      const [characters, cards] = await Promise.all([repo.listCharacters(), repo.listCards()]);
+      syncCast({ characters, cards, personas: characters.filter((c) => !isNarrator(c.id)).map(asPlayer) });
     },
   };
+
+  /**
+   * Puts the open story's side characters into cards and storyCardIds as NPC
+   * cards (see core/storyCast), after a change to the library, the cast or
+   * the open story. patch is set along with it.
+   */
+  function syncCast(patch: Partial<State> = {}) {
+    const s = { ...get(), ...patch };
+    const before = new Set(get().cards.filter((c) => c.cast).map((c) => c.id));
+    const stored = s.cards.filter((c) => !c.cast);
+    const extra = s.activeStoryId ? castCards(s.cast, s.characters) : [];
+    const ids = s.storyCardIds.filter((id) => !before.has(id) && !extra.some((c) => c.id === id));
+    set({ ...patch, cards: [...stored, ...extra], storyCardIds: [...ids, ...extra.map((c) => c.id)] });
+  }
+
+  /** NPC cards written after the move to Characters (Quick start's, the starter story's) become characters too. */
+  async function absorbNpcCards() {
+    const repo = await getRepo();
+    const moved = await repo.unifyCharacters(false);
+    if (!moved.npcs) return;
+    await refresh.library();
+    const id = get().activeStoryId;
+    if (id) syncCast({ cast: await repo.listCast(id) });
+  }
 
   const activeStory = () => get().stories.find((s) => s.id === get().activeStoryId) ?? null;
 
@@ -590,32 +609,6 @@ export const useStore = create<State>((set, get) => {
   /** Room asked for beyond the reply itself: the thoughts block, and RPG mode's choices. */
   function extraReplyTokens(): number {
     return (get().thoughtsOn ? THOUGHTS_EXTRA_TOKENS : 0) + (get().chatMode === "rpg" ? CHOICES_EXTRA_TOKENS : 0);
-  }
-
-  /** Shortens a character card or persona into an NPC's text with the model, or cuts it without one. */
-  async function summarizeNpc(src: NpcSource): Promise<NpcSummary> {
-    const side = sideNpc(src);
-    if (side) return side;
-    if (!npcNeedsSummary(src)) return cutNpc(src);
-    set({ busy: `Trimming ${src.name} into an NPC card…` });
-    try {
-      const text = stripReasoning(await backgroundCall(npcTurns(src), Math.ceil(NPC_TARGET / 2), 0.3)).trim();
-      if (text) return cleanNpc(text, src);
-    } catch {
-      // Fall through to the cut.
-    } finally {
-      set({ busy: null });
-    }
-    return cutNpc(src);
-  }
-
-  /** Before a character or persona is deleted, its linked NPCs become separate copies, so stories keep them. */
-  async function unlinkFrom(sourceId: string) {
-    const { cards, characters, personas } = get();
-    const repo = await getRepo();
-    for (const card of cards.filter((c) => c.link?.id === sourceId)) {
-      await repo.saveCard({ ...separateCopy(card, linkedSource(card, characters, personas), card.id) });
-    }
   }
 
   async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
@@ -913,6 +906,7 @@ export const useStore = create<State>((set, get) => {
     cards: [],
     personas: [],
     defaultPersonaId: null,
+    cast: [],
     stories: [],
     activeStoryId: null,
     messages: [],
@@ -956,6 +950,11 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
+        // Personas and NPC cards became characters; move them over once, before anything reads stories.
+        if (!(await repo.getSetting(CHARACTERS_UNIFIED))) {
+          await repo.unifyCharacters();
+          await repo.setSetting(CHARACTERS_UNIFIED, "1");
+        } else await repo.unifyCharacters(false);
         const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
@@ -1114,6 +1113,8 @@ export const useStore = create<State>((set, get) => {
         await refresh.library();
       }
       await get().newStory(character.id);
+      // The starter's NPC comes as an NPC card; it becomes a character, a side character of this story.
+      await absorbNpcCards();
     },
 
     async setAppearance(patch) {
@@ -1245,14 +1246,17 @@ export const useStore = create<State>((set, get) => {
     async saveCharacter(c) {
       await (await getRepo()).saveCharacter(c);
       await refresh.library();
-      void get().refreshLinkedNpcs(c.id);
     },
 
     async deleteCharacter(id) {
       if (isNarrator(id)) return;
-      await unlinkFrom(id);
       await (await getRepo()).deleteCharacter(id);
+      syncCast({ cast: get().cast.filter((e) => e.characterId !== id) });
       await Promise.all([refresh.library(), refresh.stories()]);
+      if (get().defaultPersonaId === id) {
+        set({ defaultPersonaId: null });
+        await (await getRepo()).setSetting(DEFAULT_PERSONA, "");
+      }
     },
 
     async saveCard(c) {
@@ -1267,25 +1271,9 @@ export const useStore = create<State>((set, get) => {
     },
 
     async savePersona(p) {
-      const repo = await getRepo();
-      await repo.savePersona(p);
-      await refresh.library();
-      if (!get().defaultPersonaId) await get().setDefaultPersona(p.id);
-      void get().refreshLinkedNpcs(p.id);
-    },
-
-    async summarizePersona(src) {
-      if (!needsSummary(src)) return cutPersona(src);
-      set({ busy: `Shortening ${src.name} into a persona…` });
-      try {
-        const text = stripReasoning(await backgroundCall(personaTurns(src), Math.ceil(PERSONA_TARGET / 2), 0.3)).trim();
-        if (text) return cleanPersona(text, src.name);
-      } catch {
-        // Fall through to the cut; the caller says it wasn't summarized.
-      } finally {
-        set({ busy: null });
-      }
-      return cutPersona(src);
+      const c = get().characters.find((x) => x.id === p.id);
+      if (!c) return;
+      await get().saveCharacter({ ...c, avatar: p.avatar ?? "", expressions: p.expressions, sprite: p.sprite, sprites: p.sprites, spriteFrame: p.spriteFrame, shots: p.shots });
     },
 
     async writeSideVersion(src) {
@@ -1301,89 +1289,49 @@ export const useStore = create<State>((set, get) => {
       return { text: cutSide(src), how: "cut" };
     },
 
-    async deletePersona(id) {
-      const repo = await getRepo();
-      await unlinkFrom(id);
-      await repo.deletePersona(id);
-      await Promise.all([refresh.library(), refresh.stories()]);
-      if (get().defaultPersonaId === id) {
-        const next = get().personas[0]?.id ?? null;
-        set({ defaultPersonaId: next });
-        await repo.setSetting(DEFAULT_PERSONA, next ?? "");
-      }
-    },
-
-    async attachAsNpc(kind, id) {
+    async addToCast(characterId) {
       const story = activeStory();
-      if (!story) return;
-      const { characters, personas, cards } = get();
-      const raw = kind === "character" ? characters.find((c) => c.id === id) : personas.find((p) => p.id === id);
-      if (!raw) return;
-      const src = kind === "character" ? npcSourceFromCharacter(raw as Character) : npcSourceFromPersona(raw as Persona);
-      const existing = cards.find((c) => c.link?.kind === kind && c.link.id === id);
-      let card = existing;
-      let how: NpcSummary["how"] | "linked" = "linked";
-      if (!existing || isStale(existing, src)) {
-        const summary = await summarizeNpc(src);
-        how = summary.how;
-        card = linkedNpcCard(src, summary, newId(), existing);
-        await (await getRepo()).saveCard(card);
+      const c = get().characters.find((x) => x.id === characterId);
+      if (!story || !c || isNarrator(c.id)) return;
+      let how: "side" | "model" | "cut" = "side";
+      if (!c.side?.trim()) {
+        const src = sideSource(c);
+        const made = await get().writeSideVersion(src);
+        how = made.how;
+        await (await getRepo()).saveCharacter({ ...c, side: made.text, sideBasis: sideBasisOf(src) });
         await refresh.library();
       }
       if (get().activeStoryId !== story.id) return;
-      await get().setStoryCard(card!.id, true);
+      await get().saveCastEntry(get().cast.find((e) => e.characterId === characterId) ?? { characterId, activation: "keyword", keywords: [], priority: 0 });
       const note =
-        how === "side"
-          ? ` They use the Side Character Mode text from their card.`
-          : how === "model"
-          ? ` The model trimmed their card to fit.`
+        how === "model"
+          ? ` The model wrote their Side Character Mode text; check it on their card.`
           : how === "cut"
-            ? ` No model answered, so their card was cut at a sentence to fit.`
+            ? ` No model answered, so their description was cut short for their Side Character Mode text; edit it on their card.`
             : "";
       set({
         notice: {
-          text: `Added ${src.name} to this story as an NPC, sent when their name comes up.${note} Edits to ${src.name}'s ${kind === "character" ? "character card" : "persona"} carry over.`,
-          actions: [{ label: "Open NPC card", run: () => get().setView({ name: "cards", id: card!.id }) }],
+          text: `Added ${c.name} to this story as a side character, sent when their name comes up.${note}`,
+          actions: [{ label: "Open their card", run: () => get().setView({ name: "character", id: c.id }) }],
         },
       });
     },
 
-    async refreshLinkedNpcs(sourceId) {
-      const { characters, personas } = get();
-      for (const card of get().cards) {
-        if (!card.link || (sourceId && card.link.id !== sourceId)) continue;
-        const src = linkedSource(card, characters, personas);
-        if (!src || !isStale(card, src)) continue;
-        const summary = await summarizeNpc(src);
-        // The card may have been copied or deleted meanwhile.
-        const now = get().cards.find((c) => c.id === card.id);
-        if (!now?.link) continue;
-        await (await getRepo()).saveCard(linkedNpcCard(src, summary, now.id, now));
-        await refresh.library();
-      }
+    async saveCastEntry(entry) {
+      const story = activeStory();
+      if (!story) return;
+      await (await getRepo()).saveCastEntry(story.id, entry);
+      const cast = get().cast.some((e) => e.characterId === entry.characterId)
+        ? get().cast.map((e) => (e.characterId === entry.characterId ? entry : e))
+        : [...get().cast, entry];
+      syncCast({ cast });
     },
 
-    async copyLinkedNpc(cardId) {
-      const { cards, characters, personas, storyCardIds } = get();
-      const card = cards.find((c) => c.id === cardId);
-      if (!card?.link) return null;
-      const copy = separateCopy(card, linkedSource(card, characters, personas), newId());
-      const repo = await getRepo();
-      await repo.saveCard(copy);
-      await refresh.library();
+    async removeFromCast(characterId) {
       const story = activeStory();
-      if (story && storyCardIds.includes(cardId)) {
-        await get().setStoryCard(copy.id, true);
-        await get().setStoryCard(cardId, false);
-        // A mood the player set follows the NPC to its copy.
-        const mood = story.moods[cardId];
-        if (mood) {
-          const moods = { ...story.moods, [copy.id]: mood };
-          delete moods[cardId];
-          await get().updateStory({ moods });
-        }
-      }
-      return copy;
+      if (!story) return;
+      await (await getRepo()).removeCastEntry(story.id, characterId);
+      syncCast({ cast: get().cast.filter((e) => e.characterId !== characterId) });
     },
 
     async setDefaultPersona(id) {
@@ -1398,7 +1346,7 @@ export const useStore = create<State>((set, get) => {
       const title = character && !isNarrator(character.id) ? `Story with ${character.name}` : "New story";
       const story = await repo.createStory(title, {
         characterId,
-        personaId: get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null,
+        personaId: get().personas.some((p) => p.id === get().defaultPersonaId && p.id !== characterId) ? get().defaultPersonaId : null,
       });
       await refresh.stories();
       await get().openStory(story.id);
@@ -1407,14 +1355,16 @@ export const useStore = create<State>((set, get) => {
     async openStory(id) {
       if (get().streamingId) get().stop();
       const repo = await getRepo();
-      let [messages, storyCardIds] = await Promise.all([repo.listMessages(id), repo.storyCardIds(id)]);
+      let [messages, storyCardIds, cast] = await Promise.all([repo.listMessages(id), repo.storyCardIds(id), repo.listCast(id)]);
       // A reply cut off by a crash or force-quit leaves an empty message behind; tidy it away.
       const empty = messages.filter((m) => m.role === "assistant" && !messageText(m).trim());
       for (const m of empty) await repo.deleteMessage(m.id);
       if (empty.length) messages = messages.filter((m) => !empty.includes(m));
       const chronicle = await repo.listChronicle(id);
       const sceneLook = parseSceneLook(await repo.getSetting(sceneLookKey(id)));
-      set({ activeStoryId: id, messages, storyCardIds, chronicle, sceneLook, lastPrompt: null, view: { name: "chat" } });
+      // The old story's side characters go before the new story's ids are in.
+      syncCast({ activeStoryId: null, cast: [] });
+      syncCast({ activeStoryId: id, messages, storyCardIds, cast, chronicle, sceneLook, lastPrompt: null, view: { name: "chat" } });
     },
 
     async updateStory(fields) {
@@ -1483,6 +1433,12 @@ export const useStore = create<State>((set, get) => {
     async setStoryCard(cardId, attached) {
       const story = activeStory();
       if (!story) return;
+      // A side character's card isn't stored: it comes and goes with the cast.
+      if (get().cards.some((c) => c.id === cardId && c.cast) || get().characters.some((c) => c.id === cardId)) {
+        if (attached) await get().addToCast(cardId);
+        else await get().removeFromCast(cardId);
+        return;
+      }
       await (await getRepo()).setStoryCard(story.id, cardId, attached);
       const ids = new Set(get().storyCardIds);
       if (attached) ids.add(cardId);
@@ -1528,7 +1484,7 @@ export const useStore = create<State>((set, get) => {
       if (get().activeStoryId === id) {
         const next = get().stories[0];
         if (next) await get().openStory(next.id);
-        else set({ activeStoryId: null, messages: [], storyCardIds: [] });
+        else syncCast({ activeStoryId: null, messages: [], storyCardIds: [], cast: [] });
       }
     },
 
@@ -1731,36 +1687,38 @@ export const useStore = create<State>((set, get) => {
       if (!plan.cards.length && !plan.character && !plan.opening) return;
       if (get().campaignStreaming) get().campaignStop();
       const repo = await getRepo();
-      // A persona card is saved to the player's personas, and the story is played as it.
-      const written = plan.persona ? { id: newId(), ...plan.persona } : null;
+      // A persona card becomes a character, and the story is played as them.
+      const written = plan.persona ? simpleCharacter(newId(), plan.persona.name, plan.persona.description) : null;
       if (written) {
-        await repo.savePersona(written);
+        await repo.saveCharacter(written);
         if (!get().defaultPersonaId) await get().setDefaultPersona(written.id);
       }
-      const personaId = written?.id ?? (get().personas.some((p) => p.id === get().defaultPersonaId) ? get().defaultPersonaId : null);
+      const personaId = written?.id ?? (get().characters.some((c) => c.id === get().defaultPersonaId) ? get().defaultPersonaId : null);
       const play = mode === "play" ? playAsPlan(get().campaign.cards) : null;
       let storyId: string;
       if (play) {
-        // The main character becomes the player's own persona; the Narrator tells the story.
-        const summary = await get().summarizePersona(play.source);
-        const persona = { id: newId(), name: play.persona.name, description: summary.description };
-        await repo.savePersona(persona);
-        storyId = await narratorStory(play, persona.id);
+        // The main character becomes the player's own character, sent as their short
+        // Side Character Mode text; the Narrator tells the story.
+        const full = { ...campaignPlan(get().campaign.cards).character!, firstMessage: "" };
+        const made = await repo.importCharacter({ spec: "v2", character: full, lore: [] });
+        const src = sideSource(made);
+        const side = await get().writeSideVersion(src);
+        await repo.saveCharacter({ ...made, side: side.text, sideBasis: sideBasisOf(src) });
+        storyId = await narratorStory(play, made.id);
+        await absorbNpcCards();
         await Promise.all([refresh.library(), refresh.stories()]);
         set({ campaign: emptyCampaign() });
         await saveCampaign();
         await get().openStory(storyId);
         const how =
-          summary.how === "model"
-            ? ` ${persona.name}'s card was summarized into a short persona${summary.cut ? " (and cut at a sentence, as the summary ran long)" : ""}; review it under Narrative cards.`
-            : summary.how === "cut"
-              ? ` No model answered, so ${persona.name}'s description was cut at a sentence to fit a persona; edit it under Narrative cards.`
-              : "";
-        const kept = written ? ` Your persona card ${written.name} was saved to your personas too.` : "";
+          side.how === "model"
+            ? ` The model wrote ${made.name}'s short Side Character Mode text, which is what the story sees; check it on their card.`
+            : ` No model answered, so ${made.name}'s description was cut short for their Side Character Mode text; edit it on their card.`;
+        const kept = written ? ` Your persona card ${written.name} was saved as a character too.` : "";
         set({
           notice: {
-            text: `Created "${play.title}". You're playing as ${persona.name}, and the Narrator tells the story.${how}${kept}`,
-            actions: [{ label: "Edit persona", run: () => get().setView({ name: "cards", id: persona.id }) }],
+            text: `Created "${play.title}". You're playing as ${made.name}, and the Narrator tells the story.${how}${kept}`,
+            actions: [{ label: "Open their card", run: () => get().setView({ name: "character", id: made.id }) }],
           },
         });
         return;
@@ -1777,15 +1735,17 @@ export const useStore = create<State>((set, get) => {
       } else {
         storyId = await narratorStory(plan, personaId);
       }
+      // NPC cards the campaign wrote become characters, as side characters of the new story.
+      await absorbNpcCards();
       await Promise.all([refresh.library(), refresh.stories()]);
       set({ campaign: emptyCampaign() });
       await saveCampaign();
       await get().openStory(storyId);
-      const as = written ? ` You're playing as ${written.name}, now saved to your personas.` : "";
+      const as = written ? ` You're playing as ${written.name}, now saved to your characters.` : "";
       set({
         notice: {
           text: `Created "${plan.title}" with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}.${as}`,
-          ...(written ? { actions: [{ label: "Edit persona", run: () => get().setView({ name: "cards", id: written.id }) }] } : {}),
+          ...(written ? { actions: [{ label: "Open their card", run: () => get().setView({ name: "character", id: written.id }) }] } : {}),
         },
       });
     },

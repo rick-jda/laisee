@@ -95,7 +95,7 @@ describe("genre cards", () => {
   it("has its own Genres entry in the library", () => {
     expect(LIBRARY_KINDS).toContain("genre");
     expect(libraryLabel("genre")).toBe("Genres");
-    expect(libraryCounts(0, 0, [card({}), card({ type: "lore" })]).genre).toBe(1);
+    expect(libraryCounts(0, [card({}), card({ type: "lore" })]).genre).toBe(1);
   });
 
   it("is one of the Quick Campaign Creator's cards, one per campaign, and starts the story", () => {

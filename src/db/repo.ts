@@ -1,12 +1,13 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
-import type { Activation, CardType, Character, DynamicShot, Expression, NarrativeCard, Persona } from "../core/cards/types";
+import type { Activation, CardType, Character, DynamicShot, Expression, NarrativeCard } from "../core/cards/types";
 import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
 import { parseShots } from "../core/dynamicShots";
 import { parseLighting } from "../core/lighting";
 import { frameJson, parseFrame, type SpriteFrame } from "../core/framing";
 import { formsJson, parseForms, type FormMap, type FormPicks } from "../core/forms";
-import { parseLink } from "../core/npcLink";
+import { npcKeywords, parseLink } from "../core/npcLink";
+import { parseCastActivation, type CastEntry } from "../core/storyCast";
 import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRATOR_SYSTEM_PROMPTS } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
@@ -18,6 +19,7 @@ export interface Story {
   title: string;
   systemPrompt: string;
   characterId: string | null;
+  /** The character the player plays (stories.player_id); null is no one. */
   personaId: string | null;
   currentLocationId: string | null;
   /** The story's current genre card, sent with every reply; null is none. */
@@ -37,6 +39,7 @@ export interface Story {
 
 export interface NewStoryOptions {
   characterId?: string | null;
+  /** The character the player plays. */
   personaId?: string | null;
 }
 
@@ -177,7 +180,7 @@ export class Repo {
       updatedAt: t,
     };
     await this.db.execute(
-      `INSERT INTO stories (id, title, system_prompt, character_id, persona_id, created_at, updated_at)
+      `INSERT INTO stories (id, title, system_prompt, character_id, player_id, created_at, updated_at)
        VALUES ($1, $2, '', $3, $4, $5, $5)`,
       [story.id, story.title, story.characterId, story.personaId, t],
     );
@@ -226,7 +229,7 @@ export class Repo {
       title: "title",
       systemPrompt: "system_prompt",
       authorNote: "author_note",
-      personaId: "persona_id",
+      personaId: "player_id",
       currentLocationId: "current_location_id",
       currentGenreId: "current_genre_id",
       tone: "tone",
@@ -250,6 +253,7 @@ export class Repo {
     await this.db.execute("DELETE FROM chronicle_entries WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM messages WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cards WHERE story_id = $1", [id]);
+    await this.db.execute("DELETE FROM story_cast WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM stories WHERE id = $1", [id]);
   }
 
@@ -438,6 +442,8 @@ export class Repo {
   async deleteCharacter(id: string): Promise<void> {
     if (id === NARRATOR_ID) throw new Error("The Narrator is built in and can't be deleted.");
     await this.db.execute("UPDATE stories SET character_id = NULL WHERE character_id = $1", [id]);
+    await this.db.execute("UPDATE stories SET player_id = NULL WHERE player_id = $1", [id]);
+    await this.db.execute("DELETE FROM story_cast WHERE character_id = $1", [id]);
     await this.db.execute("DELETE FROM character_cards WHERE character_id = $1", [id]);
     await this.db.execute("DELETE FROM characters WHERE id = $1", [id]);
   }
@@ -450,28 +456,116 @@ export class Repo {
     return rows.map((r) => r.card_id);
   }
 
-  // Personas
+  // Story cast: side characters
 
-  async listPersonas(): Promise<Persona[]> {
-    const rows = await this.db.select<{ id: string; name: string; description: string; avatar: string; expressions: string; sprite: string; sprites: string; sprite_frame?: string; shots?: string }[]>(
-      "SELECT id, name, description, avatar, expressions, sprite, sprites, sprite_frame, shots FROM personas ORDER BY created_at",
+  async listCast(storyId: string): Promise<CastEntry[]> {
+    const rows = await this.db.select<{ character_id: string; activation: string; keywords: string; priority: number }[]>(
+      "SELECT character_id, activation, keywords, priority FROM story_cast WHERE story_id = $1 AND role = 'side' ORDER BY created_at, rowid",
+      [storyId],
     );
-    return rows.map(({ sprite, sprites, sprite_frame, shots, ...r }) => ({ ...r, avatar: r.avatar ?? "", expressions: parseExpressions(r.expressions), ...spriteFields(sprite, sprites, sprite_frame), ...shotFields(shots) }));
+    return rows.map((r) => ({ characterId: r.character_id, activation: parseCastActivation(r.activation), keywords: jsonList(r.keywords), priority: Number(r.priority) || 0 }));
   }
 
-  async savePersona(p: Persona): Promise<void> {
+  /** Adds a side character to the story, or changes how they're sent. */
+  async saveCastEntry(storyId: string, e: CastEntry): Promise<void> {
     await this.db.execute(
-      `INSERT INTO personas (id, name, description, avatar, expressions, created_at, sprite, sprites, sprite_frame, shots) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
-         avatar = excluded.avatar, expressions = excluded.expressions, sprite = excluded.sprite, sprites = excluded.sprites,
-         sprite_frame = excluded.sprite_frame, shots = excluded.shots`,
-      [p.id, p.name, p.description, p.avatar ?? "", JSON.stringify(p.expressions ?? []), this.now(), p.sprite ?? "", JSON.stringify(p.sprites ?? []), frameJson(p.spriteFrame), JSON.stringify(p.shots ?? [])],
+      `INSERT INTO story_cast (story_id, character_id, role, activation, keywords, priority, created_at) VALUES ($1, $2, 'side', $3, $4, $5, $6)
+       ON CONFLICT (story_id, character_id) DO UPDATE SET role = 'side', activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority`,
+      [storyId, e.characterId, e.activation, JSON.stringify(e.keywords), e.priority, this.now()],
     );
   }
 
-  async deletePersona(id: string): Promise<void> {
-    await this.db.execute("UPDATE stories SET persona_id = NULL WHERE persona_id = $1", [id]);
-    await this.db.execute("DELETE FROM personas WHERE id = $1", [id]);
+  async removeCastEntry(storyId: string, characterId: string): Promise<void> {
+    await this.db.execute("DELETE FROM story_cast WHERE story_id = $1 AND character_id = $2", [storyId, characterId]);
+  }
+
+  /**
+   * Moves personas and NPC cards into Characters, once (see core/storyCast).
+   * Every step can run again safely, so an interrupted move finishes on the
+   * next launch. Returns how many personas and NPC cards were moved.
+   *
+   * - A persona becomes a character with the same id, its text as both its
+   *   description and its side version ({{user}} in it, the persona itself,
+   *   becomes {{char}}); stories playing as it play as the character.
+   * - An NPC card linked to a character or persona gives its text to that
+   *   character's side version (unless it has one) and becomes a side
+   *   character entry in each of its stories.
+   * - Any other NPC card (a separate copy included) becomes a character with
+   *   the card's id, its text as description and side version ({{char}} in
+   *   it, the story's main character, written out by name), and its
+   *   pictures; it's a side character in each of its stories.
+   *
+   * Moods and Forms saved for a linked NPC card (by the story and with each
+   * message) move to its character's id. NPC cards are kept in
+   * npc_cards_before_characters before they're deleted.
+   *
+   * withPersonas false skips the personas, for later runs: NPC cards written
+   * after the move (Quick start's) still become characters.
+   */
+  async unifyCharacters(withPersonas = true): Promise<{ personas: number; npcs: number }> {
+    const t = this.now();
+    // Personas move only once: a character made from one may be deleted later, and must stay deleted.
+    const personaRows = withPersonas ? await this.db.select<{ id: string }[]>("SELECT id FROM personas WHERE id NOT IN (SELECT id FROM characters)") : [];
+    if (withPersonas) await this.db.execute(
+      `INSERT OR IGNORE INTO characters (id, name, description, avatar, expressions, sprite, sprites, sprite_frame, shots, side_description, created_at, updated_at)
+       SELECT id, name, own, avatar, expressions, sprite, sprites, sprite_frame, shots, own, created_at, $1
+       FROM (SELECT *, REPLACE(REPLACE(REPLACE(description, '{{user}}', '{{char}}'), '{{User}}', '{{char}}'), '{{USER}}', '{{char}}') AS own FROM personas)`,
+      [t],
+    );
+    await this.db.execute(
+      "UPDATE stories SET player_id = persona_id WHERE player_id IS NULL AND persona_id IS NOT NULL AND persona_id IN (SELECT id FROM characters)",
+    );
+    const npcs = await this.db.select<CardRow[]>("SELECT * FROM narrative_cards WHERE type = 'npc' ORDER BY created_at");
+    for (const row of npcs) {
+      const card = toCard(row);
+      const storyIds = (await this.db.select<{ story_id: string }[]>("SELECT story_id FROM story_cards WHERE card_id = $1", [card.id])).map((r) => r.story_id);
+      const sourceExists = card.link ? (await this.db.select<{ id: string }[]>("SELECT id FROM characters WHERE id = $1", [card.link.id])).length > 0 : false;
+      let characterId: string;
+      if (card.link && sourceExists) {
+        characterId = card.link.id;
+        await this.db.execute("UPDATE characters SET side_description = $2 WHERE id = $1 AND side_description = ''", [characterId, card.content]);
+      } else {
+        // A plain NPC card, or one whose source is gone: it becomes a character of its own.
+        characterId = card.id;
+        // In an NPC card {{char}} was the story's main character; in a character's own card it's
+        // the character, so it's written out as the main character it meant.
+        const [owner] = await this.db.select<{ name: string }[]>(
+          `SELECT c.name FROM character_cards cc JOIN characters c ON c.id = cc.character_id WHERE cc.card_id = $1 AND c.id != $2
+           UNION ALL
+           SELECT c.name FROM story_cards sc JOIN stories s ON s.id = sc.story_id JOIN characters c ON c.id = s.character_id WHERE sc.card_id = $1 AND c.id != $2
+           LIMIT 1`,
+          [card.id, NARRATOR_ID],
+        );
+        const content = card.content.replace(/\{\{\s*char\s*\}\}/gi, owner?.name.trim() || "the main character");
+        await this.db.execute(
+          `INSERT OR IGNORE INTO characters (id, name, description, avatar, expressions, sprite, sprites, sprite_frame, shots, side_description, tags, created_at, updated_at)
+           SELECT id, title, $3, avatar, expressions, sprite, sprites, sprite_frame, shots, $3, '["npc"]', created_at, $2 FROM narrative_cards WHERE id = $1`,
+          [card.id, t, content],
+        );
+      }
+      const activation = card.activation === "always" || card.activation === "off" ? card.activation : "keyword";
+      // Their name brings them in anyway; other keywords are kept as extra ones.
+      const extra = card.keywords.filter((k) => !npcKeywords(card.title).some((n) => n.toLowerCase() === k.trim().toLowerCase()));
+      for (const storyId of storyIds) {
+        await this.db.execute(
+          `INSERT OR IGNORE INTO story_cast (story_id, character_id, role, activation, keywords, priority, created_at) VALUES ($1, $2, 'side', $3, $4, $5, $6)`,
+          [storyId, characterId, activation, JSON.stringify(extra), card.priority, t],
+        );
+      }
+      if (characterId !== card.id) {
+        // Saved moods and Forms are by id; ids are UUIDs, so a quoted id only ever means that card.
+        const from = `"${card.id}"`;
+        const to = `"${characterId}"`;
+        await this.db.execute("UPDATE stories SET moods = REPLACE(moods, $1, $2), forms = REPLACE(forms, $1, $2) WHERE instr(moods, $1) > 0 OR instr(forms, $1) > 0", [from, to]);
+        await this.db.execute("UPDATE messages SET meta = REPLACE(meta, $1, $2) WHERE instr(meta, $1) > 0", [from, to]);
+      }
+      await this.db.execute(
+        `INSERT INTO npc_cards_before_characters SELECT *, $2 FROM narrative_cards WHERE id = $1`,
+        [card.id, JSON.stringify(storyIds)],
+      );
+      await this.deleteCard(card.id);
+    }
+    return { personas: personaRows.length, npcs: npcs.length };
   }
 
   // Narrative cards
@@ -595,6 +689,7 @@ interface StoryRow {
   system_prompt: string;
   character_id: string | null;
   persona_id: string | null;
+  player_id?: string | null;
   current_location_id: string | null;
   current_genre_id?: string | null;
   author_note: string;
@@ -691,7 +786,7 @@ const toStory = (r: StoryRow): Story => ({
   title: r.title,
   systemPrompt: r.system_prompt,
   characterId: r.character_id,
-  personaId: r.persona_id,
+  personaId: r.player_id ?? null,
   currentLocationId: r.current_location_id,
   currentGenreId: r.current_genre_id ?? null,
   authorNote: r.author_note,

@@ -4,10 +4,9 @@ import { useStore, type View } from "../store";
 
 /** The Library entry a view belongs to: a character's editor and pictures sit under Characters. */
 function libraryEntry(view: View): LibraryFilter | null {
-  if (view.name === "cards") return view.filter ?? (view.create === "persona" ? "persona" : "all");
+  if (view.name === "cards") return view.filter ?? "all";
   if (view.name === "character") return "character";
-  if (view.name === "sprites" && view.card) return "npc";
-  if (view.name === "expressions" || view.name === "sprites") return view.persona ? "persona" : "location" in view && view.location ? "location" : "character";
+  if (view.name === "expressions" || view.name === "sprites") return "location" in view && view.location ? "location" : "character";
   return null;
 }
 
@@ -20,9 +19,8 @@ export function Sidebar() {
   const { openStory, deleteStory, setView, newStory } = useStore.getState();
   const profile = profiles.find((p) => p.id === activeProfileId);
   const characters = useStore((s) => s.characters.length);
-  const personas = useStore((s) => s.personas.length);
   const cards = useStore((s) => s.cards);
-  const counts = libraryCounts(characters, personas, cards);
+  const counts = libraryCounts(characters, cards);
   const entry = libraryEntry(view);
   // Deleting takes two clicks: the first arms the button, the second deletes.
   const [armed, setArmed] = useState<string | null>(null);
@@ -100,7 +98,7 @@ export function Sidebar() {
         <button
           className={`settings-btn ${view.name === "settings" ? "active" : ""}`}
           onClick={() => setView({ name: "settings" })}
-          title="Settings: model connection, personas and appearance"
+          title="Settings: model connection, who you play and appearance"
         >
           <span className="gear" aria-hidden="true">
             ⚙

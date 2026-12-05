@@ -671,7 +671,13 @@ export function ExpressionsView({
                       replaceInput.current?.click();
                     }}
                   >
-                    {e.image === NO_IMAGE ? <span className="expression-empty">No image</span> : <img src={e.image} alt={key || itemWord} />}
+                    {e.image === NO_IMAGE && ownMain ? (
+                      <img className="inherited" src={character.avatar} alt={`${key || itemWord}: the ${mainLabel}`} title={`Shows this form's ${mainLabel}`} />
+                    ) : e.image === NO_IMAGE ? (
+                      <span className="expression-empty">No image</span>
+                    ) : (
+                      <img src={e.image} alt={key || itemWord} />
+                    )}
                   </button>
                   <div className="expression-info">
                     <label className="stack">
@@ -709,7 +715,7 @@ export function ExpressionsView({
                       >
                         Redraw
                       </button>
-                      {e.image !== NO_IMAGE && (
+                      {e.image !== NO_IMAGE && !ownMain && (
                         <button
                           className="ghost small-btn"
                           title={`Show no picture for ${key || `this ${itemWord}`}${formId ? "" : `, rather than the ${mainLabel}`}`}
@@ -750,8 +756,8 @@ export function ExpressionsView({
         </ul>
         {ownMain && (base?.expressions ?? []).length > 0 && (
           <p className="muted small form-own-main">
-            This form has its own {mainLabel}, so a mood it has no {itemWord} for shows that {mainLabel}, not {base?.name}'s {itemWord} for the same mood. Clear the{" "}
-            {mainLabel} to borrow {base?.name}'s {itemWord}s again.
+            This form has its own {mainLabel}, so a mood it has no {itemWord} for (or one set to No image) shows that {mainLabel}, not {base?.name}'s {itemWord} for the same
+            mood. Clear the {mainLabel} to borrow {base?.name}'s {itemWord}s again.
           </p>
         )}
         {formId && inherited.length > 0 && (
@@ -760,10 +766,11 @@ export function ExpressionsView({
               <h2>From {base?.name}'s default form</h2>
               <button
                 className="small-btn"
-                title={`Show no picture for every keyword below while in this form`}
-                onClick={() => void persist([...list, ...inherited.map((e) => ({ name: e.name, image: NO_IMAGE }))])}
+                title={`Show no ${mainLabel} in this form, instead of ${base?.name}'s. The moods below are left as they are.`}
+                disabled={character.avatar === NO_IMAGE}
+                onClick={() => void setPortrait(NO_IMAGE)}
               >
-                No image for all
+                No image for the {mainLabel}
               </button>
             </div>
             <p className="muted small">

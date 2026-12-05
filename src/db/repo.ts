@@ -20,6 +20,8 @@ export interface Story {
   characterId: string | null;
   personaId: string | null;
   currentLocationId: string | null;
+  /** The story's current genre card, sent with every reply; null is none. */
+  currentGenreId: string | null;
   authorNote: string;
   /** The player's tone for the scene; empty is Auto. */
   tone: string;
@@ -165,6 +167,7 @@ export class Repo {
       characterId: options.characterId ?? null,
       personaId: options.personaId ?? null,
       currentLocationId: null,
+      currentGenreId: null,
       authorNote: "",
       tone: "",
       moods: {},
@@ -193,6 +196,16 @@ export class Repo {
         story.currentLocationId = start.id;
         await this.db.execute("UPDATE stories SET current_location_id = $2 WHERE id = $1", [story.id, start.id]);
       }
+      // And with its first genre card, if it comes with one, as the story's genre.
+      const [genre] = await this.db.select<{ id: string }[]>(
+        `SELECT nc.id FROM narrative_cards nc JOIN character_cards cc ON cc.card_id = nc.id
+         WHERE cc.character_id = $1 AND nc.type = 'genre' AND nc.activation = 'current' ORDER BY nc.priority DESC, nc.created_at LIMIT 1`,
+        [story.characterId],
+      );
+      if (genre) {
+        story.currentGenreId = genre.id;
+        await this.db.execute("UPDATE stories SET current_genre_id = $2 WHERE id = $1", [story.id, genre.id]);
+      }
       const character = await this.getCharacter(story.characterId);
       const greetings = character ? [character.firstMessage, ...character.alternateGreetings].filter((g) => g.trim()) : [];
       if (greetings.length) {
@@ -207,7 +220,7 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "tone" | "moods" | "thoughtsFocus" | "forms">>,
+    fields: Partial<Pick<Story, "title" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
@@ -215,6 +228,7 @@ export class Repo {
       authorNote: "author_note",
       personaId: "persona_id",
       currentLocationId: "current_location_id",
+      currentGenreId: "current_genre_id",
       tone: "tone",
       moods: "moods",
       thoughtsFocus: "thoughts_focus",
@@ -497,6 +511,7 @@ export class Repo {
 
   async deleteCard(id: string): Promise<void> {
     await this.db.execute("UPDATE stories SET current_location_id = NULL WHERE current_location_id = $1", [id]);
+    await this.db.execute("UPDATE stories SET current_genre_id = NULL WHERE current_genre_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cards WHERE card_id = $1", [id]);
     await this.db.execute("DELETE FROM character_cards WHERE card_id = $1", [id]);
     await this.db.execute("DELETE FROM narrative_cards WHERE id = $1", [id]);
@@ -577,6 +592,7 @@ interface StoryRow {
   character_id: string | null;
   persona_id: string | null;
   current_location_id: string | null;
+  current_genre_id?: string | null;
   author_note: string;
   tone: string;
   moods: string;
@@ -671,6 +687,7 @@ const toStory = (r: StoryRow): Story => ({
   characterId: r.character_id,
   personaId: r.persona_id,
   currentLocationId: r.current_location_id,
+  currentGenreId: r.current_genre_id ?? null,
   authorNote: r.author_note,
   tone: r.tone ?? "",
   moods: parseMoods(r.moods),

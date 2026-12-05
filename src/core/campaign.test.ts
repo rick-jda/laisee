@@ -125,7 +125,7 @@ describe("campaignPlan", () => {
   });
 
   it("names what is still missing", () => {
-    expect(missingParts([card("premise", "P")])).toHaveLength(3);
+    expect(missingParts([card("premise", "P")])).toHaveLength(4);
   });
 });
 

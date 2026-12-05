@@ -10,6 +10,7 @@ export interface StoryExportInput {
     title: string;
     authorNote: string;
     currentLocationId: string | null;
+    currentGenreId?: string | null;
     createdAt: number;
     tone?: string;
     moods?: Record<string, string>;
@@ -53,6 +54,7 @@ export function storyToMarkdown(input: StoryExportInput): string {
  */
 export function storyToJson(input: StoryExportInput): string {
   const location = input.cards.find((c) => c.id === input.story.currentLocationId);
+  const genre = input.cards.find((c) => c.id === input.story.currentGenreId);
   return JSON.stringify(
     {
       format: STORY_EXPORT_FORMAT,
@@ -70,6 +72,7 @@ export function storyToJson(input: StoryExportInput): string {
         }),
       ),
       currentLocation: location?.title ?? null,
+      genre: genre?.title ?? null,
       messages: input.messages.map((m) => ({
         role: m.role,
         text: m.swipes[m.activeSwipe] ?? "",

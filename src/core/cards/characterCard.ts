@@ -225,7 +225,8 @@ export function toCardV2(character: Character, lore: NarrativeCard[]): Record<st
         insertion_order: c.priority,
         name: c.title,
         comment: c.title,
-        constant: c.activation === "always",
+        // A genre card is the story's frame, so other apps get it as an always-on entry.
+        constant: c.activation === "always" || (c.type === "genre" && c.activation === "current"),
         id: i,
       })),
     };

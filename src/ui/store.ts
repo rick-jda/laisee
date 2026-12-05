@@ -11,6 +11,7 @@ import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
+import { missingStarterGenres } from "../core/genres";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
 import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { LibraryFilter } from "../core/library";
@@ -272,6 +273,10 @@ interface State {
   openStory(id: string): Promise<void>;
   updateStory(fields: Parameters<Awaited<ReturnType<typeof getRepo>>["updateStory"]>[1]): Promise<void>;
   setStoryCard(cardId: string, attached: boolean): Promise<void>;
+  /** Makes a genre card the open story's genre (attaching it first if needed); null is none. Takes effect on the next turn. */
+  setGenre(cardId: string | null): Promise<void>;
+  /** Adds the starter genre cards the library doesn't have yet. Returns how many were added. */
+  addStarterGenres(): Promise<number>;
   /** When the open story's scene arrived at its location, and the picture the player picked there (see core/locationImages). */
   sceneLook: SceneLook | null;
   /** Shows a variant of the current location ("main" for the main image) until something else is mentioned. */
@@ -880,13 +885,16 @@ export const useStore = create<State>((set, get) => {
     const repo = await getRepo();
     const story = await repo.createStory(plan.title, { characterId: NARRATOR_ID, personaId });
     let start: string | null = null;
+    let genre: string | null = null;
     for (const [i, c] of plan.cards.entries()) {
       const id = newId();
       await repo.saveCard({ ...c, id });
       await repo.setStoryCard(story.id, id, true);
       if (i === plan.startIndex) start = id;
+      if (c.type === "genre" && !genre) genre = id;
     }
     if (start) await repo.updateStory(story.id, { currentLocationId: start });
+    if (genre) await repo.updateStory(story.id, { currentGenreId: genre });
     if (plan.opening) await repo.addMessage(story.id, "assistant", plan.opening, null);
     return story.id;
   }
@@ -1461,6 +1469,35 @@ export const useStore = create<State>((set, get) => {
       else ids.delete(cardId);
       set({ storyCardIds: [...ids] });
       if (!attached && story.currentLocationId === cardId) await get().updateStory({ currentLocationId: null });
+      if (!attached && story.currentGenreId === cardId) await get().updateStory({ currentGenreId: null });
+      // The first genre attached to a story without one becomes its genre.
+      const card = get().cards.find((c) => c.id === cardId);
+      if (attached && card?.type === "genre" && card.activation === "current" && !story.currentGenreId) await get().updateStory({ currentGenreId: cardId });
+    },
+
+    async setGenre(cardId) {
+      const story = activeStory();
+      if (!story) return;
+      if (cardId && !get().storyCardIds.includes(cardId)) {
+        await (await getRepo()).setStoryCard(story.id, cardId, true);
+        set({ storyCardIds: [...get().storyCardIds, cardId] });
+      }
+      if (story.currentGenreId !== cardId) await get().updateStory({ currentGenreId: cardId });
+    },
+
+    async addStarterGenres() {
+      const repo = await getRepo();
+      const missing = missingStarterGenres(get().cards);
+      for (const g of missing) await repo.saveCard({ ...g, id: newId() });
+      await refresh.library();
+      set({
+        notice: {
+          text: missing.length
+            ? `Added ${missing.length} starter genre${missing.length === 1 ? "" : "s"}: ${missing.map((g) => g.title).join(", ")}.`
+            : "You have every starter genre already.",
+        },
+      });
+      return missing.length;
     },
 
     async deleteStory(id) {
@@ -1495,6 +1532,7 @@ export const useStore = create<State>((set, get) => {
         persona: personas.find((p) => p.id === story.personaId) ?? null,
         cards: cards.filter((c) => attached.has(c.id)),
         currentLocationId: story.currentLocationId,
+        currentGenreId: story.currentGenreId,
         history,
         authorNote: story.authorNote,
         tone: story.tone,

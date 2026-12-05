@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAY_AS_LIMIT, builderSystemPrompt, builderTurns, campaignPlan, playAsPlan, mergeCards, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
+import { PLAY_AS_LIMIT, builderSystemPrompt, builderTurns, campaignPlan, playAsPlan, mergeCards, roleOf, switchRole, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
 
 let n = 0;
 const id = () => `id${++n}`;
@@ -198,11 +198,34 @@ describe("main character and side characters", () => {
     expect(out[1]).toMatchObject({ kind: "npc", title: "Tamsin", content: "Tamsin text.\nPersonality: Gruff.", personality: "", keywords: ["Tamsin"] });
   });
 
-  it("lets a plain character with the same name, or main_character, update the main character", () => {
+  it("lets a plain character with the same name update the main character, and main_character add another", () => {
     expect(mergeCards([wren], [written("character", "wren")], id)).toEqual([{ ...wren, title: "wren", content: "wren text.", personality: "Gruff." }]);
-    const replaced = mergeCards([wren], [written("main_character", "Ash")], id);
-    expect(replaced).toHaveLength(1);
-    expect(replaced[0]).toMatchObject({ id: "w", kind: "character", title: "Ash" });
+    const two = mergeCards([wren], [written("main_character", "Ash")], id);
+    expect(two.map((c) => [c.kind, c.title])).toEqual([
+      ["character", "Wren"],
+      ["character", "Ash"],
+    ]);
+  });
+
+  it("moves a character between main and side when written under the other type", () => {
+    const side = mergeCards([wren], [written("side_character", "Wren")], id);
+    expect(side).toHaveLength(1);
+    expect(side[0]).toMatchObject({ id: "w", kind: "npc", title: "Wren" });
+  });
+
+  it("switches a card's role, keeping the personality in a side character's text", () => {
+    const side = switchRole({ ...wren, personality: "Dry." }, "side");
+    expect(side).toMatchObject({ kind: "npc", personality: "", keywords: ["Wren"] });
+    expect(side.content.endsWith("Personality: Dry.")).toBe(true);
+    expect(switchRole(side, "main")).toMatchObject({ kind: "character", keywords: [] });
+    expect(roleOf({ kind: "lore" })).toBeNull();
+  });
+
+  it("plans several main characters: the first opens the story, the rest join it", () => {
+    const plan = campaignPlan([wren, { ...wren, id: "a", title: "Ash", content: "A drifter." }, { id: "o", kind: "opening", title: "Opening scene", content: "Rain.", personality: "", keywords: [] }]);
+    expect(plan.character).toMatchObject({ name: "Wren", firstMessage: "Rain." });
+    expect(plan.mains.map((m) => [m.name, m.firstMessage])).toEqual([["Ash", ""]]);
+    expect(plan.title).toBe("Story with Wren and Ash");
   });
 
   it("makes the first plain character the main character", () => {

@@ -26,7 +26,7 @@ export type CastActivation = "always" | "keyword" | "off";
 export const CAST_ACTIVATIONS: CastActivation[] = ["keyword", "always", "off"];
 
 export const CAST_ACTIVATION_LABELS: Record<CastActivation, string> = {
-  keyword: "When their name comes up",
+  keyword: "When named",
   always: "Every reply",
   off: "Off for now",
 };

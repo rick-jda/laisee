@@ -409,8 +409,8 @@ button.pane-toggle:hover:not(:disabled) { color: var(--text); border-color: var(
 .cast-list .small-select { max-width: 11em; }
 .cast-list .avatar { flex: none; }
 /* A side character's settings share the line under their name. */
-.cast-list li.side > .link { flex-basis: 60%; }
-.cast-list li.side .small-select { flex: 1 1 0; max-width: none; min-width: 0; }
+.cast-list li.side > .link { flex: 1 0 calc(100% - 40px); }
+.cast-list li.side .small-select { flex: 1 1 6em; max-width: none; min-width: 6em; }
 .picker { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .picker fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin: 0; }
 .picker legend { font-size: 12px; color: var(--muted); padding: 0 4px; }

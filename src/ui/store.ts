@@ -387,6 +387,24 @@ export const useStore = create<State>((set, get) => {
   const activeStory = () => get().stories.find((s) => s.id === get().activeStoryId) ?? null;
 
   /**
+   * Saves a campaign's other main characters and puts them in the story. With
+   * no main character of its own yet (a Narrator story), the first of them
+   * becomes the story's first. Returns how many were added.
+   */
+  async function addCampaignMains(storyId: string, mains: Omit<Character, "id">[], hasFirst: boolean): Promise<number> {
+    const repo = await getRepo();
+    let first = hasFirst;
+    for (const m of mains) {
+      const made = await repo.importCharacter({ spec: "v2", character: m, lore: [] });
+      if (!first) {
+        await repo.updateStory(storyId, { characterId: made.id });
+        first = true;
+      } else await repo.saveCastEntry(storyId, { characterId: made.id, role: "main", activation: "always", keywords: [], priority: 0 });
+    }
+    return mains.length;
+  }
+
+  /**
    * Streams a reply into a message: a brand-new reply, a new alternative
    * (swipe), or more text on the end (continue). Returns the finished text,
    * or null if nothing came back.
@@ -1769,6 +1787,8 @@ export const useStore = create<State>((set, get) => {
         const side = await get().writeSideVersion(src);
         await repo.saveCharacter({ ...made, side: side.text, sideBasis: sideBasisOf(src) });
         storyId = await narratorStory(play, made.id);
+        // The other main characters still share the story, with no one in charge.
+        await addCampaignMains(storyId, campaignPlan(get().campaign.cards).mains, false);
         await absorbNpcCards();
         await Promise.all([refresh.library(), refresh.stories()]);
         set({ campaign: emptyCampaign() });
@@ -1796,6 +1816,7 @@ export const useStore = create<State>((set, get) => {
         // can pick one in the scene panel.
         const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
         storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: written?.id ?? null })).id;
+        await addCampaignMains(storyId, plan.mains, true);
       } else {
         storyId = await narratorStory(plan, personaId);
       }

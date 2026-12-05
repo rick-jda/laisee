@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ACTIVATION_INFO, ACTIVATIONS, CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type Expression, type NarrativeCard, type Persona } from "../../core/cards/types";
+import { activationLabel, activationsFor, CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type Expression, type NarrativeCard, type Persona } from "../../core/cards/types";
 import { cardsIn, characterRows, libraryLabel, type LibraryFilter } from "../../core/library";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, narratorFirst } from "../../core/narrator";
@@ -12,6 +12,7 @@ import { PersonaEditor } from "./PersonaEditor";
 import { ListIcon, PlusIcon, TilesIcon } from "./Icons";
 import { ShotsField } from "./ShotsView";
 import { shownImage } from "../../core/expressions";
+import { missingStarterGenres, STARTER_GENRES } from "../../core/genres";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -301,6 +302,7 @@ export function CardsView({
               {filter !== "character" && filter !== "persona" && (
                 <p className="muted small">Cards you attach to a story shape every reply. Attach them from the scene panel in a story.</p>
               )}
+              {(filter === "genre" || filter === "all") && <StarterGenres cards={cards} />}
               {(filter === "all" || filter === "persona") && (
                 <p className="muted small">A persona is the character you play. Pick one for each story under Playing as, in the scene panel.</p>
               )}
@@ -309,6 +311,21 @@ export function CardsView({
         </div>
       </div>
     </section>
+  );
+}
+
+/** Offers the starter genres the library doesn't have yet. */
+function StarterGenres({ cards }: { cards: NarrativeCard[] }) {
+  const missing = missingStarterGenres(cards);
+  if (!missing.length) return null;
+  const some = missing.length < STARTER_GENRES.length;
+  return (
+    <div className="starter-genres">
+      <p className="muted small">
+        A genre card sets the story's tropes, style and pacing. {some ? "Add the starter genres you don't have yet" : "Start with a few ready-made ones"}: {missing.map((g) => g.title).join(", ")}.
+      </p>
+      <button onClick={() => void useStore.getState().addStarterGenres()}>Add starter genres</button>
+    </div>
   );
 }
 
@@ -490,7 +507,7 @@ function CardEditor({
   const [keywordText, setKeywordText] = useState(card.keywords.join(", "));
   const [armed, setArmed] = useState(false);
   const update = (patch: Partial<NarrativeCard>) => setC((x) => ({ ...x, ...patch }));
-  const allowed = ACTIVATIONS.filter((a) => a !== "current" || c.type === "location");
+  const allowed = activationsFor(c.type);
 
   /** Saves what's typed so far (keeping a draft a draft) and opens the location's pictures. */
   const openPictures = async () => {
@@ -703,23 +720,30 @@ function CardEditor({
           onOpen={() => void openSprites()}
         />
       )}
-      <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />
+      {c.type !== "genre" && <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />}
       <div className="form two">
         <label>
           When it's sent
           <select value={c.activation} onChange={(e) => update({ activation: e.target.value as NarrativeCard["activation"] })}>
             {allowed.map((a) => (
               <option key={a} value={a}>
-                {ACTIVATION_INFO[a]}
+                {activationLabel(c.type, a)}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          Priority
-          <input title="When keyword cards compete for space, higher priority goes first." type="number" value={c.priority} onChange={(e) => update({ priority: Number(e.target.value) })} />
-        </label>
+        {c.type !== "genre" && (
+          <label>
+            Priority
+            <input title="When keyword cards compete for space, higher priority goes first." type="number" value={c.priority} onChange={(e) => update({ priority: Number(e.target.value) })} />
+          </label>
+        )}
       </div>
+      {c.type === "genre" && (
+        <p className="muted small">
+          A story can have several genres attached; pick the one in effect under Genre in the Scene pane, and swap it at any point. It goes near the top of the prompt, after the Rules and before the Premise, and the Tone switcher fine-tunes it for each scene.
+        </p>
+      )}
       {c.activation === "keyword" && (
         <label className="stack">
           Keywords <span className="muted small">(comma separated, whole words, any case)</span>

@@ -1,4 +1,4 @@
-export const CARD_TYPES = ["premise", "location", "lore", "npc", "item", "rule", "custom"] as const;
+export const CARD_TYPES = ["genre", "premise", "location", "lore", "npc", "item", "rule", "custom"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
 export const ACTIVATIONS = ["always", "keyword", "current", "off"] as const;
@@ -44,7 +44,12 @@ export interface CardLink {
 }
 
 export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; defaultActivation: Activation }> = {
-  premise: { label: "Premise", hint: "The story's setup, tone and genre.", defaultActivation: "always" },
+  genre: {
+    label: "Genre",
+    hint: "The story's tropes, prose style and pacing. Sent with every reply while it's the story's genre.",
+    defaultActivation: "current",
+  },
+  premise: { label: "Premise", hint: "The story's setup and tone.", defaultActivation: "always" },
   location: { label: "Location", hint: "A place: what it looks like, who is there, the mood.", defaultActivation: "current" },
   lore: { label: "Lore", hint: "World facts, history, magic, factions.", defaultActivation: "keyword" },
   npc: { label: "NPC", hint: "A side character the main character may meet.", defaultActivation: "keyword" },
@@ -59,6 +64,17 @@ export const ACTIVATION_INFO: Record<Activation, string> = {
   current: "Sent while it's the current location",
   off: "Off",
 };
+
+/** How a card can be switched on: a genre is only ever the story's current genre or off; "current" is for locations and genres. */
+export function activationsFor(type: CardType): Activation[] {
+  if (type === "genre") return ["current", "off"];
+  return ACTIVATIONS.filter((a) => a !== "current" || type === "location");
+}
+
+/** What an activation means for a card of this type. */
+export function activationLabel(type: CardType, a: Activation): string {
+  return type === "genre" && a === "current" ? "Sent while it's the story's genre" : ACTIVATION_INFO[a];
+}
 
 export interface Character {
   id: string;

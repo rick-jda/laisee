@@ -24,6 +24,8 @@ export interface PromptInput {
   /** Every card attached to the story; the builder decides which are sent. */
   cards: NarrativeCard[];
   currentLocationId: string | null;
+  /** The story's current genre card; none sends no genre. */
+  currentGenreId?: string | null;
   /** Chat history, oldest first, ending with the player's newest message. */
   history: { role: Role; content: string }[];
   authorNote: string;
@@ -138,10 +140,13 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   add("Cast", castSection(castNames(input.character, input.persona, input.cards)));
   // 1e. Lead: the player's newest turn sets the direction.
   add("Lead", LEAD_INSTRUCTION);
-  // 2. Rules and 3. premise
+  // 2. Rules, 2b. genre and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
   if (rules.length) add("Rules", `## Rules\n${rules.map((c) => `- ${c.content.trim()}`).join("\n")}`);
+  // The genre frames everything below it; the Tone line later refines it for the scene.
+  const genre = input.currentGenreId ? cards.find((c) => c.id === input.currentGenreId && c.type === "genre" && c.activation === "current") : undefined;
+  if (genre) add(`Genre: ${genre.title}`, `## Genre: ${genre.title}\n${genre.content}`);
   for (const c of always("premise")) add(`Premise: ${c.title}`, `## Premise\n${c.content}`);
   // 4. Character
   const ch = input.character;

@@ -29,7 +29,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const chronicleEvery = useStore((s) => s.chronicleEvery);
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
-  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, attachAsNpc } = useStore.getState();
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, attachAsNpc, setGenre, addStarterGenres } = useStore.getState();
   const [linking, setLinking] = useState<string | null>(null);
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
@@ -38,6 +38,11 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const locations = cards.filter((c) => c.type === "location" && attached.has(c.id));
   const attachedCards = cards.filter((c) => attached.has(c.id));
   const currentLocation = locations.find((c) => c.id === story.currentLocationId);
+  // Genres: the story's own first, then the rest of the library's, which join the story when picked.
+  const genres = cards.filter((c) => c.type === "genre" && c.activation === "current");
+  const storyGenres = genres.filter((c) => attached.has(c.id));
+  const otherGenres = genres.filter((c) => !attached.has(c.id));
+  const currentGenre = storyGenres.find((c) => c.id === story.currentGenreId);
   // Characters and personas that can join as NPCs: not the story's own character, not who you're playing.
   const castCharacters = characters.filter((c) => !isNarrator(c.id) && c.id !== story.characterId);
   const castPersonas = personas.filter((p) => p.id !== story.personaId);
@@ -96,6 +101,45 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         <button className="link small" onClick={() => setView({ name: "cards", create: "persona", attachTo: story.id })}>
           New persona
         </button>
+      </section>
+
+      <section>
+        <h2>Genre</h2>
+        <select
+          aria-label="Genre"
+          className={currentGenre ? "in-effect" : undefined}
+          title={currentGenre ? `In effect: ${currentGenre.title} is sent with every reply` : undefined}
+          value={currentGenre?.id ?? ""}
+          onChange={(e) => void setGenre(e.target.value || null)}
+        >
+          <option value="">None</option>
+          {storyGenres.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+          {otherGenres.length > 0 && (
+            <optgroup label="Add from your library">
+              {otherGenres.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        {currentGenre ? (
+          <button className="link small" onClick={() => setView({ name: "cards", id: currentGenre.id })}>
+            Edit {currentGenre.title}
+          </button>
+        ) : genres.length === 0 ? (
+          <p className="muted small">
+            A genre sets the story's tropes, style and pacing.{" "}
+            <button className="link small" onClick={() => void addStarterGenres()}>
+              Add starter genres
+            </button>
+          </p>
+        ) : null}
       </section>
 
       <section>

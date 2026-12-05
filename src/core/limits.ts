@@ -13,6 +13,8 @@ const DESKTOP_LIMITS = {
   "character.postHistoryInstructions": 800,
   persona: 1500,
   premise: 2000,
+  // Sent with every reply while it is the story's genre, so kept short.
+  genre: 800,
   npc: 1500,
   location: 1200,
   lore: 1000,

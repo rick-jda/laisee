@@ -113,13 +113,15 @@ const isPicture = (image: string | undefined): image is string => !!image && ima
  * A Form with a main picture of its own stands on its own: a mood it has no
  * picture for shows that main picture, not the default card's picture for the
  * same mood (a Nun's "angry" falls back to the Nun, not the Farmgirl's angry).
- * Its own pictures still keep the default's "also matches" words. A Form with
- * no main picture of its own (empty, or "No image") borrows the default's, as
- * mergeLooks does.
+ * A mood it set to "No image" counts as having no picture, so it shows the main
+ * picture too, as a mood with no picture does on the default form. Its own
+ * pictures still keep the default's "also matches" words. A Form with no main
+ * picture of its own (empty, or "No image") borrows the default's, as
+ * mergeLooks does, and there "No image" on a mood still hides the default's.
  */
 export function formLooks(own: Expression[] | undefined, ownMain: string | undefined, base: Expression[] | undefined): Expression[] {
   const merged = mergeLooks(own, base);
-  return isPicture(ownMain) ? merged.slice(0, (own ?? []).length) : merged;
+  return isPicture(ownMain) ? merged.slice(0, (own ?? []).length).filter((e) => isPicture(e.image)) : merged;
 }
 
 /** True when a Form's moods fall back to its own main picture rather than the default card's moods. */

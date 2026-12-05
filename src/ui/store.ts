@@ -37,6 +37,7 @@ const TEXT_SIZE = "textSize";
 const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
+const HIDDEN_REROLL = "hiddenReroll";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const SCENE_PANE = "scenePaneOpen";
 const CARDS_LAYOUT = "cardsLayout";
@@ -193,6 +194,14 @@ interface State {
   thoughtsSpoiler: boolean;
   thoughtsPlace: ThoughtsPlace;
   setThoughts(patch: { on?: boolean; spoiler?: boolean; place?: ThoughtsPlace }): Promise<void>;
+  /**
+   * Hidden reroll: each reply to a new player turn is written twice and only the
+   * second is shown. The first is thrown away unseen and never saved. On by default.
+   */
+  hiddenReroll: boolean;
+  /** True while the thrown-away first pass of a hidden reroll is being written. */
+  hiddenPass: boolean;
+  setHiddenReroll(on: boolean): Promise<void>;
   /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
@@ -349,7 +358,7 @@ export const useStore = create<State>((set, get) => {
    * (swipe), or more text on the end (continue). Returns the finished text,
    * or null if nothing came back.
    */
-  async function generate(target: Message, mode: "new" | "swipe" | "continue"): Promise<string | null> {
+  async function generate(target: Message, mode: "new" | "swipe" | "continue", hiddenReroll = false): Promise<string | null> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) {
       set({ error: "Connect a model first." });
@@ -392,6 +401,17 @@ export const useStore = create<State>((set, get) => {
     try {
       // With thoughts on, leave room for the block after a full-length reply.
       const room = { ...profile, maxTokens: profile.maxTokens + extraReplyTokens() };
+      // Hidden reroll: the same prompt is answered once in the background and the answer
+      // dropped unseen. It never reaches the bubble, the database or anything that reads
+      // replies (thoughts, moods, choices, Forms, shots, scene moves, the chronicle).
+      if (hiddenReroll) {
+        set({ hiddenPass: true });
+        try {
+          for await (const piece of streamChat(room, prompt.turns, { fetch: httpFetch, signal: abort.signal })) void piece;
+        } finally {
+          set({ hiddenPass: false });
+        }
+      }
       for await (const piece of streamChat(room, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
         added += piece;
         // Repaint at most once per frame while tokens pour in.
@@ -897,6 +917,8 @@ export const useStore = create<State>((set, get) => {
     textSize: "medium",
     thoughtsOn: false,
     thoughtsSpoiler: false,
+    hiddenReroll: true,
+    hiddenPass: false,
     thoughtsPlace: "composer",
     scenePaneOpen: true,
     toneMoodShown: true,
@@ -921,7 +943,7 @@ export const useStore = create<State>((set, get) => {
     async init() {
       try {
         const repo = await getRepo();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -946,6 +968,7 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(CARDS_LAYOUT),
           repo.getSetting(VN_FADE),
           repo.getSetting(SHOT_SHAPE),
+          repo.getSetting(HIDDEN_REROLL),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -953,6 +976,7 @@ export const useStore = create<State>((set, get) => {
           textSize: textSize === "small" || textSize === "large" ? textSize : "medium",
           thoughtsOn: thoughtsOn === "1",
           thoughtsSpoiler: thoughtsSpoiler === "1",
+          hiddenReroll: hiddenReroll !== "0",
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
           scenePaneOpen: scenePane !== "0",
@@ -1097,6 +1121,11 @@ export const useStore = create<State>((set, get) => {
         ...(patch.spoiler !== undefined ? { thoughtsSpoiler: patch.spoiler } : {}),
         ...(patch.place !== undefined ? { thoughtsPlace: patch.place } : {}),
       });
+    },
+
+    async setHiddenReroll(on) {
+      await (await getRepo()).setSetting(HIDDEN_REROLL, on ? "1" : "0");
+      set({ hiddenReroll: on });
     },
 
     async setImageSettings(patch) {
@@ -1507,7 +1536,7 @@ export const useStore = create<State>((set, get) => {
 
       const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
       set({ messages: [...get().messages, reply] });
-      const written = await generate(reply, "new");
+      const written = await generate(reply, "new", get().hiddenReroll);
       await refresh.stories();
       if (written) await afterReply(text, written, terms);
       else if (terms.length) await afterReply(text, null, terms);

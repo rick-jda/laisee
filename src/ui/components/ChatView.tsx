@@ -26,6 +26,7 @@ const PORTRAIT = 72;
 export function ChatView() {
   const messages = useStore((s) => s.messages);
   const streamingId = useStore((s) => s.streamingId);
+  const hiddenPass = useStore((s) => s.hiddenPass);
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
   const characters = useStore((s) => s.characters);
   const character = story ? storyCharacter(story.characterId, characters) : null;
@@ -235,7 +236,7 @@ export function ChatView() {
                     </div>
                   ) : (
                     <div className="bubble">
-                      {text ? <RichText text={text} /> : live ? <span className="typing">…</span> : null}
+                      {text ? <RichText text={text} /> : live ? <span className="typing">{hiddenPass ? "Thinking…" : "…"}</span> : null}
                       {live && text && <span className="caret" />}
                     </div>
                   )}

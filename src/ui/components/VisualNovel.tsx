@@ -36,6 +36,7 @@ import { RpgChoices } from "./RpgChoices";
 export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const messages = useStore((s) => s.messages);
   const streamingId = useStore((s) => s.streamingId);
+  const hiddenPass = useStore((s) => s.hiddenPass);
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
   const characters = useStore((s) => s.characters);
   const personas = useStore((s) => s.personas);
@@ -171,7 +172,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
         <>
           {(lead || isUser) && <RichText text={lead || text} loose />}
           {lead && (text || live) && "\n\n"}
-          {!isUser && text ? <RichText text={text} /> : !text && live ? <span className="typing">…</span> : null}
+          {!isUser && text ? <RichText text={text} /> : !text && live ? <span className="typing">{hiddenPass ? "Thinking…" : "…"}</span> : null}
         </>
       )}
       {live && text && <span className="caret" />}

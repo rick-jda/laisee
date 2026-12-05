@@ -136,19 +136,25 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
     }
     const main = spriteLook(character && withForm(character, forms.now[character.id]), replyRaw, character ? (story.moods[character.id] ?? "") : "");
     const attached = new Set(storyCardIds);
+    const lookOf = (c: (typeof cards)[number]) => {
+      const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
+      return looksInForm(npcLooks(c, characters, personas), src, forms.now[c.id]);
+    };
+    // The story's other main characters always stand on the stage, beside the first, with the face the reply's tag gives them.
+    const mains = cards
+      .filter((c) => c.castMain && attached.has(c.id))
+      .map((c) => ({ key: `main:${c.id}`, name: c.title, ...spriteLook({ ...lookOf(c), name: c.title }, replyRaw, story.moods[c.id] ?? "", false), role: "main" as const }))
+      .filter((f) => f.image);
     const npcs = npcsOnStage(
-      cards.filter((c) => attached.has(c.id)),
+      cards.filter((c) => attached.has(c.id) && !c.castMain),
       lastReply ? fillMacros(messageText(lastReply), names) : "",
     )
-      .map((c) => {
-        const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
-        const looks = looksInForm(npcLooks(c, characters, personas), src, forms.now[c.id]);
-        return { key: `npc:${c.id}`, name: c.title, ...spriteLook(looks, "", story.moods[c.id] ?? ""), role: "npc" as const };
-      })
+      .map((c) => ({ key: `npc:${c.id}`, name: c.title, ...spriteLook(lookOf(c), "", story.moods[c.id] ?? ""), role: "npc" as const }))
       .filter((f) => f.image);
     // NPCs stand either side of the main character: the first on the left, the second on the right.
     if (npcs[0]) out.push(npcs[0]);
     if (main.image && character) out.push({ key: `main:${character.id}`, name: character.name, ...main, role: "main" });
+    out.push(...mains);
     if (npcs[1]) out.push(npcs[1]);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps

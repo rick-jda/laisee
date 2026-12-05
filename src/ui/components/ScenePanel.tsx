@@ -32,7 +32,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
   const cast = useStore((s) => s.cast);
-  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, setGenre, addStarterGenres } = useStore.getState();
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres } = useStore.getState();
   const [adding, setAdding] = useState<string | null>(null);
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
@@ -49,6 +49,35 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const otherGenres = genres.filter((c) => !attached.has(c.id));
   const currentGenre = storyGenres.find((c) => c.id === story.currentGenreId);
   const player = characters.find((c) => c.id === story.personaId);
+  const firstMain = isNarrator(story.characterId) ? null : characters.find((c) => c.id === story.characterId);
+  const mainRows = [...(firstMain ? [firstMain] : []), ...cast.flatMap((e) => (e.role === "main" ? characters.filter((c) => c.id === e.characterId) : []))];
+  const sideRows = cast.filter((e) => e.role !== "main");
+  // Who can join as a main character: anyone not a main already (a side character moves up).
+  const mainAddable = characters.filter((c) => !isNarrator(c.id) && !mainRows.some((m) => m.id === c.id));
+  const roleSelect = (c: { id: string; name: string }, role: "main" | "side") => (
+    <select
+      className="small-select"
+      aria-label={`${c.name}'s role`}
+      value={role}
+      disabled={role === "main" && mainRows.length < 2 && c.id === story.characterId}
+      title={role === "main" && mainRows.length < 2 && c.id === story.characterId ? "Add another main character first" : undefined}
+      onChange={(ev) => {
+        const next = ev.target.value as "main" | "side";
+        void run(c.id, () => setCastRole(c.id, next));
+      }}
+    >
+      <option value="main">Main character</option>
+      <option value="side">Side character</option>
+    </select>
+  );
+  const run = async (id: string, fn: () => Promise<void>) => {
+    setAdding(id);
+    try {
+      await fn();
+    } finally {
+      setAdding(null);
+    }
+  };
   // Characters who can join as side characters: not the main character, not who you're playing, not already in.
   const addable = characters.filter((c) => !isNarrator(c.id) && c.id !== story.characterId && c.id !== story.personaId && !cast.some((e) => e.characterId === c.id));
   const add = async (id: string) => {
@@ -84,6 +113,47 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
       </div>
       <ViewSwitch />
       <section>
+        <h2>Main characters</h2>
+        {mainRows.length === 0 ? (
+          <p className="muted small">None: the Narrator tells the story. Main characters are sent in full with every reply.</p>
+        ) : (
+          <ul className="cast-list">
+            {mainRows.map((c) => {
+              const card = cards.find((x) => x.id === c.id && x.cast);
+              return (
+                <li key={c.id}>
+                  {card ? <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} /> : <Avatar src={c.avatar} name={c.name} size={22} />}
+                  <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
+                    {c.name}
+                  </button>
+                  {roleSelect(c, "main")}
+                  {mainRows.length > 1 && (
+                    <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeMain(c.id)}>
+                      ✕
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {mainRows.length > 1 && <p className="muted small">No one leads: the built-in storyteller prompt voices them all, with each card's own prompt in its section.</p>}
+        {mainAddable.length > 0 && (
+          <select aria-label="Add a main character" value="" disabled={adding !== null} onChange={(ev) => {
+              const id = ev.target.value;
+              if (id) void run(id, () => addMain(id));
+            }}>
+            <option value="">{mainRows.length ? "Add a main character…" : "Add a main character (replaces the Narrator)…"}</option>
+            {mainAddable.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </section>
+
+      <section>
         <h2>Playing as</h2>
         <select
           aria-label="Playing as"
@@ -113,16 +183,16 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
 
       <section>
         <h2>Side characters</h2>
-        {cast.length === 0 ? (
+        {sideRows.length === 0 ? (
           <p className="muted small">None yet. Side characters are sent with their short Side Character Mode text.</p>
         ) : (
           <ul className="cast-list">
-            {cast.map((e) => {
+            {sideRows.map((e) => {
               const c = characters.find((x) => x.id === e.characterId);
               const card = cards.find((x) => x.id === e.characterId && x.cast);
               if (!c) return null;
               return (
-                <li key={e.characterId}>
+                <li key={e.characterId} className="side">
                   {card && <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} />}
                   <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
                     {c.name}
@@ -148,6 +218,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
                       </option>
                     ))}
                   </select>
+                  {roleSelect(c, "side")}
                   <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeFromCast(c.id)}>
                     ✕
                   </button>

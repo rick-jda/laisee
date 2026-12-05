@@ -48,9 +48,9 @@ export const MAX_EXPRESSIONS = 40;
 /** Longest expression name, in characters. */
 export const EXPRESSION_NAME_LIMIT = 24;
 
-const FACE_RE = new RegExp(`<${FACE_TAG}>\\s*([^<>\\n]{0,80}?)\\s*</${FACE_TAG}>[ \\t]*\\n?`, "gi");
+const FACE_RE = new RegExp(`<${FACE_TAG}>\\s*([^<>\\n]{0,240}?)\\s*</${FACE_TAG}>[ \\t]*\\n?`, "gi");
 // The model forgot the closing tag but ended the line: "<laisee-face>smug\n".
-const OPEN_LINE_RE = new RegExp(`^\\s*<${FACE_TAG}>\\s*([^<>\\n]{1,80}?)\\s*\\n`, "i");
+const OPEN_LINE_RE = new RegExp(`^\\s*<${FACE_TAG}>\\s*([^<>\\n]{1,240}?)\\s*\\n`, "i");
 // Still streaming in: an opening tag with no line break after it yet.
 const STREAMING_RE = new RegExp(`^\\s*<${FACE_TAG}>[^\\n]*$`, "i");
 
@@ -73,6 +73,20 @@ export function stripFace(raw: string): { text: string; face: string } {
   // The first few characters of the tag, before it can be recognised: "<laisee-f".
   else if (new RegExp(`^\\s*<${prefixPattern(FACE_TAG)}$`, "i").test(text)) text = "";
   return { text: text.replace(/^\s+/, ""), face };
+}
+
+/**
+ * With several main characters the tag names each one's expression:
+ * "Ana: smug; Ben: none". Returns the part for `name`. A tag without names
+ * belongs to the story's first main character, so `whole` says whether
+ * that's who is asking.
+ */
+export function faceFor(face: string, name: string | undefined, whole = true): string {
+  const pairs = [...face.matchAll(/([^:;,]+?)\s*:\s*([^;]*)/g)];
+  if (!pairs.length) return whole ? face : "";
+  const want = (name ?? "").trim().toLowerCase();
+  const hit = pairs.find((p) => p[1]!.trim().toLowerCase() === want);
+  return hit ? hit[2]!.trim() : "";
 }
 
 /** The tag as stored and sent to the model. */
@@ -244,12 +258,12 @@ function moodPhrases(text: string): string[] {
  * no portrait at all.
  */
 export function portraitFor(
-  character: (Pick<Character, "id" | "avatar" | "expressions"> & { sprites?: Expression[] }) | null | undefined,
+  character: (Pick<Character, "id" | "avatar" | "expressions"> & { sprites?: Expression[]; name?: string }) | null | undefined,
   raw: string | null | undefined,
   playerMood = "",
 ): string {
   if (!character) return "";
-  const named = raw ? stripFace(raw).face : "";
+  const named = raw ? faceFor(stripFace(raw).face, character.name) : "";
   // "none" means the model found no close expression, so the main portrait shows.
   const face = expressionKeyword(named) === NO_FACE ? "" : named;
   const hit = findExpression(character, playerMood) ?? findExpression(character, face) ?? viaSprite(character, face);
@@ -274,6 +288,23 @@ export function expressionInstruction(names: string[]): string {
     `Start every reply with a hidden tag naming {{char}}'s facial expression at that moment, chosen from this list: ${names.join(", ")}. Use exactly this format on its own line:`,
     faceTag(names[0] ?? "neutral"),
     `Pick the one that fits best. If none of them is close to how {{char}} looks right now, write ${faceTag(NO_FACE)} instead of forcing a poor match. {{user}} never sees the tag, so never mention it in the story.`,
+  ].join("\n");
+}
+
+/**
+ * The Expression section when a story has several main characters: one tag
+ * naming each of them who appears in the reply, each from their own list.
+ */
+export function expressionInstructionFor(people: { name: string; faces: string[] }[]): string {
+  const withFaces = people.filter((p) => p.faces.length);
+  const example = withFaces.map((p) => `${p.name}: ${p.faces[0]}`).join("; ");
+  return [
+    "## Expression",
+    `Start every reply with one hidden tag naming the facial expression of each of these characters who appears in the reply, chosen from their own list:`,
+    ...withFaces.map((p) => `- ${p.name}: ${p.faces.join(", ")}`),
+    "Use exactly this format on its own line, each name followed by a colon, separated by semicolons:",
+    faceTag(example),
+    `If none on someone's list is close to how they look right now, write ${NO_FACE} for them. {{user}} never sees the tag, so never mention it in the story.`,
   ].join("\n");
 }
 

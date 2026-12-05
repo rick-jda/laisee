@@ -1,6 +1,6 @@
 import type { Character, Expression, NarrativeCard, SpriteFrame } from "./cards/types";
 import { frameFor } from "./framing";
-import { actionText, expressionKeyword, findExpression, NO_FACE, shownImage, stripFace, usableExpressions } from "./expressions";
+import { actionText, expressionKeyword, faceFor, findExpression, NO_FACE, shownImage, stripFace, usableExpressions } from "./expressions";
 import { matchesKeywords } from "./keywords";
 import { isNarrator } from "./narrator";
 
@@ -59,9 +59,9 @@ export function spriteFor(character: HasLooks | null | undefined, raw: string | 
 }
 
 /** As spriteFor, with the picture's framing: a variant's own, else the main sprite's. */
-export function spriteLook(character: HasLooks | null | undefined, raw: string | null | undefined, playerMood = ""): SpriteLook {
+export function spriteLook(character: (HasLooks & { name?: string }) | null | undefined, raw: string | null | undefined, playerMood = "", whole = true): SpriteLook {
   if (!character || isNarrator(character.id)) return { image: "", frame: null };
-  const named = raw ? stripFace(raw).face : "";
+  const named = raw ? faceFor(stripFace(raw).face, character.name, whole) : "";
   const face = expressionKeyword(named) === NO_FACE ? "" : named;
   const hit = findSprite(character, playerMood) ?? findSprite(character, face);
   return lookOf(character, hit);

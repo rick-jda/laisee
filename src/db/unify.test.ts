@@ -109,4 +109,19 @@ describe("moving personas and NPC cards into Characters", () => {
     await r.deleteCharacter(c.id);
     expect(await r.listCast(story.id)).toEqual([]);
   });
+
+  it("keeps a main role and adds a new main's greetings to the opening", async () => {
+    const { r } = setup();
+    const a = await r.importCharacter({ ...mira, character: { ...mira.character, name: "Ana", firstMessage: "{{char}} waves.", alternateGreetings: [] } });
+    const b = await r.importCharacter({ ...mira, character: { ...mira.character, name: "Ben", firstMessage: "{{char}} nods.", alternateGreetings: ["{{char}} yawns."] } });
+    const story = await r.createStory("Two", { characterId: a.id });
+    await r.saveCastEntry(story.id, { characterId: b.id, role: "main", activation: "always", keywords: [], priority: 0 });
+    expect(await r.listCast(story.id)).toEqual([{ characterId: b.id, role: "main", activation: "always", keywords: [], priority: 0 }]);
+    expect(await r.addMainGreetings(story.id, "Ana", b)).toBe(true);
+    const [opening] = await r.listMessages(story.id);
+    expect(opening!.swipes).toEqual(["Ana waves.", "Ben nods.", "Ben yawns."]);
+    // Once the story has moved on, the opening stays as it is.
+    await r.addMessage(story.id, "user", "Hi", opening!.id);
+    expect(await r.addMainGreetings(story.id, "Ana", b)).toBe(false);
+  });
 });

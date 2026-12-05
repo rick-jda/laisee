@@ -11,7 +11,10 @@ import { cutSide, sideSource, sideText } from "./side";
  * - the character the player plays (stories.player_id), sent every reply as
  *   their Side Character Mode text, so it stays short;
  * - side characters (story_cast), sent as their Side Character Mode text when
- *   their name comes up, on every reply, or not at all for now.
+ *   their name comes up, on every reply, or not at all for now;
+ * - more main characters (story_cast, role "main"), sent in full every reply
+ *   like the first. None of them leads: with several, the built-in storyteller
+ *   prompt voices them all (see promptBuilder).
  *
  * Side characters reach the rest of the app as NPC cards made on the fly
  * (castCard): linked to the character, with the character's id as the card's,
@@ -28,9 +31,11 @@ export const CAST_ACTIVATION_LABELS: Record<CastActivation, string> = {
   off: "Off for now",
 };
 
-/** A side character in a story. */
+/** A side character in a story, or a main character after the first. */
 export interface CastEntry {
   characterId: string;
+  /** "main" for a main character after the story's first one; missing is a side character. */
+  role?: "main";
   activation: CastActivation;
   /** More words that bring them in, besides their name. */
   keywords: string[];
@@ -53,11 +58,12 @@ export function castCard(entry: CastEntry, c: Character): NarrativeCard {
     type: "npc",
     title: c.name.trim(),
     content: sideCardText(c),
-    activation: entry.activation,
+    activation: entry.role === "main" ? "always" : entry.activation,
     keywords,
     priority: entry.priority,
     link: { kind: "character", id: c.id, basis: "" },
     cast: true,
+    ...(entry.role === "main" ? { castMain: true } : {}),
   };
 }
 
@@ -120,4 +126,18 @@ export function simpleCharacter(id: string, name: string, description: string): 
     avatar: "",
     sourceData: {},
   };
+}
+
+/** The story's main characters after the first, in the order they were added. */
+export function moreMains(cast: CastEntry[], characters: Character[]): Character[] {
+  return cast.flatMap((e) => {
+    const c = e.role === "main" ? characters.find((x) => x.id === e.characterId) : undefined;
+    return c ? [c] : [];
+  });
+}
+
+/** Names joined for shared text: "Ana", "Ana and Ben", "Ana, Ben and Cid". */
+export function joinNames(names: string[]): string {
+  const list = names.map((n) => n.trim()).filter(Boolean);
+  return list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 }

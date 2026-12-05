@@ -39,6 +39,8 @@ export interface NarrativeCard {
    * character's. Never saved, and left out of the Library.
    */
   cast?: boolean;
+  /** A main character after the story's first one (see core/storyCast): sent in full, every reply. */
+  castMain?: boolean;
 }
 
 /** The character card or persona a linked NPC follows. */

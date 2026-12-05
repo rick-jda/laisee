@@ -6,7 +6,7 @@ import { builderTurns, campaignPlan, GREETING, normalizeCampaignCard, mergeCards
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
-import { asPlayer, castCards, moreMains, type CastEntry } from "../core/storyCast";
+import { asPlayer, castCards, moreMains, playerInForm, type CastEntry } from "../core/storyCast";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
@@ -532,7 +532,15 @@ export const useStore = create<State>((set, get) => {
   function storyFormTargets(story: Story): FormTarget[] {
     const { characters, cards, storyCardIds } = get();
     const attached = new Set(storyCardIds);
-    return formTargetsFor(storyCharacter(story.characterId, characters), cards.filter((c) => attached.has(c.id)), characters, isNarrator);
+    const player = story.personaId ? (characters.find((c) => c.id === story.personaId) ?? null) : null;
+    return formTargetsFor(storyCharacter(story.characterId, characters), cards.filter((c) => attached.has(c.id)), characters, isNarrator, player);
+  }
+
+  /** The player's character as the prompt sends them: in the Form they're in now (see core/storyCast). */
+  function playerNow(story: Story, targets: FormTarget[], forms: FormMap): Persona | null {
+    const persona = get().personas.find((p) => p.id === story.personaId) ?? null;
+    const t = persona ? targets.find((x) => x.player && x.id === persona.id) : undefined;
+    return t ? playerInForm(t.character, forms[t.id]) : persona;
   }
 
   /** Runs fn as if the given message (and anything after it) weren't in the chat yet. */
@@ -1644,7 +1652,7 @@ export const useStore = create<State>((set, get) => {
     },
 
     previewPrompt(extraUserText) {
-      const { profiles, activeProfileId, characters, personas, cards, storyCardIds, messages, chronicle } = get();
+      const { profiles, activeProfileId, characters, cards, storyCardIds, messages, chronicle } = get();
       const story = activeStory();
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (!story || !profile) return null;
@@ -1655,13 +1663,14 @@ export const useStore = create<State>((set, get) => {
       if (extraUserText) history.push({ role: "user", content: extraUserText });
       const formTargets = storyFormTargets(story);
       const shown = messages.filter((m) => m.id !== get().streamingId);
+      const formsNowMap = formsNow(shown.map(messageForms), story.forms, formTargets);
       return buildPrompt({
         formTargets,
-        forms: formsNow(shown.map(messageForms), story.forms, formTargets),
+        forms: formsNowMap,
         formPicks: story.forms,
         character: storyCharacter(story.characterId, characters),
         mains: moreMains(get().cast, characters),
-        persona: personas.find((p) => p.id === story.personaId) ?? null,
+        persona: playerNow(story, formTargets, formsNowMap),
         cards: cards.filter((c) => attached.has(c.id)),
         currentLocationId: story.currentLocationId,
         currentGenreId: story.currentGenreId,
@@ -1696,7 +1705,10 @@ export const useStore = create<State>((set, get) => {
       const last = get().messages.at(-1) ?? null;
       // Your persona's mood is saved with your message, so its portrait stays as it was.
       const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood);
+      // So is the Form your character is in, so its portrait keeps that look too.
+      const player = storyFormTargets(story).find((t) => t.player);
+      const playerForm = player ? formsNow(get().messages.map(messageForms), story.forms, [player])[player.id] : undefined;
+      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, player && playerForm ? { [player.id]: playerForm } : undefined);
       set({ messages: [...get().messages, userMsg], error: null });
 
       // Name an untitled story after the player's first line.

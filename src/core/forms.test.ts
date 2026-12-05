@@ -21,6 +21,7 @@ import {
 } from "./forms";
 import { buildPrompt } from "./promptBuilder";
 import { spriteFor } from "./sprites";
+import { asPlayer, playerInForm } from "./storyCast";
 import { visibleText } from "./thoughts";
 
 const elinor: Character = {
@@ -192,5 +193,60 @@ describe("forms in the prompt", () => {
     expect(system).toContain("Personality: Feral.");
     expect(system).not.toContain("Proud, sharp.");
     expect(r.overrides).toContain("Current form: Werewolf (she/her).");
+  });
+});
+
+describe("forms for the character you play", () => {
+  // Elinor played by you, opposite Mira; her Disguise has its own side version.
+  const you: Character = {
+    ...elinor,
+    side: "{{char}}, a noblewoman.",
+    forms: [{ ...elinor.forms![0]!, side: "{{char}} in disguise as Sir Ashby, a hedge knight." }, elinor.forms![1]!],
+  };
+  const isNarratorId = (id: string) => id === "narrator";
+  const youTargets = formTargetsFor(plain, [], [plain, you], isNarratorId, you);
+  const input = {
+    cards: [],
+    currentLocationId: null,
+    history: [{ role: "user" as const, content: "I adjust my borrowed coat." }],
+    authorNote: "",
+    contextSize: 8000,
+    maxTokens: 300,
+    character: plain,
+    formTargets: youTargets,
+    formPicks: { el: "f1" },
+  };
+
+  it("your character is a target, marked as yours", () => {
+    expect(youTargets).toEqual([{ id: "el", name: "Elinor", character: you, player: true }]);
+    expect(formTargetsFor(plain, [], [plain], isNarratorId, plain)).toEqual([]);
+  });
+
+  it("the model can't switch your form, and isn't told how", () => {
+    const after = formsAfterReply("<laisee-form>Elinor: Werewolf</laisee-form>\nThe moon rises.", { el: "f1" }, {}, youTargets);
+    expect(after.el).toBe("f1");
+    expect(formsInstruction(youTargets)).toBe("");
+  });
+
+  it("your persona is sent in its Form: the Form's side text, its lines, and a reminder", () => {
+    const persona = playerInForm(you, "f1");
+    expect(persona.avatar).toBe("data:image/png;base64,ASHBY");
+    const r = buildPrompt({ ...input, persona, forms: { el: "f1" } });
+    const system = r.turns[0]!.content;
+    expect(system).toContain("Elinor in disguise as Sir Ashby, a hedge knight.");
+    expect(system).not.toContain("a noblewoman.");
+    expect(system).toContain("Current form: Disguise. Elinor is appearing as Sir Ashby (he/him).");
+    // You know your own secret; only the others who know are named.
+    expect(system).toContain("Only Ruth knows that Sir Ashby is really Elinor.");
+    expect(system).not.toContain("## Forms");
+    expect(r.turns.at(-1)!.content).toContain("Elinor is in the Disguise form, appearing as Sir Ashby (he/him).");
+  });
+
+  it("in the default form your persona is your side text, as before", () => {
+    const persona = playerInForm(you, DEFAULT_FORM);
+    expect(persona).toEqual(asPlayer(you));
+    const system = buildPrompt({ ...input, persona, forms: { el: DEFAULT_FORM }, formPicks: {} }).turns[0]!.content;
+    expect(system).toContain("Elinor, a noblewoman.");
+    expect(system).toContain("Current form: Default, Elinor as herself (she/her).");
   });
 });

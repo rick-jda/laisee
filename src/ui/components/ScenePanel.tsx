@@ -4,7 +4,7 @@ import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards
 import { CAST_ACTIVATION_LABELS, CAST_ACTIVATIONS, type CastActivation } from "../../core/storyCast";
 import { sideIsStale } from "../../core/side";
 import { findExpression, shownImage, usableExpressions } from "../../core/expressions";
-import { looksInForm } from "../../core/forms";
+import { hasForms, looksInForm } from "../../core/forms";
 import { useStoryForms } from "../forms";
 import { MAIN_PICK } from "../../core/locationImages";
 import { useLocationPicture } from "../locationPicture";
@@ -179,6 +179,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
           </button>
         )}
         {player && <p className="muted small">Sent with every reply as {player.side?.trim() ? "their Side Character Mode text" : "their description cut short (give them a side version on their card)"}.</p>}
+        {player && hasForms(player) && <p className="muted small">They have Forms: pick the one you play them in with Form in the Tone and Mood bar. A Form's own side version is sent in its place.</p>}
       </section>
 
       <section>

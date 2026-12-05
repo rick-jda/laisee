@@ -6,7 +6,7 @@ import { npcsOnStage, personaSpriteLook, spriteLook } from "../../core/sprites";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { useStore, VN_FADE_MS, VN_PAUSE_MS } from "../store";
-import { useStoryForms } from "../forms";
+import { usePlayerForms, useStoryForms } from "../forms";
 import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
@@ -63,6 +63,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const [logOpen, setLogOpen] = useState(false);
   const [boxHidden, setBoxHidden] = useState(false);
   const forms = useStoryForms();
+  const playerForms = usePlayerForms();
 
   // When someone changes on the stage (a new mood or Form, or a figure stepping on), the text box
   // steps aside for a moment so the change gets the player's attention, and the prompt box waits.
@@ -89,7 +90,8 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   );
 
   const character = storyCharacter(story.characterId, characters);
-  const persona = personas.find((p) => p.id === story.personaId);
+  // Your character in the Form they're in now (or as they are, with no Forms).
+  const persona = playerForms.player ?? undefined;
 
   // A Dynamic Shot cuts in over the stage when a reply fires one (see core/dynamicShots), and
   // stays only while that reply is the latest message: the player's next prompt, another version
@@ -108,7 +110,8 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const shot = firedShot && firedShot.messageId !== shotDismissed ? firedShot : null;
   const narrator = isNarrator(character?.id);
   const charName = character?.name ?? "Character";
-  const userName = persona?.name ?? "You";
+  const you = playerForms.target;
+  const userName = you ? formDisplayName(you.character, forms.now[you.id]) : (persona?.name ?? "You");
   const names = { char: charName, user: persona?.name ?? "you" };
 
   const shown = messages[messages.length - 1];
@@ -132,7 +135,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
     const replyRaw = lastReply ? rawMessageText(lastReply) : "";
     if (showMe && persona) {
       const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", story.moods[persona.id] ?? "");
-      if (look.image) out.push({ key: `me:${persona.id}`, name: persona.name, ...look, role: "me" });
+      if (look.image) out.push({ key: `me:${persona.id}`, name: userName, ...look, role: "me" });
     }
     const main = spriteLook(character && withForm(character, forms.now[character.id]), replyRaw, character ? (story.moods[character.id] ?? "") : "");
     const attached = new Set(storyCardIds);
@@ -158,7 +161,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
     if (npcs[1]) out.push(npcs[1]);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastReply, lastUser, character, persona, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
+  }, [lastReply, lastUser, character, persona, userName, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
 
   // The box reads like a novel, so no name is shown on it; the speaker is
   // still given to screen readers. A character in a Form is named as that

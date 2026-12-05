@@ -196,6 +196,9 @@ select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok);
 /* Docked: the same strip, sitting just above the prompt box so it can be read while typing */
 .thoughts.docked { border-bottom: none; border-top: 1px solid var(--border); max-width: 808px; width: 100%; margin: 0 auto; padding: 8px 24px 6px; }
 .thoughts.docked .thoughts-text { max-height: 4.8em; }
+/* RPG view: no prompt box below, so the strip keeps the same bottom margin the prompt box would. */
+.thoughts.docked.at-bottom { padding-bottom: 18px; }
+.thoughts.docked.at-bottom.collapsed { padding-bottom: 14px; }
 .menu-items.up { top: auto; bottom: calc(100% + 4px); }
 .thoughts-pick { min-width: 230px; font-size: 13.5px; }
 .thoughts-pick button { display: grid; grid-template-columns: 16px 1fr; column-gap: 4px; }

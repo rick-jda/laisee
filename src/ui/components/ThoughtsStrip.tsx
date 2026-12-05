@@ -21,7 +21,8 @@ const COLLAPSED = "laisee.thoughtsCollapsed";
  * model is asked for that character's thoughts from then on. Spoiler mode
  * blurs it until the player taps it.
  */
-export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
+/** atBottom: nothing sits under the docked strip (the RPG view has no prompt box), so it keeps a margin of its own. */
+export function ThoughtsStrip({ place, atBottom }: { place: ThoughtsPlace; atBottom?: boolean }) {
   const on = useStore((s) => s.thoughtsOn);
   const spoiler = useStore((s) => s.thoughtsSpoiler);
   const messages = useStore((s) => s.messages);
@@ -77,7 +78,7 @@ export function ThoughtsStrip({ place }: { place: ThoughtsPlace }) {
   };
 
   return (
-    <section className={`thoughts ${place === "composer" ? "docked" : ""} ${collapsed ? "collapsed" : ""}`} aria-label="Character's thoughts">
+    <section className={`thoughts ${place === "composer" ? "docked" : ""} ${atBottom ? "at-bottom" : ""} ${collapsed ? "collapsed" : ""}`} aria-label="Character's thoughts">
       <div className="thoughts-head">
         <button className="ghost thoughts-toggle" onClick={toggleCollapsed} aria-expanded={!collapsed}>
           <span className="chev" aria-hidden>

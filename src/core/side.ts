@@ -15,8 +15,23 @@ import type { ChatTurn } from "./types";
  * never rewritten on its own, because the player may have edited it by hand.
  */
 
-/** How long a side version should be, in characters: the same as a linked NPC card. */
+/** Longest a side version should be, in characters: the same as a linked NPC card. */
 export const SIDE_TARGET = NPC_TARGET;
+/** Shortest target, so a short card still gets a usable side version. */
+export const SIDE_MIN_TARGET = 250;
+/** A side version aims for this share of the card's own length. */
+export const SIDE_SHARE = 0.4;
+
+/**
+ * How long this card's side version should be: about 40% of what it's
+ * written from, between SIDE_MIN_TARGET and SIDE_TARGET. A fixed target made
+ * the model pad short cards out to it, so the side version came out longer
+ * than the description.
+ */
+export function sideTarget(src: SideSource): number {
+  const length = [src.description, src.personality, src.appearance ?? ""].reduce((n, t) => n + t.trim().length, 0);
+  return Math.max(SIDE_MIN_TARGET, Math.min(SIDE_TARGET, Math.round((length * SIDE_SHARE) / 10) * 10));
+}
 
 /** Shown under the Side Character Mode field. */
 export const SIDE_HINT =
@@ -70,14 +85,15 @@ export function sideIsStale(c: Character, formId?: string): boolean {
 }
 
 /** The prompt that asks the model for a side version of the card (or of one of its Forms). */
-export function sideTurns(src: SideSource, target = SIDE_TARGET): ChatTurn[] {
+export function sideTurns(src: SideSource, target = sideTarget(src)): ChatTurn[] {
   const system = [
     "You write the side-character version of a roleplay character card: a short card the storyteller uses when this character is a side character in a story, not the main one.",
     "It is sent when the character comes up, so keep what the storyteller needs to portray them well:",
     "who they are, how they look, their personality, how they talk, and what they want.",
     "Leave out the scenario, greetings, example dialogue and anything about the player.",
     src.formName ? `Describe the character as they are in their "${src.formName}" form.` : "",
-    `Write it in third person, present tense, as plain prose of at most ${target} characters, with no heading, no list and no preamble.`,
+    `It must be much shorter than the card: at most ${target} characters, a few sentences. Keep only what matters most, and never add detail or pad it to reach a length.`,
+    "Write it in third person, present tense, as plain prose, with no heading, no list and no preamble.",
     "Call the character by name. {{char}} in the card means this character. Only use facts from the card.",
   ]
     .filter(Boolean)
@@ -100,12 +116,12 @@ export function sideTurns(src: SideSource, target = SIDE_TARGET): ChatTurn[] {
 const named = (src: SideSource, text: string) => ownName({ kind: "character", id: "", name: src.name, description: "" }, text);
 
 /** Tidies the model's side version: no fences or heading, {{char}} written out, cut at a sentence if it ran well over. */
-export function cleanSide(text: string, src: SideSource, target = SIDE_TARGET): string {
+export function cleanSide(text: string, src: SideSource, target = sideTarget(src)): string {
   return tidySummary(named(src, text), src.name, target).text;
 }
 
 /** A side version with no model: the description (and personality) cut at a sentence. */
-export function cutSide(src: SideSource, target = SIDE_TARGET): string {
+export function cutSide(src: SideSource, target = sideTarget(src)): string {
   const full = named(src, [src.description.trim(), src.personality.trim() ? `Personality: ${src.personality.trim()}` : ""].filter(Boolean).join("\n\n"));
   return shortenAtSentence(full, target);
 }

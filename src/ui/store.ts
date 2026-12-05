@@ -5,7 +5,7 @@ import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, playAsPlan, GREETING, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
-import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
+import { cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, sideTarget, type SideSource } from "../core/side";
 import { asPlayer, castCards, moreMains, simpleCharacter, type CastEntry } from "../core/storyCast";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
@@ -1285,7 +1285,7 @@ export const useStore = create<State>((set, get) => {
     async writeSideVersion(src) {
       set({ busy: `Writing ${src.name}'s side version…` });
       try {
-        const text = stripReasoning(await backgroundCall(sideTurns(src), Math.ceil(SIDE_TARGET / 2), 0.3)).trim();
+        const text = stripReasoning(await backgroundCall(sideTurns(src), Math.ceil(sideTarget(src) / 2), 0.3)).trim();
         if (text) return { text: cleanSide(text, src), how: "model" };
       } catch {
         // Fall through to the cut; the field says so.

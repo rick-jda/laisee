@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Character } from "./cards/types";
 import { parseCardJson, toCardV2 } from "./cards/characterCard";
 import { parseForms, formsJson } from "./forms";
-import { cleanSide, cutSide, SIDE_TARGET, sideBasisOf, sideIsStale, sideSource, sideText, sideTurns } from "./side";
+import { cleanSide, cutSide, SIDE_MIN_TARGET, SIDE_TARGET, sideBasisOf, sideTarget, sideIsStale, sideSource, sideText, sideTurns } from "./side";
 
 const elinor: Character = {
   id: "c1",
@@ -29,7 +29,8 @@ describe("side character mode", () => {
   it("is written from the card, or from the card in a Form", () => {
     const [sys, user] = sideTurns(sideSource(elinor));
     expect(sys!.content).toMatch(/side character/);
-    expect(sys!.content).toContain(`at most ${SIDE_TARGET} characters`);
+    expect(sys!.content).toContain(`at most ${sideTarget(sideSource(elinor))} characters`);
+    expect(sys!.content).toContain("much shorter than the card");
     expect(user!.content).toContain("Personality:\nGuarded, witty.");
     expect(user!.content).not.toContain("masked ball");
     const [fsys, fuser] = sideTurns(sideSource(elinor, "f1"));
@@ -77,5 +78,14 @@ describe("side character mode", () => {
     // Removing it removes it from the export too.
     const none = toCardV2({ ...withSide, side: "", sourceData: card.data }, []) as { data: { extensions: Record<string, unknown> } };
     expect(none.data.extensions).toEqual({ other: 1, laisee: { keep: true } });
+  });
+});
+
+describe("side version length", () => {
+  const src = (n: number) => ({ name: "A", description: "x".repeat(n), personality: "" });
+  it("aims well under the card's own length, never padding a short card", () => {
+    expect(sideTarget(src(3500))).toBe(SIDE_TARGET);
+    expect(sideTarget(src(1500))).toBe(600);
+    expect(sideTarget(src(400))).toBe(SIDE_MIN_TARGET);
   });
 });

@@ -1,8 +1,8 @@
 # LAISEE
 
-**Local AI Story Engine and Editor.** Local-first roleplay with language models that run on your own computer. LAISEE is a desktop app for chatbot roleplayers: one character, narrative cards for premise, lore and locations, and a chronicle that remembers what happened. Your stories never leave your machine.
+**Local AI Story Engine and Editor.** Local-first roleplay with language models that run on your own computer. LAISEE is a desktop app for chatbot roleplayers: characters, narrative cards for premise, lore and locations, and a chronicle that remembers what happened. Your stories never leave your machine.
 
-> **Status:** early development. You can import character cards, write narrative cards (genre, premise, location, lore, NPC, item, rule, custom), attach them to a story and chat with a local model. The chronicle, scene tracking, swipes and message editing come next. See `future_features.md` for what's planned later.
+> **Status:** early development, but playable. See `current_features.md` for everything LAISEE does today and `future_features.md` for what's planned.
 
 ## Supported model servers
 

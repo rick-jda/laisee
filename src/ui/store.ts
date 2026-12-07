@@ -27,6 +27,7 @@ import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationIm
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
+import { activePath, branchKey, branchScenesKey, branchSpot, chronicleAlong, newestUnder, noteScene, parseBranchScenes, pruneScenes, sceneAlong } from "../core/branches";
 import { formTargetsFor, formsAfterReply, formsNow, looksInForm, type FormMap, type FormTarget } from "../core/forms";
 import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
@@ -154,7 +155,15 @@ interface State {
   cast: CastEntry[];
   stories: Story[];
   activeStoryId: string | null;
+  /** The branch of the open story on show, oldest first. Everything worked out from the chat reads this. */
   messages: Message[];
+  /** Every message of the open story, on every branch, oldest first (see core/branches). */
+  allMessages: Message[];
+  /**
+   * After "Branch from here": the end of the branch the player was on, so they
+   * can go back to it before writing anything. null otherwise.
+   */
+  forkReturnId: string | null;
   storyCardIds: string[];
   /** The prompt sent for the latest reply in the open story, for the inspector. */
   lastPrompt: BuiltPrompt | null;
@@ -163,7 +172,10 @@ interface State {
   /** True while the Visual Novel stage pauses for a sprite change: the text box is hidden and the prompt box waits. */
   stagePaused: boolean;
   setStagePaused(on: boolean): void;
+  /** The open branch's chronicle entries. */
   chronicle: ChronicleEntry[];
+  /** Every chronicle entry of the open story, on every branch. */
+  allChronicle: ChronicleEntry[];
   /** Write chronicle entries after every Nth reply; 0 turns it off. */
   chronicleEvery: number;
   /** Background work in progress, shown quietly in the scene panel. */
@@ -323,6 +335,16 @@ interface State {
   swipe(messageId: string, direction: -1 | 1): Promise<void>;
   editMessage(messageId: string, text: string): Promise<void>;
   deleteMessage(messageId: string): Promise<void>;
+  /**
+   * Starts a new branch from a message: the chat goes back to it, and what
+   * comes next starts the branch. From a player's message a new reply is written
+   * at once; from a reply, the player's next message starts it.
+   */
+  branchFrom(messageId: string): Promise<void>;
+  /** Shows the next (1) or previous (-1) branch that splits off where a message does. */
+  switchBranch(messageId: string, direction: -1 | 1): Promise<void>;
+  /** Goes back to the branch the player was on before "Branch from here". */
+  cancelBranch(): Promise<void>;
   saveChronicleEntry(e: ChronicleEntry): Promise<void>;
   deleteChronicleEntry(id: string): Promise<void>;
   stop(): void;
@@ -377,7 +399,27 @@ function applyAppearance(theme: Theme, textSize: TextSize) {
   root.dataset.textSize = textSize;
 }
 
-export const useStore = create<State>((set, get) => {
+export const useStore = create<State>((rawSet, get) => {
+  /**
+   * Sets state. A change to the branch on show (messages) is copied into the
+   * whole story (allMessages): changed messages are updated and new ones added.
+   * Taking a message out of the story is done on both by whoever removes it.
+   */
+  const set = (patch: Partial<State>) => {
+    if (patch.messages && !patch.allMessages) {
+      const changed = new Map(patch.messages.map((m) => [m.id, m]));
+      const known = new Set(get().allMessages.map((m) => m.id));
+      patch = {
+        ...patch,
+        allMessages: [...get().allMessages.map((m) => changed.get(m.id) ?? m), ...patch.messages.filter((m) => !known.has(m.id))],
+      };
+    }
+    // The chronicle on show is the open branch's.
+    if ((patch.messages || patch.allChronicle) && !patch.chronicle) {
+      patch = { ...patch, chronicle: chronicleAlong(patch.allChronicle ?? get().allChronicle, patch.messages ?? get().messages) };
+    }
+    rawSet(patch);
+  };
   const refresh = {
     async stories() {
       set({ stories: await (await getRepo()).listStories() });
@@ -414,6 +456,42 @@ export const useStore = create<State>((set, get) => {
   }
 
   const activeStory = () => get().stories.find((s) => s.id === get().activeStoryId) ?? null;
+
+  /** Remembers which branch of the open story is on show: the one ending at its last message. */
+  async function saveLeaf() {
+    const id = get().activeStoryId;
+    if (!id) return;
+    if (get().forkReturnId) set({ forkReturnId: null });
+    await (await getRepo()).setSetting(branchKey(id), get().messages.at(-1)?.id ?? "");
+  }
+
+  /** Shows the branch of the open story that ends at a message, with the scene it had there. */
+  async function showBranch(leafId: string, forkReturnId: string | null = null) {
+    const story = activeStory();
+    if (!story) return;
+    const path = activePath(get().allMessages, leafId);
+    set({ messages: path, forkReturnId, lastPrompt: null, stagePaused: false });
+    await (await getRepo()).setSetting(branchKey(story.id), path.at(-1)?.id ?? "");
+    await followScene(story, path);
+  }
+
+  /**
+   * Puts the story where the scene was at the end of a branch. The location is
+   * stored with the story, not the messages, so each change is noted against the
+   * message the branch ended at (see core/branches).
+   */
+  async function followScene(story: Story, path: Message[]) {
+    const repo = await getRepo();
+    const along = sceneAlong(path, parseBranchScenes(await repo.getSetting(branchScenesKey(story.id))));
+    if (!along) return;
+    const locationId = along.locationId && get().cards.some((c) => c.id === along.locationId) ? along.locationId : null;
+    if (locationId === story.currentLocationId) return;
+    // Straight to the database: this isn't a new move to note.
+    await repo.updateStory(story.id, { currentLocationId: locationId });
+    const at = path.find((m) => m.id === along.atId)?.createdAt ?? 0;
+    await saveSceneLook(story.id, locationId ? { locationId, at, pick: "" } : null);
+    await refresh.stories();
+  }
 
   /**
    * Saves a campaign's other main characters and puts them in the story. With
@@ -513,7 +591,8 @@ export const useStore = create<State>((set, get) => {
       if (mode === "new") {
         // Nothing came back: drop the empty bubble rather than saving it.
         await repo.deleteMessage(target.id);
-        set({ messages: get().messages.filter((m) => m.id !== target.id), streamingId: null });
+        set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null });
+        await saveLeaf();
       } else {
         set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null });
       }
@@ -715,11 +794,12 @@ export const useStore = create<State>((set, get) => {
     if (!parsed) return;
 
     const turn = get().messages.length;
+    const from = get().messages.at(-1)?.id;
     const repo = await getRepo();
     for (const e of parsed.entries) {
-      const entry: ChronicleEntry = { ...e, id: newId(), storyId: story.id, turn, pinned: false };
+      const entry: ChronicleEntry = { ...e, id: newId(), storyId: story.id, turn, pinned: false, ...(from ? { messageId: from } : {}) };
       await repo.saveChronicleEntry(entry);
-      set({ chronicle: [...get().chronicle, entry] });
+      set({ allChronicle: [...get().allChronicle, entry] });
     }
     if (parsed.scene) await moveScene(parsed.scene);
   }
@@ -1021,6 +1101,8 @@ export const useStore = create<State>((set, get) => {
     stories: [],
     activeStoryId: null,
     messages: [],
+    allMessages: [],
+    forkReturnId: null,
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
@@ -1029,6 +1111,7 @@ export const useStore = create<State>((set, get) => {
       if (get().stagePaused !== on) set({ stagePaused: on });
     },
     chronicle: [],
+    allChronicle: [],
     sceneLook: null,
     chronicleEvery: 1,
     theme: "system",
@@ -1527,24 +1610,45 @@ export const useStore = create<State>((set, get) => {
     async openStory(id) {
       if (get().streamingId) get().stop();
       const repo = await getRepo();
-      let [messages, storyCardIds, cast] = await Promise.all([repo.listMessages(id), repo.storyCardIds(id), repo.listCast(id)]);
+      let [allMessages, storyCardIds, cast] = await Promise.all([repo.listMessages(id), repo.storyCardIds(id), repo.listCast(id)]);
       // A reply cut off by a crash or force-quit leaves an empty message behind; tidy it away.
-      const empty = messages.filter((m) => m.role === "assistant" && !messageText(m).trim());
+      const empty = allMessages.filter((m) => m.role === "assistant" && !messageText(m).trim());
       for (const m of empty) await repo.deleteMessage(m.id);
-      if (empty.length) messages = messages.filter((m) => !empty.includes(m));
-      const chronicle = await repo.listChronicle(id);
+      if (empty.length) allMessages = await repo.listMessages(id);
+      // The branch the player was last on (see core/branches).
+      const messages = activePath(allMessages, (await repo.getSetting(branchKey(id))) || null);
+      const allChronicle = await repo.listChronicle(id);
       const sceneLook = parseSceneLook(await repo.getSetting(sceneLookKey(id)));
       // The old story's side characters go before the new story's ids are in.
       syncCast({ activeStoryId: null, cast: [] });
-      syncCast({ activeStoryId: id, messages, storyCardIds, cast, chronicle, sceneLook, lastPrompt: null, view: { name: "chat" } });
+      syncCast({
+        activeStoryId: id,
+        messages,
+        allMessages,
+        forkReturnId: null,
+        storyCardIds,
+        cast,
+        allChronicle,
+        chronicle: chronicleAlong(allChronicle, messages),
+        sceneLook,
+        lastPrompt: null,
+        view: { name: "chat" },
+      });
     },
 
     async updateStory(fields) {
       const story = activeStory();
       if (!story) return;
-      await (await getRepo()).updateStory(story.id, fields);
-      // A new location starts on its main image; only what's said from now on picks a variant.
-      if (fields.currentLocationId !== undefined && fields.currentLocationId !== story.currentLocationId) await arriveAt(fields.currentLocationId, Date.now());
+      const repo = await getRepo();
+      await repo.updateStory(story.id, fields);
+      if (fields.currentLocationId !== undefined && fields.currentLocationId !== story.currentLocationId) {
+        // Noted against the end of the branch on show, so other branches keep their own scene.
+        const key = branchScenesKey(story.id);
+        const scenes = parseBranchScenes(await repo.getSetting(key));
+        await repo.setSetting(key, JSON.stringify(noteScene(scenes, get().messages.at(-1)?.id ?? null, story.currentLocationId, fields.currentLocationId)));
+        // A new location starts on its main image; only what's said from now on picks a variant.
+        await arriveAt(fields.currentLocationId, Date.now());
+      }
       await refresh.stories();
     },
 
@@ -1656,7 +1760,7 @@ export const useStore = create<State>((set, get) => {
       if (get().activeStoryId === id) {
         const next = get().stories[0];
         if (next) await get().openStory(next.id);
-        else syncCast({ activeStoryId: null, messages: [], storyCardIds: [], cast: [] });
+        else syncCast({ activeStoryId: null, messages: [], allMessages: [], allChronicle: [], forkReturnId: null, storyCardIds: [], cast: [] });
       }
     },
 
@@ -1736,6 +1840,7 @@ export const useStore = create<State>((set, get) => {
 
       const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
       set({ messages: [...get().messages, reply] });
+      await saveLeaf();
       const written = await generate(reply, "new", get().hiddenReroll);
       await refresh.stories();
       if (written) await afterReply(text, written, terms);
@@ -1748,9 +1853,12 @@ export const useStore = create<State>((set, get) => {
       const before = messageText(lastMsg);
       const written = await generate(lastMsg, "swipe");
       if (written && written !== before) {
+        // What the old version's entries describe no longer happened on this branch.
         const turn = get().messages.length;
-        await (await getRepo()).deleteChronicleFrom(lastMsg.storyId, turn);
-        set({ chronicle: get().chronicle.filter((e) => e.turn < turn) });
+        const stale = get().chronicle.filter((e) => (e.messageId ? e.messageId === lastMsg.id : e.turn >= turn));
+        const repo = await getRepo();
+        for (const e of stale) await repo.deleteChronicleEntry(e.id);
+        set({ allChronicle: get().allChronicle.filter((e) => !stale.includes(e)) });
         const userText = [...get().messages].reverse().find((m) => m.role === "user");
         await afterReply(userText ? messageText(userText) : "", written, []);
       }
@@ -1767,6 +1875,7 @@ export const useStore = create<State>((set, get) => {
       }
       const reply = await (await getRepo()).addMessage(lastMsg.storyId, "assistant", "", lastMsg.id);
       set({ messages: [...get().messages, reply], error: null });
+      await saveLeaf();
       const written = await generate(reply, "new");
       await refresh.stories();
       if (written) await afterReply("", written, []);
@@ -1787,6 +1896,7 @@ export const useStore = create<State>((set, get) => {
       const from = cards.find((c) => c.id === story.currentLocationId)?.title ?? null;
       const reply = await (await getRepo()).addMessage(story.id, "assistant", "", last.id);
       set({ messages: [...get().messages, reply], error: null });
+      await saveLeaf();
       const written = await generate(reply, "new", false, travelCue(from, dest.title, dest.content));
       if (!written || get().activeStoryId !== story.id) return false;
       await get().updateStory({ currentLocationId: dest.id });
@@ -1832,23 +1942,63 @@ export const useStore = create<State>((set, get) => {
       const m = get().messages[idx]!;
       await repo.deleteMessage(m.id);
       // Entries written from this reply describe something that no longer happened.
-      const stale = get().chronicle.filter((e) => e.turn === idx + 1);
+      const stale = get().chronicle.filter((e) => (e.messageId ? e.messageId === m.id : e.turn === idx + 1));
       for (const e of stale) await repo.deleteChronicleEntry(e.id);
+      // What followed it, on any branch, now follows the message before it (see Repo.deleteMessage).
+      const parentId = get().allMessages.find((x) => x.id === m.id)?.parentId ?? null;
+      const allMessages = get().allMessages.filter((x) => x.id !== m.id).map((x) => (x.parentId === m.id ? { ...x, parentId } : x));
       set({
-        messages: get().messages.filter((x) => x.id !== m.id),
-        chronicle: get().chronicle.filter((e) => !stale.includes(e)),
+        allMessages,
+        messages: get().messages.filter((x) => x.id !== m.id).map((x) => (x.parentId === m.id ? { ...x, parentId } : x)),
+        allChronicle: get().allChronicle.filter((e) => !stale.includes(e)),
       });
+      await saveLeaf();
+      const key = branchScenesKey(m.storyId);
+      const scenes = parseBranchScenes(await repo.getSetting(key));
+      if (scenes[m.id] !== undefined) await repo.setSetting(key, JSON.stringify(pruneScenes(scenes, allMessages)));
+    },
+
+    async branchFrom(messageId) {
+      const story = activeStory();
+      const msgs = get().messages;
+      const m = msgs.find((x) => x.id === messageId);
+      const back = msgs.at(-1);
+      if (!story || !m || !back || get().streamingId) return;
+      // Already at the end of the branch, only a player's message still waiting for its reply gets one.
+      if (back.id !== m.id) await showBranch(m.id, back.id);
+      if (m.role !== "user") return;
+      // From the player's own message, the branch starts with a new reply to it.
+      const reply = await (await getRepo()).addMessage(story.id, "assistant", "", m.id);
+      set({ messages: [...get().messages, reply], error: null });
+      await saveLeaf();
+      const written = await generate(reply, "new", get().hiddenReroll);
+      await refresh.stories();
+      if (written) await afterReply(messageText(m), written, []);
+    },
+
+    async switchBranch(messageId, direction) {
+      if (get().streamingId) return;
+      const all = get().allMessages;
+      const spot = branchSpot(messageId, all);
+      const next = spot.siblings[spot.index + direction];
+      if (next) await showBranch(newestUnder(next, all));
+    },
+
+    async cancelBranch() {
+      const last = get().messages.at(-1);
+      if (!last || get().streamingId) return;
+      await showBranch(get().forkReturnId ?? newestUnder(last.id, get().allMessages));
     },
 
     async saveChronicleEntry(e) {
       await (await getRepo()).saveChronicleEntry(e);
-      const others = get().chronicle.filter((x) => x.id !== e.id);
-      set({ chronicle: [...others, e].sort((a, b) => a.turn - b.turn) });
+      const others = get().allChronicle.filter((x) => x.id !== e.id);
+      set({ allChronicle: [...others, e].sort((a, b) => a.turn - b.turn) });
     },
 
     async deleteChronicleEntry(id) {
       await (await getRepo()).deleteChronicleEntry(id);
-      set({ chronicle: get().chronicle.filter((e) => e.id !== id) });
+      set({ allChronicle: get().allChronicle.filter((e) => e.id !== id) });
     },
 
     stop() {

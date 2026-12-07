@@ -4,7 +4,10 @@ Features still to build, to revisit in later builds. Everything already built is
 
 ## Chat and story
 
-- **Branching chats.** Fork a story from any message and switch between branches. Messages already store a parent, so no migration is needed.
+- **Branching chats follow-ups.** Branching chats are built. Still to come:
+  - **Branch overview.** A map of the story's branches to jump to any of them, with names for branches.
+  - **Edit as a new branch.** Editing an earlier player message could keep the original and start a branch from the edited one.
+  - **Export every branch.** The JSON backup holds only the branch on show.
 - **Group chat follow-ups.** A story can already hold several Main characters with no lead, plus side characters. Still to come:
   - **Turn order.** Let the player choose who answers next, or have the Mains take turns in separate replies instead of one shared reply.
   - **Narrator alongside characters.** Let the built-in Narrator join a story that has Main characters, to describe the world and voice passing people, while the character cards speak for themselves. Today adding a Main to a Narrator story replaces the Narrator.

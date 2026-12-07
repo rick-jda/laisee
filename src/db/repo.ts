@@ -346,6 +346,8 @@ export class Repo {
   }
 
   async deleteMessage(id: string): Promise<void> {
+    // Whatever followed it, on every branch, now follows the message before it.
+    await this.db.execute("UPDATE messages SET parent_id = (SELECT parent_id FROM messages WHERE id = $1) WHERE parent_id = $1", [id]);
     await this.db.execute("DELETE FROM messages WHERE id = $1", [id]);
   }
   // Characters
@@ -674,8 +676,8 @@ export class Repo {
 
   async saveChronicleEntry(e: ChronicleEntry): Promise<void> {
     await this.db.execute(
-      `INSERT INTO chronicle_entries (id, story_id, turn, summary, kind, card_ids, keywords, importance, pinned, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `INSERT INTO chronicle_entries (id, story_id, turn, summary, kind, card_ids, keywords, importance, pinned, created_at, message_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        ON CONFLICT (id) DO UPDATE SET summary = excluded.summary, kind = excluded.kind, card_ids = excluded.card_ids,
          keywords = excluded.keywords, importance = excluded.importance, pinned = excluded.pinned`,
       [
@@ -689,6 +691,7 @@ export class Repo {
         e.importance,
         e.pinned ? 1 : 0,
         this.now(),
+        e.messageId ?? null,
       ],
     );
   }
@@ -788,6 +791,7 @@ interface ChronicleRow {
   keywords: string;
   importance: number;
   pinned: number;
+  message_id?: string | null;
 }
 
 interface MessageRow {
@@ -949,6 +953,7 @@ const toEntry = (r: ChronicleRow): ChronicleEntry => ({
   keywords: jsonList(r.keywords),
   importance: Math.min(3, Math.max(1, Number(r.importance))) as 1 | 2 | 3,
   pinned: Boolean(Number(r.pinned)),
+  ...(r.message_id ? { messageId: r.message_id } : {}),
 });
 
 /** Sprite columns as optional fields: left out when empty, so older objects compare the same. */

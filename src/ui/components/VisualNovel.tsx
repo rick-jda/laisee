@@ -1,3 +1,4 @@
+import { MessageBranches } from "./BranchControls";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
@@ -223,6 +224,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
         </button>
         {shown && !live && editing !== shown.id && (
           <>
+            <MessageBranches id={shown.id} busy={busy} />
             {!isUser && (shown.swipes.length > 1 || index > 0) && (
               <span className="swipes">
                 <button className="ghost" disabled={busy || shown.activeSwipe === 0} onClick={() => void swipe(shown.id, -1)} aria-label="Previous version">

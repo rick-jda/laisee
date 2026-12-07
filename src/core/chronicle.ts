@@ -15,6 +15,8 @@ export interface ChronicleEntry {
   keywords: string[];
   importance: 1 | 2 | 3;
   pinned: boolean;
+  /** The reply it was written from, so it only counts on branches that hold that reply. */
+  messageId?: string;
 }
 
 export const SUMMARY_LIMIT = 300;

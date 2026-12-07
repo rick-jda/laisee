@@ -111,6 +111,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0017_unified_characters.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 18,
+            description: "chronicle entries follow chat branches",
+            sql: include_str!("../migrations/0018_chronicle_branches.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

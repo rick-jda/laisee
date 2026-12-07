@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { childrenOf, parentsOf } from "../../core/branches";
+import { BranchIcon, BranchSwitcher } from "./BranchControls";
 import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
@@ -40,7 +42,14 @@ export function ChatView() {
   const rpg = useStore((s) => s.chatMode === "rpg");
   // The stage pausing for a sprite change: the prompt box waits until the text box is back.
   const stagePaused = useStore((s) => s.stagePaused) && vn;
-  const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage, branchFrom, switchBranch, cancelBranch } =
+    useStore.getState();
+  // Branching chats: where the story forks, and whether the branch on show was just started.
+  const allMessages = useStore((s) => s.allMessages);
+  const forks = useMemo(() => ({ parents: parentsOf(allMessages), kids: childrenOf(allMessages) }), [allMessages]);
+  const siblingsOf = (id: string) => forks.kids.get(forks.parents.get(id) ?? "") ?? [id];
+  const lastId = messages.at(-1)?.id;
+  const forkPending = !!lastId && !streamingId && (forks.kids.get(lastId)?.length ?? 0) > 0;
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [inspecting, setInspecting] = useState(false);
@@ -248,6 +257,7 @@ export function ChatView() {
                   )}
                   {!live && !isEditing && (
                     <div className="msg-tools">
+                      <BranchSwitcher siblings={siblingsOf(m.id)} id={m.id} busy={busy} onSwitch={(d) => void switchBranch(m.id, d)} />
                       {!isUser && (m.swipes.length > 1 || isLast) && (
                         <span className="swipes">
                           <button className="ghost" disabled={busy || m.activeSwipe === 0} onClick={() => void swipe(m.id, -1)} aria-label="Previous version">
@@ -280,6 +290,20 @@ export function ChatView() {
                       <button className="ghost" disabled={busy} onClick={() => setEditing({ id: m.id, text: messageText(m) })}>
                         Edit
                       </button>
+                      {!isLast && (
+                        <button
+                          className="ghost"
+                          disabled={busy}
+                          onClick={() => void branchFrom(m.id)}
+                          title={
+                            isUser
+                              ? "Start a new branch from your message: a new reply is written to it. The messages after it stay on their own branch."
+                              : "Start a new branch from this reply: what you write next starts it. The messages after it stay on their own branch."
+                          }
+                        >
+                          Branch
+                        </button>
+                      )}
                       <DeleteButton disabled={busy} onDelete={() => void deleteMessage(m.id)} />
                     </div>
                   )}
@@ -300,6 +324,21 @@ export function ChatView() {
         </div>
         )}
 
+        {forkPending && (
+          <div className="branch-note" role="status">
+            <span>
+              <BranchIcon /> New branch from here. {messages.at(-1)?.role === "user" ? "" : "What you write next starts it. "}The other branch is kept.
+            </span>
+            {messages.at(-1)?.role === "user" && (
+              <button className="ghost" onClick={() => void branchFrom(lastId!)}>
+                Write a reply
+              </button>
+            )}
+            <button className="ghost" onClick={() => void cancelBranch()}>
+              Back to where I was
+            </button>
+          </div>
+        )}
         {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" atBottom={rpg} />}
         {!rpg && (
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
@@ -394,3 +433,4 @@ function MoreMenu({ onInspect }: { onInspect: () => void }) {
     </div>
   );
 }
+

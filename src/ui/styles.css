@@ -443,6 +443,11 @@ button.pane-toggle:hover:not(:disabled) { color: var(--text); border-color: var(
 .msg-tools button { padding: 2px 6px; font-size: 12px; }
 .msg-tools .swipes { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
 .msg-tools button.danger { color: var(--danger); }
+.branch-icon { vertical-align: -1px; }
+.msg-tools .branches .muted { white-space: nowrap; }
+.branch-note { display: flex; align-items: center; gap: 8px; margin: 0 16px 6px; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: 13px; color: var(--muted); background: var(--panel); }
+.branch-note > span { flex: 1; }
+.branch-note button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
 .edit-box { display: flex; flex-direction: column; gap: 6px; }
 .edit-box textarea { width: 100%; }
 .edit-box .row { display: flex; gap: 6px; }

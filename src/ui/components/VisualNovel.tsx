@@ -8,7 +8,7 @@ import { stageSpeakers, type StageCast, type StageTurn } from "../../core/stage"
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { useStore, VN_FADE_MS, VN_PAUSE_MS } from "../store";
-import { usePlayerForms, useStoryForms } from "../forms";
+import { formAt, usePlayerForms, useStoryForms } from "../forms";
 import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
@@ -100,11 +100,22 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   // being written, or Continue sends it away.
   const shotShape = useStore((s) => s.shotShape);
   const shots = useMemo(
-    () => storyShots({ character, persona, cards: cards.filter((c) => storyCardIds.includes(c.id)), characters, personas }),
+    () => storyShots({ character, persona, cards: cards.filter((c) => storyCardIds.includes(c.id)), characters, personas, targets: forms.targets }),
+    // forms.targets is rebuilt every render but only from what's listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [character, persona, cards, storyCardIds, characters, personas],
   );
+  // Someone in a Form with shots of its own fires only those; which Form is the one saved with each reply.
   const firedShot = useMemo(
-    () => (shots.length ? currentShot(messages.map((m) => ({ id: m.id, role: m.role, raw: rawMessageText(m) })), shots, streamingId) : null),
+    () =>
+      shots.length
+        ? currentShot(
+            messages.map((m) => ({ id: m.id, role: m.role, raw: rawMessageText(m) })),
+            shots,
+            streamingId,
+            (i, who) => formAt(messages, i, who),
+          )
+        : null,
     [messages, shots, streamingId],
   );
   // The reply whose shot Continue sent away; it stays away while that reply is still the latest.

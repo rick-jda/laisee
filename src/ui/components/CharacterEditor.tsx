@@ -51,9 +51,14 @@ export function CharacterEditor({ id }: { id: string | null }) {
     const tags = tagText.split(",").map((t) => t.trim()).filter(Boolean);
     const alternateGreetings = c.alternateGreetings.filter((g) => g.trim());
     const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: expressionKeyword(e.name) })).filter((e) => e.image);
-    const forms = (c.forms ?? []).map((f, i) => ({ ...f, name: f.name.trim() || `Form ${i + 1}` }));
-    // Dynamic Shots are edited on their own page, so keep whatever is saved there.
-    const shots = useStore.getState().characters.find((x) => x.id === c.id)?.shots ?? c.shots;
+    // Dynamic Shots (the card's and each Form's) are edited on their own page, so keep whatever is saved there.
+    const stored = useStore.getState().characters.find((x) => x.id === c.id);
+    const forms = (c.forms ?? []).map((f, i) => {
+      const own = stored ? stored.forms?.find((x) => x.id === f.id)?.shots : f.shots;
+      const { shots: _, ...rest } = f;
+      return { ...rest, name: f.name.trim() || `Form ${i + 1}`, ...(own?.length ? { shots: own } : {}) };
+    });
+    const shots = stored?.shots ?? c.shots;
     await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions, forms, shots });
     setNotice(`Saved ${c.name.trim()}.`);
     return true;
@@ -215,8 +220,9 @@ export function CharacterEditor({ id }: { id: string | null }) {
           <FormsEditor
             c={c}
             update={update}
-            openPictures={async (formId, sprites) => {
-              if (await save()) setView({ name: sprites ? "sprites" : "expressions", id: c.id, form: formId });
+            openPictures={async (formId, which) => {
+              if (!(await save())) return;
+              setView(which === "shots" ? { name: "shots", id: c.id, kind: "character", form: formId } : { name: which, id: c.id, form: formId });
             }}
           />
         )}

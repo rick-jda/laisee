@@ -129,7 +129,7 @@ export type View =
   /** A character's sprites (full-body pictures for the Visual Novel view). form: one of the character's Forms. */
   | { name: "sprites"; id: string; form?: string }
   /** The Dynamic Shots of a character or narrative card (any type). back "chat": opened from the story. */
-  | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat" }
+  | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat"; /** A Form of the character, for its own shots. */ form?: string }
   /**
    * id opens that card or character.
    * attachTo: a story id. Opens a new card that's added to that story when saved, then returns to its chat.

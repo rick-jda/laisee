@@ -170,6 +170,8 @@ export interface CharacterForm {
   side?: string;
   /** Fingerprint of what this Form's side version was written from. */
   sideBasis?: string;
+  /** This Form's own Dynamic Shots. While in it, only these fire; none means the default form's (see core/dynamicShots). */
+  shots?: DynamicShot[];
   /** A secret identity: only those in knownBy know who it really is. */
   secret?: boolean;
   /** Names of those who know, with {{user}} for the player's persona. */

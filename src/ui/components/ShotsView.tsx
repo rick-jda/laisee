@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { DynamicShot } from "../../core/cards/types";
 import { cleanKeywords, cooldownOf, DEFAULT_COOLDOWN, MAX_COOLDOWN, MAX_SHOTS, type ShotOwnerKind } from "../../core/dynamicShots";
+import { namedForms } from "../../core/forms";
 import { keywordAt } from "../../core/keywords";
 import { newId } from "../../db/repo";
 import { imageFromFile, SPRITE_SIDE } from "../expressionFiles";
@@ -17,14 +18,19 @@ const nameFromFile = (file: string) => file.replace(/\.[^.]+$/, "").replace(/[_-
  * of any type. Each shot is a picture with keywords that fire it in the Visual
  * Novel view, a cooldown, and a focus point chosen by dragging the preview.
  * Every change saves at once.
+ *
+ * With `form`, the shots of one of a character's Forms: while the character is
+ * in that Form only these fire, and with none the default form's fire instead.
  */
-export function ShotsView({ id, kind, backToChat = false }: { id: string; kind: ShotOwnerKind; backToChat?: boolean }) {
+export function ShotsView({ id, kind, form, backToChat = false }: { id: string; kind: ShotOwnerKind; form?: string; backToChat?: boolean }) {
   // Each selector returns a stored object as is, so the page only re-renders when that card changes.
   const ownCharacter = useStore((s) => (kind === "character" ? s.characters.find((x) => x.id === id) : undefined));
   const ownPersona = useStore((s) => (kind === "persona" ? s.personas.find((x) => x.id === id) : undefined));
   const ownCard = useStore((s) => (kind === "card" ? s.cards.find((x) => x.id === id) : undefined));
+  const ownForm = form ? ownCharacter?.forms?.find((f) => f.id === form) : undefined;
   const owner =
-    (ownCharacter && { name: ownCharacter.name, shots: ownCharacter.shots ?? [] }) ??
+    (form ? ownForm && ownCharacter && { name: `${ownCharacter.name}, ${ownForm.name.trim() || "Form"}`, shots: ownForm.shots ?? [] } : undefined) ??
+    (!form && ownCharacter && { name: ownCharacter.name, shots: ownCharacter.shots ?? [] }) ??
     (ownPersona && { name: ownPersona.name, shots: ownPersona.shots ?? [] }) ??
     (ownCard && { name: ownCard.title, shots: ownCard.shots ?? [] });
   const shape = useStore((s) => s.shotShape);
@@ -55,7 +61,10 @@ export function ShotsView({ id, kind, backToChat = false }: { id: string; kind: 
   /** Saves the card's shots, reading it fresh so nothing saved meanwhile is written back over. */
   const persist = async (next: DynamicShot[]) => {
     const st = useStore.getState();
-    if (kind === "character") {
+    if (kind === "character" && form) {
+      const c = st.characters.find((x) => x.id === id);
+      if (c) await st.saveCharacter({ ...c, forms: (c.forms ?? []).map((f) => (f.id === form ? { ...f, shots: next.length ? next : undefined } : f)) });
+    } else if (kind === "character") {
       const c = st.characters.find((x) => x.id === id);
       if (c) await st.saveCharacter({ ...c, shots: next });
     } else if (kind === "persona") {
@@ -131,7 +140,7 @@ export function ShotsView({ id, kind, backToChat = false }: { id: string; kind: 
     >
       <header className="page-header">
         <button className="ghost" onClick={back}>
-          ← {backToChat ? "Back to the story" : owner.name}
+          ← {backToChat ? "Back to the story" : form ? (ownCharacter?.name ?? owner.name) : owner.name}
         </button>
         <div className="actions">
           <button className="primary" onClick={() => addInput.current?.click()} disabled={busy || shots.length >= MAX_SHOTS}>
@@ -169,6 +178,18 @@ export function ShotsView({ id, kind, backToChat = false }: { id: string; kind: 
           before it, then rests for its cooldown, and fades away when you send your next prompt or press Continue. Drag a preview to choose which part of the picture the
           slice shows. Dynamic Shots don't show in the Chat view.
         </p>
+        {ownForm && ownCharacter && (
+          <p className="muted expressions-intro">
+            {shots.length
+              ? `While ${ownCharacter.name} is in this form, only these shots fire. ${ownCharacter.name}'s other shots wait until they're back in a form that uses them.`
+              : `This form has no shots of its own, so ${ownCharacter.name}'s own shots${ownCharacter.shots?.length ? ` (${ownCharacter.shots.length})` : ""} fire in it. Add one and only this form's shots fire while ${ownCharacter.name} is in it.`}
+          </p>
+        )}
+        {!form && ownCharacter && namedForms(ownCharacter).length > 0 && (
+          <p className="muted expressions-intro">
+            These are the default form's shots. A form with shots of its own (add them from the form, under Forms) fires only those; any other form uses these.
+          </p>
+        )}
 
         <button className={`expressions-drop ${dragging ? "over" : ""}`} onClick={() => addInput.current?.click()} disabled={busy}>
           <strong>Drop images here</strong>

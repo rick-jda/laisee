@@ -192,6 +192,12 @@ describe("forms", () => {
     expect(parseForms('{"forms":[{"id":"default","name":"x"},{"name":"no id"}]}')).toEqual({});
   });
 
+  it("keeps a Form's own Dynamic Shots, dropping broken ones", () => {
+    const howl = { id: "howl", name: "Howl", image: "data:x", keywords: ["howls"] };
+    const json = JSON.stringify({ forms: [{ id: "w", name: "Werewolf", shots: [howl, { name: "no picture" }] }, { id: "n", name: "Nun", shots: [] }] });
+    expect(parseForms(json).forms).toEqual([{ id: "w", name: "Werewolf", shots: [howl] }, { id: "n", name: "Nun" }]);
+  });
+
   it("finds the story's character and linked NPCs with forms", () => {
     const npc: NarrativeCard = { id: "n1", type: "npc", title: "Lady E", content: "", activation: "keyword", keywords: [], priority: 0, link: { kind: "character", id: "el", basis: "" } };
     expect(formTargetsFor(plain, [npc], [plain, elinor], () => false).map((t) => t.id)).toEqual(["n1"]);

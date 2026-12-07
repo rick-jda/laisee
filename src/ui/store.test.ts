@@ -145,3 +145,55 @@ describe("moving from the location dropdown", () => {
     expect(useStore.getState().messages).toHaveLength(2);
   });
 });
+
+describe("[bracket] form switches", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = { id: "p1", name: "Test", kind: "lmstudio", baseUrl: server.url, model: "test-model", contextSize: 8192, maxTokens: 200, temperature: 0.8 };
+    await repo.ensureNarrator();
+    await useStore.getState().saveCharacter({
+      id: "elinor",
+      name: "Elinor",
+      description: "A noblewoman.",
+      personality: "",
+      scenario: "",
+      firstMessage: "",
+      alternateGreetings: [],
+      exampleDialogue: "",
+      systemPrompt: "",
+      postHistoryInstructions: "",
+      creatorNotes: "",
+      creator: "",
+      characterVersion: "",
+      tags: [],
+      avatar: "",
+      expressions: [],
+      sprites: [],
+      pronouns: "she/her",
+      forms: [{ id: "mag", name: "Magician", pronouns: "he/him" }],
+      sourceData: {},
+    } as Parameters<ReturnType<typeof useStore.getState>["saveCharacter"]>[0]);
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory("elinor");
+  });
+  afterEach(() => server.close());
+
+  it("switches the Form, takes over from the switcher, and sends the word without brackets", async () => {
+    const story = () => useStore.getState().stories.find((s) => s.id === useStore.getState().activeStoryId)!;
+    await useStore.getState().setForm("elinor", "default");
+    expect(story().forms).toEqual({ elinor: "default" });
+    await useStore.getState().send("Elinor puts on the [Magician] outfit.");
+    expect(story().forms).toEqual({});
+    const sent = server.requests[0]!.messages;
+    expect(sent.at(-1)!.content).toContain("Elinor puts on the Magician outfit.");
+    expect(sent[0]!.content).toContain("Current form: Magician");
+    const user = useStore.getState().messages.find((m) => m.role === "user")!;
+    expect(user.forms?.[0]).toEqual({ elinor: "mag" });
+    // The reply carries the Form on.
+    expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "mag" });
+
+    await useStore.getState().send("She takes the hat off. [normal]");
+    expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "default" });
+  });
+});

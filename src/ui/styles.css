@@ -1012,7 +1012,9 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Forms: other looks or selves of a character (see core/forms.ts). */
 .forms-editor { display: flex; flex-direction: column; gap: 10px; }
-.forms-default { max-width: 260px; }
+.forms-default-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.forms-default { max-width: 260px; flex: 0 1 200px; }
+.forms-return { flex: 1 1 260px; max-width: 420px; }
 .form-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; background: var(--panel); }
 .form-card summary { cursor: pointer; display: flex; align-items: center; gap: 8px; }
 .form-card summary img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }

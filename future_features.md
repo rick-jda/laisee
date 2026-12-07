@@ -29,7 +29,7 @@ Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These 
 - **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently. The summarizers exist already (`src/core/persona.ts` for the character you play, `src/core/side.ts` for side versions); generalize them to any field and limit.
 - **Export as CharX.** Write the zip format too, for apps that prefer it over PNG.
 - **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
-- **Forms follow-ups.** Forms (`src/core/forms.ts`) work on every character, including the one you play and side characters. Not yet: letting your own messages switch your Form (for example an action like `*puts on the disguise*`, or an opt-in Auto for your character so the story can transform you), carrying Forms in exported cards (a `laisee_forms` extension on V3, like `laisee_also`), and a "who knows" list that updates itself when a character learns the secret in the story.
+- **Forms follow-ups.** Forms (`src/core/forms.ts`) work on every character, including the one you play and side characters. Your own messages can switch Forms with `[Form]` brackets. Not yet: extra per-Form bracket words (only the Form's name and display name match now), an opt-in Auto for your character so the story can transform you, carrying Forms in exported cards (a `laisee_forms` extension on V3, like `laisee_also`), and a "who knows" list that updates itself when a character learns the secret in the story.
 
 ## Expressions
 

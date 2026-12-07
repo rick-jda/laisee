@@ -28,7 +28,7 @@ import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, genera
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { activePath, branchKey, branchScenesKey, branchSpot, chronicleAlong, newestUnder, noteScene, parseBranchScenes, pruneScenes, sceneAlong } from "../core/branches";
-import { formTargetsFor, formsAfterReply, formsNow, looksInForm, type FormMap, type FormTarget } from "../core/forms";
+import { bracketSwitches, formTargetsFor, formsAfterReply, formsNow, looksInForm, unbracketForms, type FormMap, type FormTarget } from "../core/forms";
 import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
@@ -620,7 +620,10 @@ export const useStore = create<State>((rawSet, get) => {
     const targets = story ? storyFormTargets(story) : [];
     const earlier = get().messages.slice(0, Math.max(0, get().messages.findIndex((m) => m.id === target.id)));
     const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
-    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets) : {};
+    // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
+    const asked = earlier.map((m) => m.role).lastIndexOf("user");
+    const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(rawMessageText(earlier[asked]!), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
+    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
     if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
     else if (mode === "continue") {
       finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
@@ -635,6 +638,19 @@ export const useStore = create<State>((rawSet, get) => {
     const attached = new Set(storyCardIds);
     const player = story.personaId ? (characters.find((c) => c.id === story.personaId) ?? null) : null;
     return formTargetsFor(storyCharacter(story.characterId, characters), cards.filter((c) => attached.has(c.id)), characters, isNarrator, player);
+  }
+
+  /**
+   * A [bracketed] Form switch wins over a pick in the Form switcher: the pick is
+   * cleared, so the Form saved with the message is the one in effect (and for
+   * someone the model plays, it's on Auto again from there).
+   */
+  async function followBrackets(story: Story, switched: FormMap) {
+    const ids = Object.keys(switched).filter((id) => id in story.forms);
+    if (!ids.length) return;
+    const forms = { ...story.forms };
+    for (const id of ids) delete forms[id];
+    await get().updateStory({ forms });
   }
 
   /** The player's character as the prompt sends them: in the Form they're in now (see core/storyCast). */
@@ -1913,11 +1929,12 @@ export const useStore = create<State>((rawSet, get) => {
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (!story || !profile) return null;
       const attached = new Set(storyCardIds);
+      const formTargets = storyFormTargets(story);
+      // A [Form] the player wrote reaches the model as a plain word.
       const history = messages
         .filter((m) => m.id !== get().streamingId)
-        .map((m) => ({ role: m.role, content: rawMessageText(m) }));
+        .map((m) => ({ role: m.role, content: m.role === "user" ? unbracketForms(rawMessageText(m), formTargets) : rawMessageText(m) }));
       if (extraUserText) history.push({ role: "user", content: extraUserText });
-      const formTargets = storyFormTargets(story);
       const shown = messages.filter((m) => m.id !== get().streamingId);
       const formsNowMap = formsNow(shown.map(messageForms), story.forms, formTargets);
       // Side characters with sprites, so the tag names them when they speak (see core/stage).
@@ -1971,10 +1988,15 @@ export const useStore = create<State>((rawSet, get) => {
       const last = get().messages.at(-1) ?? null;
       // Your persona's mood is saved with your message, so its portrait stays as it was.
       const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
-      // So is the Form your character is in, so its portrait keeps that look too.
-      const player = storyFormTargets(story).find((t) => t.player);
-      const playerForm = player ? formsNow(get().messages.map(messageForms), story.forms, [player])[player.id] : undefined;
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, player && playerForm ? { [player.id]: playerForm } : undefined);
+      // So is the Form your character is in, so its portrait keeps that look too,
+      // and any Form you switched by writing its name in [brackets].
+      const formTargets = storyFormTargets(story);
+      const player = formTargets.find((t) => t.player);
+      const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
+      const switched = bracketSwitches(text, formTargets, formsBefore);
+      const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
+      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined);
+      await followBrackets(story, switched);
       set({ messages: [...get().messages, userMsg], error: null });
 
       // Name an untitled story after the player's first line.
@@ -2089,7 +2111,16 @@ export const useStore = create<State>((rawSet, get) => {
       // RPG choices stay too.
       if (before?.choices?.length && !edited.choices) next = withChoices(next, before.choices);
       const changed = next !== rawMessageText(m);
-      const updated = await (await getRepo()).setMessageText(m, next);
+      // An edited message of yours is read again for [Form] switches.
+      const story = activeStory();
+      const formTargets = m.role === "user" && story ? storyFormTargets(story) : [];
+      const idx = get().messages.findIndex((x) => x.id === m.id);
+      const switched = formTargets.length ? bracketSwitches(next, formTargets, formsNow(get().messages.slice(0, idx).map(messageForms), story!.forms, formTargets)) : {};
+      const stamp = Object.keys(switched).length ? { ...messageForms(m), ...switched } : undefined;
+      const updated = await (await getRepo()).setMessageText(m, next, undefined, stamp);
+      // Only your latest message takes over from the switcher; an older one just changes its own stretch of the story.
+      const latestOwn = [...get().messages].reverse().find((x) => x.role === "user");
+      if (story && stamp && latestOwn?.id === m.id) await followBrackets(story, switched);
       set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
       // An edited reply is read again, so the chronicle says what it says now.
       if (changed && m.role === "assistant" && get().messages[0]?.id !== m.id) {

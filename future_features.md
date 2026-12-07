@@ -12,6 +12,7 @@ Features still to build, to revisit in later builds. Everything already built is
   - **Turn order.** Let the player choose who answers next, or have the Mains take turns in separate replies instead of one shared reply.
   - **Narrator alongside characters.** Let the built-in Narrator join a story that has Main characters, to describe the world and voice passing people, while the character cards speak for themselves. Today adding a Main to a Narrator story replaces the Narrator.
 - **Recursive lore triggers.** Let a fired card's text trigger further cards.
+- **Chronicle follow-ups.** A full rewrite of the recap from every entry (today it's extended from the previous one), a catch-up pass when swiping to an older reply version the chronicle never read, and re-reading the reply after an edited player message.
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.

@@ -455,6 +455,12 @@ button.pane-toggle:hover:not(:disabled) { color: var(--text); border-color: var(
 .chronicle { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
 .chronicle li { border-left: 2px solid var(--border); padding-left: 8px; }
 .chronicle li.pinned { border-left-color: var(--accent); }
+.chronicle li.outdated p { opacity: 0.55; text-decoration: line-through; }
+.recap { border-left: 2px solid var(--accent); padding-left: 8px; margin-bottom: 8px; }
+.recap p { margin: 2px 0 0; white-space: pre-wrap; }
+.recap textarea { width: 100%; }
+.recap .entry-head { display: flex; justify-content: space-between; align-items: center; }
+.recap .entry-tools button { padding: 0 4px; font-size: 12px; }
 .chronicle p { margin: 2px 0 0; }
 .chronicle .entry-head { display: flex; justify-content: space-between; align-items: center; }
 .chronicle .entry-tools button { padding: 0 4px; font-size: 12px; }

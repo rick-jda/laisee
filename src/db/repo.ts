@@ -1,6 +1,6 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, DynamicShot, Expression, NarrativeCard } from "../core/cards/types";
-import type { ChronicleEntry, ChronicleKind } from "../core/chronicle";
+import { readKey, type ChronicleEntry, type ChronicleKind, type Recap } from "../core/chronicle";
 import { parseExpressions } from "../core/expressions";
 import { parseShots } from "../core/dynamicShots";
 import { parseLighting } from "../core/lighting";
@@ -252,6 +252,8 @@ export class Repo {
 
   async deleteStory(id: string): Promise<void> {
     await this.db.execute("DELETE FROM chronicle_entries WHERE story_id = $1", [id]);
+    await this.db.execute("DELETE FROM chronicle_reads WHERE story_id = $1", [id]);
+    await this.db.execute("DELETE FROM chronicle_recaps WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM messages WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cards WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cast WHERE story_id = $1", [id]);
@@ -336,6 +338,13 @@ export class Repo {
     const forms = message.forms && padForms(message.forms, message.swipes.length).filter((_, i) => i !== index);
     const a = message.activeSwipe;
     const activeSwipe = a > index ? a - 1 : Math.min(a, swipes.length - 1);
+    // The chronicle's ties to this reply's versions move down with them.
+    await this.db.execute("DELETE FROM chronicle_entries WHERE message_id = $1 AND swipe = $2", [message.id, index]);
+    await this.db.execute("UPDATE chronicle_entries SET swipe = swipe - 1 WHERE message_id = $1 AND swipe > $2", [message.id, index]);
+    await this.db.execute("DELETE FROM chronicle_reads WHERE message_id = $1 AND swipe = $2", [message.id, index]);
+    await this.db.execute("UPDATE chronicle_reads SET swipe = swipe - 1 WHERE message_id = $1 AND swipe > $2", [message.id, index]);
+    await this.db.execute("DELETE FROM chronicle_recaps WHERE message_id = $1 AND swipe = $2", [message.id, index]);
+    await this.db.execute("UPDATE chronicle_recaps SET swipe = swipe - 1 WHERE message_id = $1 AND swipe > $2", [message.id, index]);
     await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3, meta = $4 WHERE id = $1", [
       message.id,
       JSON.stringify(swipes),
@@ -349,6 +358,7 @@ export class Repo {
     // Whatever followed it, on every branch, now follows the message before it.
     await this.db.execute("UPDATE messages SET parent_id = (SELECT parent_id FROM messages WHERE id = $1) WHERE parent_id = $1", [id]);
     await this.db.execute("DELETE FROM messages WHERE id = $1", [id]);
+    await this.db.execute("DELETE FROM chronicle_reads WHERE message_id = $1", [id]);
   }
   // Characters
 
@@ -676,10 +686,10 @@ export class Repo {
 
   async saveChronicleEntry(e: ChronicleEntry): Promise<void> {
     await this.db.execute(
-      `INSERT INTO chronicle_entries (id, story_id, turn, summary, kind, card_ids, keywords, importance, pinned, created_at, message_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      `INSERT INTO chronicle_entries (id, story_id, turn, summary, kind, card_ids, keywords, importance, pinned, created_at, message_id, swipe, replaces)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (id) DO UPDATE SET summary = excluded.summary, kind = excluded.kind, card_ids = excluded.card_ids,
-         keywords = excluded.keywords, importance = excluded.importance, pinned = excluded.pinned`,
+         keywords = excluded.keywords, importance = excluded.importance, pinned = excluded.pinned, replaces = excluded.replaces`,
       [
         e.id,
         e.storyId,
@@ -692,8 +702,45 @@ export class Repo {
         e.pinned ? 1 : 0,
         this.now(),
         e.messageId ?? null,
+        e.swipe ?? null,
+        e.replaces ?? null,
       ],
     );
+  }
+
+  /** The reply versions the chronicle has read, as `messageId:swipe` keys (see readKey). */
+  async listChronicleReads(storyId: string): Promise<string[]> {
+    const rows = await this.db.select<{ message_id: string; swipe: number }[]>("SELECT message_id, swipe FROM chronicle_reads WHERE story_id = $1", [storyId]);
+    return rows.map((r) => readKey(r.message_id, Number(r.swipe)));
+  }
+
+  async setChronicleRead(storyId: string, messageId: string, swipe: number, read: boolean): Promise<void> {
+    if (read) await this.db.execute("INSERT OR IGNORE INTO chronicle_reads (story_id, message_id, swipe) VALUES ($1, $2, $3)", [storyId, messageId, swipe]);
+    else await this.db.execute("DELETE FROM chronicle_reads WHERE message_id = $1 AND swipe = $2", [messageId, swipe]);
+  }
+
+  async listRecaps(storyId: string): Promise<Recap[]> {
+    const rows = await this.db.select<RecapRow[]>("SELECT * FROM chronicle_recaps WHERE story_id = $1 ORDER BY upto_turn, created_at", [storyId]);
+    return rows.map((r) => ({
+      id: r.id,
+      storyId: r.story_id,
+      uptoTurn: Number(r.upto_turn),
+      text: r.text,
+      ...(r.message_id ? { messageId: r.message_id } : {}),
+      ...(r.swipe === null || r.swipe === undefined ? {} : { swipe: Number(r.swipe) }),
+    }));
+  }
+
+  async saveRecap(r: Recap): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO chronicle_recaps (id, story_id, message_id, swipe, upto_turn, text, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE SET text = excluded.text`,
+      [r.id, r.storyId, r.messageId ?? null, r.swipe ?? null, r.uptoTurn, r.text, this.now()],
+    );
+  }
+
+  async deleteRecap(id: string): Promise<void> {
+    await this.db.execute("DELETE FROM chronicle_recaps WHERE id = $1", [id]);
   }
 
   async deleteChronicleEntry(id: string): Promise<void> {
@@ -792,6 +839,17 @@ interface ChronicleRow {
   importance: number;
   pinned: number;
   message_id?: string | null;
+  swipe?: number | null;
+  replaces?: string | null;
+}
+
+interface RecapRow {
+  id: string;
+  story_id: string;
+  message_id: string | null;
+  swipe: number | null;
+  upto_turn: number;
+  text: string;
 }
 
 interface MessageRow {
@@ -954,6 +1012,8 @@ const toEntry = (r: ChronicleRow): ChronicleEntry => ({
   importance: Math.min(3, Math.max(1, Number(r.importance))) as 1 | 2 | 3,
   pinned: Boolean(Number(r.pinned)),
   ...(r.message_id ? { messageId: r.message_id } : {}),
+  ...(r.swipe === null || r.swipe === undefined ? {} : { swipe: Number(r.swipe) }),
+  ...(r.replaces ? { replaces: r.replaces } : {}),
 });
 
 /** Sprite columns as optional fields: left out when empty, so older objects compare the same. */

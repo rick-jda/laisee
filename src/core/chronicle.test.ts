@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractionTurns, findLocation, parseExtraction, recallEntries, type ChronicleEntry } from "./chronicle";
+import { cleanRecap, entriesForRecap, extractionTurns, findLocation, isRepeat, latestRecap, parseExtraction, RECAP_AFTER, RECAP_LIMIT, recallEntries, type ChronicleEntry } from "./chronicle";
 
 const cards = [
   { id: "harbor", title: "The Harbor", type: "location" },
@@ -20,8 +20,8 @@ describe("parseExtraction", () => {
     })}\n\`\`\`\nHope that helps.`;
     const r = parseExtraction(answer, ctx)!;
     expect(r.entries).toEqual([
-      { summary: "Mira learned Captain Vey betrayed the guild.", kind: "revelation", importance: 3, keywords: ["Vey", "guild"], cardIds: ["captain"] },
-      { summary: "A brawl broke out {by the bar}.", kind: "event", importance: 2, keywords: [], cardIds: [] },
+      { summary: "Mira learned Captain Vey betrayed the guild.", kind: "revelation", importance: 3, keywords: ["Vey", "guild"], cardIds: ["captain"], at: 0 },
+      { summary: "A brawl broke out {by the bar}.", kind: "event", importance: 2, keywords: [], cardIds: [], at: 0 },
     ]);
     expect(r.scene).toEqual({ to: "The Harbor", cause: "story", reason: "The guards dragged you there.", description: "Wet docks.", locationId: "harbor" });
   });
@@ -43,7 +43,7 @@ describe("parseExtraction", () => {
   });
 
   it("builds a prompt that names the known places", () => {
-    const turns = extractionTurns({ ...ctx, playerName: "Ash", characterName: "Mira", playerMessage: "Hi", reply: "Hello" });
+    const turns = extractionTurns({ ...ctx, playerName: "Ash", characterName: "Mira", exchanges: [{ player: "Hi", reply: "Hello" }], known: [] });
     expect(turns[1]!.content).toContain("Known locations: The Harbor, Gilded Gull");
     expect(turns[1]!.content).toContain("Ash: Hi");
   });
@@ -79,6 +79,25 @@ describe("recallEntries", () => {
 
   it("skips entries still visible in the chat", () => {
     expect(recallEntries([e(5, { pinned: true }), e(50, { pinned: true })], { ...base, firstVisibleTurn: 40 }).map((x) => x.turn)).toEqual([5]);
+  });
+
+  it("leaves out entries a newer one made out of date", () => {
+    const entries = [e(1, { pinned: true, summary: "Mira was wounded." }), e(2, { pinned: true, replaces: "e1", summary: "Mira healed." })];
+    expect(recallEntries(entries, base).map((x) => x.turn)).toEqual([2]);
+  });
+
+  it("always brings back the few entries just above the memory line", () => {
+    const entries = [1, 2, 3, 4, 5, 6].map((t) => e(t));
+    expect(recallEntries(entries, { ...base, firstVisibleTurn: 6 }).map((x) => x.turn)).toEqual([3, 4, 5]);
+  });
+
+  it("puts what matters now before what is merely important, and lets the recap cover old important ones", () => {
+    const entries = [e(1, { importance: 3 }), e(2, { keywords: ["lantern"] }), e(20, { importance: 3 }), ...[30, 31, 32].map((t) => e(t))];
+    const line = (t: number) => `- Turn ${t}: Something at turn ${t}.`.length;
+    const got = recallEntries(entries, { ...base, scanText: "lantern", recapUpto: 10, maxTokens: line(2) + line(30) * 3 });
+    expect(got.map((x) => x.turn)).toEqual([2, 30, 31, 32]);
+    // With room, the uncovered important entry joins; the covered one doesn't.
+    expect(recallEntries(entries, { ...base, scanText: "lantern", recapUpto: 10 }).map((x) => x.turn)).toEqual([2, 20, 30, 31, 32]);
   });
 
   it("keeps the most useful entries when space is short, in turn order", () => {
@@ -125,5 +144,71 @@ describe("parseExtraction with a small model's mistakes", () => {
   it("takes the first valid kind from a copied list of options", () => {
     const r = parseExtraction('{"entries":[{"summary":"x","kind":"revelation|move"}],"scene":null}', ctx);
     expect(r?.entries[0]?.kind).toBe("revelation");
+  });
+});
+
+describe("catch-up passes", () => {
+  const known = [{ ref: "E1", summary: "Mira was wounded by the guard." }];
+  const exchanges = [
+    { player: "We run.", reply: "Mira limps after you." },
+    { player: "", reply: "Days later, Mira's wound has closed." },
+  ];
+  it("numbers several exchanges and lists what's already recorded", () => {
+    const user = extractionTurns({ ...ctx, playerName: "Ash", characterName: "Mira", exchanges, known })[1]!.content;
+    expect(user).toContain("[E1] Mira was wounded by the guard.");
+    expect(user).toContain("Exchange 1:\nAsh: We run.");
+    // A reply that followed another reply has no player line.
+    expect(user).toContain("Exchange 2:\nMira: Days later");
+  });
+
+  it("ties entries to their exchange, takes updates, and drops repeats", () => {
+    const answer = JSON.stringify({
+      entries: [
+        { summary: "Mira was wounded by the guard.", kind: "change" },
+        { summary: "Mira's wound healed.", kind: "change", at: 2, updates: "[e1]" },
+        { summary: "Ash and Mira fled the city.", kind: "move", at: 1 },
+        { summary: "Ash and Mira fled from the city.", kind: "move", at: 1 },
+        { summary: "Something else.", at: 9, updates: "E7" },
+      ],
+      scene: null,
+    });
+    const r = parseExtraction(answer, { ...ctx, exchanges, known })!;
+    expect(r.entries.map((x) => [x.summary, x.at, x.updates])).toEqual([
+      ["Mira's wound healed.", 1, "E1"],
+      ["Ash and Mira fled the city.", 0, undefined],
+      ["Something else.", 1, undefined],
+    ]);
+  });
+
+  it("spots repeats with a word or two changed", () => {
+    expect(isRepeat("Mira admitted she sold the map to the guild.", "Mira admitted that she sold the map to the Guild.")).toBe(true);
+    expect(isRepeat("Mira sold the map.", "Mira burned the map in the hearth.")).toBe(false);
+  });
+});
+
+describe("recap", () => {
+  const e = (turn: number, over: Partial<ChronicleEntry> = {}): ChronicleEntry => ({
+    id: `e${turn}`, storyId: "s", turn, summary: `S${turn}.`, kind: "event", cardIds: [], keywords: [], importance: 1, pinned: false, ...over,
+  });
+  it("waits until enough entries have scrolled out of view, unless asked", () => {
+    const entries = Array.from({ length: RECAP_AFTER + 2 }, (_, i) => e(i + 1));
+    expect(entriesForRecap(entries, null, RECAP_AFTER)).toBeNull();
+    expect(entriesForRecap(entries, null, RECAP_AFTER, true)?.length).toBe(RECAP_AFTER - 1);
+    expect(entriesForRecap(entries, null, 100)?.length).toBe(RECAP_AFTER + 2);
+    const recap = { id: "r", storyId: "s", uptoTurn: 5, text: "x" };
+    expect(entriesForRecap(entries, recap, 100, true)?.map((x) => x.turn)[0]).toBe(6);
+  });
+
+  it("skips out-of-date entries and picks the newest recap", () => {
+    const entries = [e(1), e(2, { replaces: "e1" })];
+    expect(entriesForRecap(entries, null, 100, true)?.map((x) => x.turn)).toEqual([2]);
+    expect(latestRecap([{ id: "a", storyId: "s", uptoTurn: 4, text: "" }, { id: "b", storyId: "s", uptoTurn: 9, text: "" }])?.id).toBe("b");
+  });
+
+  it("tidies the model's answer", () => {
+    expect(cleanRecap("```\nRecap:\nAsh met Mira.\n```")).toBe("Ash met Mira.");
+    const long = cleanRecap("Ash walked far. ".repeat(200));
+    expect(long.length).toBeLessThanOrEqual(RECAP_LIMIT);
+    expect(long.endsWith(".")).toBe(true);
   });
 });

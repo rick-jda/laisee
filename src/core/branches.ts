@@ -159,8 +159,14 @@ export function pruneScenes(scenes: BranchScenes, all: BranchMessage[]): BranchS
 }
 
 /** The chronicle entries that belong to a branch. */
-export function chronicleAlong<E extends { turn: number; messageId?: string }>(entries: E[], path: BranchMessage[]): E[] {
-  const on = new Set(path.map((m) => m.id));
+export function chronicleAlong<E extends { turn: number; messageId?: string; swipe?: number }>(entries: E[], path: (BranchMessage & { activeSwipe?: number })[]): E[] {
+  const on = new Map(path.map((m) => [m.id, m.activeSwipe]));
   // An entry tied to no message (its message was gone when branching came in) counts by its turn.
-  return entries.filter((e) => (e.messageId ? on.has(e.messageId) : e.turn <= path.length));
+  // One tied to a version of its reply counts only while that version is on show.
+  return entries.filter((e) => {
+    if (!e.messageId) return e.turn <= path.length;
+    if (!on.has(e.messageId)) return false;
+    const shown = on.get(e.messageId);
+    return e.swipe === undefined || shown === undefined || shown === e.swipe;
+  });
 }

@@ -1,5 +1,5 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
-import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
+import { formatEntry, recallEntries, type ChronicleEntry, type Recap } from "./chronicle";
 import { EXPRESSION_REMINDER, expressionInstruction, expressionInstructionFor } from "./expressions";
 import { faceNames, hasSprites } from "./sprites";
 import { formById, formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
@@ -46,6 +46,8 @@ export interface PromptInput {
   triggeredShare?: number;
   /** The story's chronicle; entries are recalled when relevant and no longer visible. */
   chronicle?: ChronicleEntry[];
+  /** The running recap of older events on this branch, sent every turn. */
+  recap?: Pick<Recap, "text" | "uptoTurn"> | null;
   /** Most of the context that recalled chronicle entries may take. */
   chronicleShare?: number;
   /** The player's tone override; empty is Auto and adds nothing. */
@@ -311,19 +313,30 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const newest = history.at(-1);
   if (playerTurn && newest?.role === "user") newest.content = `${fill(PLAYER_TURN_LABEL)}\n${newest.content}`;
 
-  // 8b. Chronicle: what happened earlier that has scrolled out of view.
+  // 8b. Chronicle: what happened earlier that has scrolled out of view. The recap goes
+  // every turn; single entries come back when they matter now.
   let recalled: ChronicleEntry[] = [];
-  if (input.chronicle?.length) {
-    const provisional = fitNewest(history, budget - sum(sections) - noteTokens, count);
-    recalled = recallEntries(input.chronicle, {
-      scanText,
-      currentLocationId: input.currentLocationId,
-      firedCardIds: fired.map((c) => c.id),
-      firstVisibleTurn: provisional[0]?.turn ?? Number.POSITIVE_INFINITY,
-      maxTokens: Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? DESKTOP_PROFILE.chronicleShare)), Math.max(0, budget - sum(sections) - noteTokens)),
-      count,
-    });
-    if (recalled.length) add("Chronicle", `## Story so far\n${recalled.map(formatEntry).join("\n")}`);
+  const recapText = input.recap?.text.trim() ? fill(input.recap.text.trim()) : "";
+  if (input.chronicle?.length || recapText) {
+    const room = Math.max(0, budget - sum(sections) - noteTokens);
+    const cap = Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? DESKTOP_PROFILE.chronicleShare)), room);
+    const recapBlock = recapText ? `## Story so far\n${recapText}` : "";
+    const recapTokens = recapBlock && count(recapBlock) <= cap ? count(recapBlock) : 0;
+    const provisional = fitNewest(history, room, count);
+    if (input.chronicle?.length) {
+      recalled = recallEntries(input.chronicle, {
+        scanText,
+        currentLocationId: input.currentLocationId,
+        firedCardIds: fired.map((c) => c.id),
+        firstVisibleTurn: provisional[0]?.turn ?? Number.POSITIVE_INFINITY,
+        maxTokens: cap - recapTokens,
+        count,
+        ...(recapTokens ? { recapUpto: input.recap!.uptoTurn } : {}),
+      });
+    }
+    const list = recalled.map(formatEntry).join("\n");
+    const parts = [recapTokens ? recapBlock : "", list ? `${recapTokens ? "Earlier events that matter now:" : "## Story so far"}\n${list}` : ""].filter(Boolean);
+    if (parts.length) add("Chronicle", parts.join("\n\n"));
   }
 
   const left = budget - sum(sections) - noteTokens;

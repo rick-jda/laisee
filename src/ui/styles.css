@@ -1187,3 +1187,6 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .starter-genres { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
 .field-note.warn-text { color: var(--warn); }
 .genre-save { margin-top: 6px; align-items: center; gap: 8px; }
+
+/* Scene pane: "Move to …?" under the location dropdown. */
+.move-confirm { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }

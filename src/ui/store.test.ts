@@ -82,3 +82,66 @@ describe("hidden reroll", () => {
     expect(useStore.getState().messages.at(-1)!.swipes).toEqual(["Reply 1", "Reply 2"]);
   });
 });
+
+describe("moving from the location dropdown", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  const place = (id: string, title: string, content: string) => ({ id, type: "location" as const, title, content, activation: "current" as const, keywords: [title], priority: 0 });
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory();
+    const s = useStore.getState();
+    await s.saveCard(place("camp", "The Camp", "Tents by a river."));
+    await s.saveCard(place("salt", "Saltmarrow Village", "A grey fishing village."));
+    await s.setStoryCard("camp", true);
+    await s.setStoryCard("salt", true);
+    await s.updateStory({ currentLocationId: "camp" });
+  });
+  afterEach(() => server.close());
+  const current = () => useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!.currentLocationId;
+
+  it("writes a travel reply from the old place, then switches the scene", async () => {
+    await useStore.getState().send("We pack up.");
+    const moved = await useStore.getState().travelTo("salt");
+    expect(moved).toBe(true);
+    expect(server.requests).toHaveLength(2);
+    // The travel reply is written while the story is still at the old place.
+    const sent = JSON.stringify(server.requests[1]!.messages);
+    expect(sent).toContain("Tents by a river.");
+    expect(sent).toContain("goes from The Camp to Saltmarrow Village now");
+    expect(sent).toContain("About Saltmarrow Village: A grey fishing village.");
+    const msgs = useStore.getState().messages;
+    expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(msgs.at(-1)!.swipes).toEqual(["Reply 2"]);
+    expect(current()).toBe("salt");
+  });
+
+  it("switches without a reply before the story starts or when going nowhere in particular", async () => {
+    expect(await useStore.getState().travelTo("salt")).toBe(true);
+    expect(current()).toBe("salt");
+    expect(server.requests).toHaveLength(0);
+    await useStore.getState().send("Hello.");
+    expect(await useStore.getState().travelTo(null)).toBe(true);
+    expect(current()).toBe(null);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("stays put when no reply comes back", async () => {
+    await useStore.getState().send("We pack up.");
+    server.close();
+    expect(await useStore.getState().travelTo("salt")).toBe(false);
+    expect(current()).toBe("camp");
+    expect(useStore.getState().messages).toHaveLength(2);
+  });
+});

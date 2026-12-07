@@ -291,18 +291,26 @@ export function expressionInstruction(names: string[]): string {
   ].join("\n");
 }
 
+/** What someone without a list of their own is asked for in the named tag. */
+export const FREE_MOOD = "any one word for their mood";
+
 /**
- * The Expression section when a story has several main characters: one tag
- * naming each of them who appears in the reply, each from their own list.
+ * The Expression section when the tag names people: with several main
+ * characters, or with side characters who have sprites. The tag names each
+ * listed character who speaks or does something in the reply, with their
+ * expression, so the Visual Novel stage knows who to show (see core/stage).
+ * Someone with no list (`faces` empty) gets a free one-word mood.
  */
 export function expressionInstructionFor(people: { name: string; faces: string[] }[]): string {
-  const withFaces = people.filter((p) => p.faces.length);
-  const example = withFaces.map((p) => `${p.name}: ${p.faces[0]}`).join("; ");
+  const example = people
+    .slice(0, 2)
+    .map((p) => `${p.name}: ${p.faces[0] ?? "calm"}`)
+    .join("; ");
   return [
     "## Expression",
-    `Start every reply with one hidden tag naming the facial expression of each of these characters who appears in the reply, chosen from their own list:`,
-    ...withFaces.map((p) => `- ${p.name}: ${p.faces.join(", ")}`),
-    "Use exactly this format on its own line, each name followed by a colon, separated by semicolons:",
+    "Start every reply with one hidden tag naming each of these characters who speaks or does something in the reply, with their facial expression at that moment, chosen from their own list:",
+    ...people.map((p) => `- ${p.name}: ${p.faces.length ? p.faces.join(", ") : FREE_MOOD}`),
+    "Leave out anyone who is only mentioned or isn't in the scene, and never name {{user}}. Use exactly this format on its own line, each name followed by a colon, separated by semicolons:",
     faceTag(example),
     `If none on someone's list is close to how they look right now, write ${NO_FACE} for them. {{user}} never sees the tag, so never mention it in the story.`,
   ].join("\n");

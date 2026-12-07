@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
-import { npcsOnStage, personaSpriteLook, spriteLook } from "../../core/sprites";
+import { hasSprites, personaSpriteLook, spriteLookByMood } from "../../core/sprites";
+import { stageSpeakers, type StageCast, type StageTurn } from "../../core/stage";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { useStore, VN_FADE_MS, VN_PAUSE_MS } from "../store";
@@ -115,7 +116,6 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const names = { char: charName, user: persona?.name ?? "you" };
 
   const shown = messages[messages.length - 1];
-  const lastReply = [...messages].reverse().find((m) => m.role === "assistant");
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const busy = !!streamingId;
   const live = !!shown && shown.id === streamingId;
@@ -128,40 +128,57 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const before = !isUser && index > 0 ? messages[index - 1] : undefined;
   const lead = before?.role === "user" ? fillMacros(messageText(before), names).trim() : "";
 
-  // Who stands on the stage. The story's character and NPCs follow the latest reply, so the
-  // stage doesn't empty while your own message shows; you stand there only when you choose to.
+  // Who stands on the stage: the last three characters who spoke, read off the model's hidden
+  // tag (see core/stage). You count too when "Show me on stage" is on. Only someone with a
+  // sprite takes a place. Each stands with the mood the tag gave them when they last spoke,
+  // unless you set one in the chat header.
+  const turnCache = useRef(new WeakMap<Message, StageTurn>());
   const figures = useMemo<Figure[]>(() => {
-    const out: Figure[] = [];
-    const replyRaw = lastReply ? rawMessageText(lastReply) : "";
-    if (showMe && persona) {
-      const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", story.moods[persona.id] ?? "");
-      if (look.image) out.push({ key: `me:${persona.id}`, name: userName, ...look, role: "me" });
-    }
-    const main = spriteLook(character && withForm(character, forms.now[character.id]), replyRaw, character ? (story.moods[character.id] ?? "") : "");
     const attached = new Set(storyCardIds);
     const lookOf = (c: (typeof cards)[number]) => {
       const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
       return looksInForm(npcLooks(c, characters, personas), src, forms.now[c.id]);
     };
-    // The story's other main characters always stand on the stage, beside the first, with the face the reply's tag gives them.
-    const mains = cards
-      .filter((c) => c.castMain && attached.has(c.id))
-      .map((c) => ({ key: `main:${c.id}`, name: c.title, ...spriteLook({ ...lookOf(c), name: c.title }, replyRaw, story.moods[c.id] ?? "", false), role: "main" as const }))
-      .filter((f) => f.image);
-    const npcs = npcsOnStage(
-      cards.filter((c) => attached.has(c.id) && !c.castMain),
-      lastReply ? fillMacros(messageText(lastReply), names) : "",
-    )
-      .map((c) => ({ key: `npc:${c.id}`, name: c.title, ...spriteLook(lookOf(c), "", story.moods[c.id] ?? ""), role: "npc" as const }))
-      .filter((f) => f.image);
-    // NPCs stand either side of the main character: the first on the left, the second on the right.
-    if (npcs[0]) out.push(npcs[0]);
-    if (main.image && character) out.push({ key: `main:${character.id}`, name: character.name, ...main, role: "main" });
-    out.push(...mains);
-    if (npcs[1]) out.push(npcs[1]);
+    const formName = (c: (typeof cards)[number]) => {
+      const src = c.link?.kind === "character" ? characters.find((x) => x.id === c.link!.id) : undefined;
+      return src && forms.now[c.id] ? formDisplayName(src, forms.now[c.id]) : "";
+    };
+    const first = character && !isNarrator(character.id) ? withForm(character, forms.now[character.id]) : null;
+    const others = cards.filter((c) => attached.has(c.id) && c.type === "npc" && c.activation !== "off" && c.id !== character?.id && hasSprites(lookOf(c)));
+    const cast: StageCast = {
+      ...(showMe && persona && hasSprites(persona) ? { player: { key: `me:${persona.id}`, names: [persona.name, userName] } } : {}),
+      ...(first && hasSprites(first) ? { first: { key: `main:${first.id}`, names: [character!.name, formDisplayName(character!, forms.now[character!.id])] } } : {}),
+      others: others.map((c) => ({ key: `${c.castMain ? "main" : "npc"}:${c.id}`, names: [c.title, formName(c)], keywords: [c.title, ...c.keywords] })),
+    };
+    const turns = messages
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => {
+        const live = m.id === streamingId;
+        const known = turnCache.current.get(m);
+        if (known && !!known.streaming === live) return known;
+        const turn: StageTurn = { role: m.role as StageTurn["role"], raw: rawMessageText(m), text: () => fillMacros(messageText(m), names), streaming: live };
+        turnCache.current.set(m, turn);
+        return turn;
+      });
+    const out: Figure[] = [];
+    for (const s of stageSpeakers(turns, cast)) {
+      const id = s.key.slice(s.key.indexOf(":") + 1);
+      const mood = story.moods[id] ?? "";
+      if (s.key === cast.player?.key && persona) {
+        const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", mood);
+        if (look.image) out.push({ key: s.key, name: userName, ...look, role: "me" });
+      } else if (s.key === cast.first?.key && first) {
+        const look = spriteLookByMood(first, s.mood, mood);
+        if (look.image) out.push({ key: s.key, name: character!.name, ...look, role: "main" });
+      } else {
+        const c = others.find((x) => x.id === id);
+        const look = c ? spriteLookByMood(lookOf(c), s.mood, mood) : null;
+        if (c && look?.image) out.push({ key: s.key, name: c.title, ...look, role: c.castMain ? "main" : "npc" });
+      }
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastReply, lastUser, character, persona, userName, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
+  }, [messages, streamingId, lastUser, character, persona, userName, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
 
   // The box reads like a novel, so no name is shown on it; the speaker is
   // still given to screen readers. A character in a Form is named as that

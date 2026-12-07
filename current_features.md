@@ -47,7 +47,7 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 ## Characters
 
 - **One Characters type.** Main characters, the character you play and side characters are all ordinary character cards; each story says who plays which role. Old personas and NPC cards were moved into Characters automatically (NPC cards are kept in a backup table).
-- **Several main characters** in one story, with no lead among them. Each gets a full section in the prompt, with its own system prompt under "How to play …", and `{{char}}` means each card's own name in its own text. A new Main's greetings join the opening message as more versions. The chat portrait is the first Main's; the others stand beside them on the stage.
+- **Several main characters** in one story, with no lead among them. Each gets a full section in the prompt, with its own system prompt under "How to play …", and `{{char}}` means each card's own name in its own text. A new Main's greetings join the opening message as more versions. The chat portrait is the first Main's; on the stage they count toward the last three speakers like everyone else.
 - **Playing as** any character, or no one (with the Narrator as the centre). The played character sends its side version, or its description cut to about 600 characters.
 - **Side characters** per story, sent when named, every reply, or off.
 - **Side Character Mode.** An optional shorter version of a character (about 1,000 characters, up to 1,500), written by the model with **Write side version** and then edited. Forms can have their own. A note says when the card has changed since it was written. Exported as `extensions.laisee.side`.
@@ -115,7 +115,8 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 
 ## Visual Novel view
 
-- The location picture fills the stage, with **sprites** in front: the Main characters, up to two side characters named in the latest reply, and you if "Show me on stage" is on.
+- The location picture fills the stage, with **sprites** in front: the **last three characters who spoke**. Main and side characters count the same, and so do you when "Show me on stage" is on (your own messages make you a speaker). A newcomer takes the place of whoever spoke longest ago, so the others keep their places.
+- **Who spoke comes from the hidden tag.** With side characters who have sprites (or several Mains), the tag names everyone who speaks or acts in the reply with their mood ("Ana: smug; Tamsin Hale: wary"), so side characters' sprites change mood on their own; a mood set in the chat header still wins. A reply without names falls back to the first Main plus up to two characters the text names.
 - **Sprites** per character and Form: a main sprite plus mood variants, picked by the same moods as expressions, on their own Sprites page.
 - **One large see-through text box** with the latest message, paged, without a name label; your line opens the reply it answers. Soft fading edges show when there's more to read. A **Log** shows earlier messages.
 - **Top row:** Log, versions, Reroll, Continue, Edit, Delete, **Location** (opens its Pictures page), **Box** darkness and Hide text.

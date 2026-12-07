@@ -1,7 +1,7 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import { formatEntry, recallEntries, type ChronicleEntry } from "./chronicle";
 import { EXPRESSION_REMINDER, expressionInstruction, expressionInstructionFor } from "./expressions";
-import { faceNames } from "./sprites";
+import { faceNames, hasSprites } from "./sprites";
 import { formById, formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
 import { matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
@@ -56,6 +56,13 @@ export interface PromptInput {
   thoughts?: boolean;
   /** Whose thoughts the player picked for the thoughts box; empty is Auto. */
   thoughtsFocus?: string;
+  /**
+   * Side characters who have sprites, by card id, with the expression and
+   * sprite keywords they can be shown with (see faceNames). When any of them
+   * is sent, the expression tag names everyone who speaks, so the stage can
+   * show the last three speakers with their moods (see core/stage).
+   */
+  sideFaces?: Record<string, string[]>;
   /** RPG mode: ask for up to three options for the player's next move at the end of each reply. */
   choices?: boolean;
   /** Everyone in the story with Forms: the story's character, NPC cards that follow a character card, and the player's character (player: true). */
@@ -250,10 +257,17 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 
   // 12. Expressions and Character's Thoughts, last in the system message so they're fresh in the model's mind.
   // Sprites follow the same tag, so a character with only sprites is asked for it too.
+  // Side characters with sprites who are in this prompt are named in the tag too, with the Mains.
+  const sideFaces = input.sideFaces ?? {};
+  const sides = [...new Set(sentNpcIds)]
+    .filter((id) => sideFaces[id] && !mainIds.has(id))
+    .map((id) => ({ name: cards.find((c) => c.id === id)!.title.trim(), faces: sideFaces[id]! }))
+    .filter((p) => p.name);
   const faces = faceNames(ch);
-  const people = mains.map((m) => ({ name: m.name, faces: faceNames(m) }));
-  const hasFaces = several ? people.some((p) => p.faces.length) : faces.length > 0;
-  const expressionText = !hasFaces ? "" : fill(several ? expressionInstructionFor(people) : expressionInstruction(faces));
+  const named = several || sides.length > 0;
+  const people = [...mains.filter((m) => !isNarrator(m.id)).map((m) => ({ name: m.name, faces: faceNames(m) })), ...sides];
+  const hasFaces = named ? sides.length > 0 || mains.some((m) => faceNames(m).length || hasSprites(m)) : faces.length > 0;
+  const expressionText = !hasFaces ? "" : fill(named ? expressionInstructionFor(people) : expressionInstruction(faces));
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
   const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus, choicesAfter: input.choices })) : "";

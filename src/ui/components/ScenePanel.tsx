@@ -621,7 +621,7 @@ function ViewSwitch() {
       </div>
       {vn && (
         <>
-          <label className="check small">
+          <label className="check small" title="The stage shows the last three characters who spoke. With this on, you're one of them whenever you've spoken lately.">
             <input type="checkbox" checked={showMe} disabled={!persona} onChange={(e) => void setLayout({ vnShowMe: e.target.checked })} />
             Show me on stage
           </label>

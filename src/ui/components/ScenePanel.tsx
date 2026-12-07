@@ -32,10 +32,14 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
   const cast = useStore((s) => s.cast);
-  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres } = useStore.getState();
+  const streamingId = useStore((s) => s.streamingId);
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres, travelTo } = useStore.getState();
   const [adding, setAdding] = useState<string | null>(null);
   const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
+  // A location picked in the dropdown waits here until the player says Yes or No.
+  const [movingIn, setMoving] = useState<{ id: string; title: string; going: boolean; storyId: string } | null>(null);
+  const moving = movingIn?.storyId === story.id ? movingIn : null;
 
   const attached = new Set(storyCardIds);
   const locations = cards.filter((c) => c.type === "location" && attached.has(c.id));
@@ -289,8 +293,18 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         <h2>Current location</h2>
         <select
           aria-label="Current location"
-          value={story.currentLocationId ?? ""}
-          onChange={(e) => void updateStory({ currentLocationId: e.target.value || null })}
+          value={moving ? moving.id : (story.currentLocationId ?? "")}
+          disabled={!!moving?.going || !!streamingId}
+          onChange={(e) => {
+            const id = e.target.value || null;
+            const card = locations.find((c) => c.id === id);
+            // Mid-story, moving somewhere asks first; the reply that takes everyone there comes on Yes.
+            if (card && messages.length) setMoving({ id: card.id, title: card.title, going: false, storyId: story.id });
+            else {
+              setMoving(null);
+              void travelTo(id);
+            }
+          }}
         >
           <option value="">Nowhere in particular</option>
           {locations.map((c) => (
@@ -299,6 +313,31 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
             </option>
           ))}
         </select>
+        {moving && (
+          <div className="move-confirm" role="group" aria-label={`Move to ${moving.title}?`}>
+            {moving.going ? (
+              <span className="muted small">Heading to {moving.title}…</span>
+            ) : (
+              <>
+                <span>Move to {moving.title}?</span>
+                <span className="row-tight">
+                  <button
+                    className="small-btn primary"
+                    onClick={() => {
+                      setMoving({ ...moving, going: true });
+                      void travelTo(moving.id).finally(() => setMoving(null));
+                    }}
+                  >
+                    Yes
+                  </button>
+                  <button className="small-btn" onClick={() => setMoving(null)}>
+                    No
+                  </button>
+                </span>
+              </>
+            )}
+          </div>
+        )}
         {locations.length === 0 && <p className="muted small">Attach location cards to switch between them here.</p>}
         {currentLocation && <LocationPicture key={currentLocation.id} card={currentLocation} />}
       </section>

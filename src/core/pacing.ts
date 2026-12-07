@@ -26,3 +26,35 @@ export function looksCutOff(text: string): boolean {
   if (!t) return false;
   return !/[.!?…"”’'*_)\]}~>»」』—–-]$/.test(t);
 }
+
+/** Every travel cue starts with this, so the prompt treats it as a cue and not as the player's words. */
+export const TRAVEL_CUE_START = "[Scene change:";
+
+/**
+ * Picking a new location from the Scene pane's dropdown: the model writes a
+ * short reply that carries the story there before the scene switches. `from`
+ * is the current location (null for nowhere in particular); `about` is the
+ * destination card's description, cut short, so the arrival fits the place.
+ */
+export function travelCue(from: string | null, to: string, about = ""): string {
+  const route = from ? `from ${from} to ${to}` : `to ${to}`;
+  const place = about.trim() ? ` About ${to}: ${shorten(about.trim(), 400)}` : "";
+  return (
+    `${TRAVEL_CUE_START} {{user}} goes ${route} now. Write a short reply, one or two paragraphs, that carries the story there: ` +
+    `{{user}}'s character sets off, a line or two of the way if it's far, and the arrival at ${to}. ` +
+    `For this reply you may describe {{user}}'s movement, but not what {{user}} says or thinks. End with everyone who goes along now at ${to}.${place}]`
+  );
+}
+
+function shorten(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, " ");
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const end = cut.lastIndexOf(" ");
+  return `${(end > max * 0.6 ? cut.slice(0, end) : cut).replace(/[\s,;:.]+$/, "")}…`;
+}
+
+/** True for any of the app's own cues (Continue, travel), which stand in for a player turn. */
+export function isCue(content: string): boolean {
+  return content === CONTINUE_ADVANCE_CUE || content === CONTINUE_FINISH_CUE || content.startsWith(TRAVEL_CUE_START);
+}

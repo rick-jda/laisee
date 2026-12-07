@@ -7,7 +7,7 @@ import { CARD_TYPE_INFO } from "../core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
 import { asPlayer, castCards, moreMains, playerInForm, type CastEntry } from "../core/storyCast";
-import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
+import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff, travelCue } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
@@ -310,6 +310,13 @@ interface State {
   regenerate(): Promise<void>;
   /** Extends the last reply. */
   continueReply(): Promise<void>;
+  /**
+   * Moves the open story to a location picked in the Scene pane. With a story
+   * under way the model first writes a short reply that takes everyone there,
+   * and the scene switches once it's written; nothing changes if no reply
+   * comes back. Returns whether the scene moved.
+   */
+  travelTo(locationId: string | null): Promise<boolean>;
   /** Moves between alternatives; past the last one on the latest reply, writes a new one. */
   swipe(messageId: string, direction: -1 | 1): Promise<void>;
   editMessage(messageId: string, text: string): Promise<void>;
@@ -429,7 +436,7 @@ export const useStore = create<State>((set, get) => {
    * (swipe), or more text on the end (continue). Returns the finished text,
    * or null if nothing came back.
    */
-  async function generate(target: Message, mode: "new" | "swipe" | "continue", hiddenReroll = false): Promise<string | null> {
+  async function generate(target: Message, mode: "new" | "swipe" | "continue", hiddenReroll = false, ownCue?: string): Promise<string | null> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) {
       set({ error: "Connect a model first." });
@@ -453,7 +460,7 @@ export const useStore = create<State>((set, get) => {
     // follows another reply (Continue on a finished one) is asked to move the scene on.
     const all = get().messages;
     const prev = all[all.findIndex((m) => m.id === target.id) - 1];
-    const cue = prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined;
+    const cue = ownCue ?? (prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined);
     const prompt =
       mode === "continue"
         ? get().previewPrompt(CONTINUE_FINISH_CUE)!
@@ -1752,6 +1759,30 @@ export const useStore = create<State>((set, get) => {
       const written = await generate(reply, "new");
       await refresh.stories();
       if (written) await afterReply("", written, []);
+    },
+
+    async travelTo(locationId) {
+      const story = activeStory();
+      if (!story || get().streamingId) return false;
+      if (locationId === story.currentLocationId) return true;
+      const { cards } = get();
+      const dest = locationId ? cards.find((c) => c.id === locationId) : undefined;
+      const last = get().messages.at(-1);
+      // Nothing to carry over yet, or nowhere in particular to go: just switch.
+      if (!dest || !last) {
+        await get().updateStory({ currentLocationId: locationId });
+        return true;
+      }
+      const from = cards.find((c) => c.id === story.currentLocationId)?.title ?? null;
+      const reply = await (await getRepo()).addMessage(story.id, "assistant", "", last.id);
+      set({ messages: [...get().messages, reply], error: null });
+      const written = await generate(reply, "new", false, travelCue(from, dest.title, dest.content));
+      if (!written || get().activeStoryId !== story.id) return false;
+      await get().updateStory({ currentLocationId: dest.id });
+      // Landmarks the travel reply names already count toward the picture shown.
+      await arriveAt(dest.id, reply.createdAt);
+      await afterReply("", written, []);
+      return true;
     },
 
     async swipe(messageId, direction) {

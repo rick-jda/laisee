@@ -2,10 +2,11 @@
  * Lead: the player steers the story. Models tend to carry on with what they
  * wrote last and quietly skip the action or development the player asked for,
  * so the player's newest message is labeled as their turn and a rule asks the
- * model to start from it. Continue sends a cue instead of a player message,
+ * model to start from it. Continue (and travel from the
+ * Scene pane) sends a cue instead of a player message,
  * so neither the label nor the reminder is added then.
  */
-import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE } from "./pacing";
+import { isCue } from "./pacing";
 
 /** Sent every turn, after the cast section. */
 export const LEAD_INSTRUCTION =
@@ -21,5 +22,5 @@ export const LEAD_REMINDER = "Start from {{user}}'s turn and its immediate conse
 export function endsWithPlayerTurn(history: { role: string; content: string }[]): boolean {
   const last = history.at(-1);
   if (!last || last.role !== "user" || !last.content.trim()) return false;
-  return last.content !== CONTINUE_ADVANCE_CUE && last.content !== CONTINUE_FINISH_CUE;
+  return !isCue(last.content);
 }

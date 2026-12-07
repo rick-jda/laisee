@@ -35,6 +35,7 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 ## Scene pane and scene tracking
 
 - **Current location** dropdown. Only the current location's card is sent. Stories start in the character's highest-priority location.
+- **Confirm location changes.** Mid-story, picking a place in the Current location dropdown asks "Move to Saltmarrow Village?". Yes has the model write a short reply that carries everyone there (with the destination card's description as a hint), and the scene switches once it's written; No puts the dropdown back. Before the first message, or for "Nowhere in particular", the dropdown switches at once.
 - **Scene tracking.** The background call reports scene moves. If the story moves the player, the scene follows with Undo; if the player heads somewhere, the move is offered instead. A new place can become a draft location card in one click.
 - **Location pictures** in the Scene pane, with a menu to pick one by hand and a line saying why it was chosen.
 - **Genre** dropdown (see Genre cards).

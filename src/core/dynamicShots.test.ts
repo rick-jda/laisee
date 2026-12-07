@@ -102,4 +102,60 @@ describe("Dynamic Shots", () => {
     });
     expect(list.map((e) => `${e.owner}:${e.shot.id}`)).toEqual(["Wren:smile", "Me:sword", "Lantern:lantern", "Hobb:hobb"]);
   });
+
+  describe("Forms", () => {
+    const wolfHowl = shot("howl", ["howls"]);
+    const wolfSmile = shot("wolf-smile", ["smiles"]);
+    const nun = { id: "nun", name: "Nun" };
+    const wolf = { id: "wolf", name: "Werewolf", shots: [wolfHowl, wolfSmile] };
+    const elinor = { forms: [nun, wolf], shots: [smile.shot, sword.shot] };
+    const list = storyShots({
+      character: { id: "el", name: "Elinor", shots: elinor.shots },
+      cards: [],
+      characters: [],
+      personas: [],
+      targets: [{ id: "el", character: elinor }],
+    });
+    const chat = (form: string) => {
+      const msgs = [u("Hi"), a("She smiles and howls.")];
+      return { msgs, at: (i: number, who: string) => (who === "el" && i === 1 ? form : "default") };
+    };
+
+    it("lists each Form's own shots with the forms they fire in", () => {
+      expect(list.map((e) => `${e.shot.id}:${e.forms?.in.join("+")}`)).toEqual(["smile:default+nun", "sword:default+nun", "howl:wolf", "wolf-smile:wolf"]);
+    });
+
+    it("fires only the Form's own shots while in a Form that has some", () => {
+      const { msgs, at } = chat("wolf");
+      expect(currentShot(msgs, list, null, at)?.shot.id).toBe("wolf-smile");
+    });
+
+    it("uses the default form's shots in the default form and in a Form with none", () => {
+      for (const form of ["default", "nun"]) {
+        const { msgs, at } = chat(form);
+        expect(currentShot(msgs, list, null, at)?.shot.id).toBe("smile");
+      }
+      expect(currentShot([u("Hi"), a("She howls.")], list, null, () => "default")).toBeNull();
+    });
+
+    it("follows the Form saved with each reply", () => {
+      const msgs = [u("a"), a("She smiles."), u("b"), a("She howls.")];
+      const at = (i: number) => (i >= 3 ? "wolf" : "default");
+      expect(firedShots(msgs, list, null, at).map((f) => f.shot.id)).toEqual(["smile", "howl"]);
+    });
+
+    it("gives a linked NPC card the Forms of the character it follows, by the card's id", () => {
+      const npc = storyShots({
+        cards: [{ id: "card1", title: "Elinor", activation: "keyword", link: { kind: "character", id: "el", basis: "" } }],
+        characters: [{ id: "el", name: "Elinor", shots: elinor.shots }],
+        personas: [],
+        targets: [{ id: "card1", character: elinor }],
+      });
+      expect(npc.map((e) => `${e.shot.id}:${e.forms?.who}`)).toEqual(["smile:card1", "sword:card1", "howl:card1", "wolf-smile:card1"]);
+    });
+
+    it("leaves characters without Forms as they were", () => {
+      expect(storyShots({ character: { id: "w", name: "Wren", shots: [smile.shot] }, cards: [], characters: [], personas: [], targets: [] })).toEqual([{ shot: smile.shot, owner: "Wren" }]);
+    });
+  });
 });

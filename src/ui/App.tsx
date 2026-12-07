@@ -85,7 +85,7 @@ export function App() {
           <CharacterEditor key={view.id ?? "new"} id={view.id} />
         )}
         {view.name === "expressions" && <ExpressionsView key={`${view.id}:${view.form ?? ""}`} id={view.id} location={view.location ?? false} form={view.form} focus={view.focus} backToChat={view.back === "chat"} />}
-        {view.name === "shots" && <ShotsView key={`shots:${view.kind}:${view.id}`} id={view.id} kind={view.kind} backToChat={view.back === "chat"} />}
+        {view.name === "shots" && <ShotsView key={`shots:${view.kind}:${view.id}:${view.form ?? ""}`} id={view.id} kind={view.kind} form={view.form} backToChat={view.back === "chat"} />}
         {view.name === "sprites" && <ExpressionsView key={`sprites:${view.id}:${view.form ?? ""}`} id={view.id} sprites form={view.form} />}
         {view.name === "cards" && (
           <CardsView

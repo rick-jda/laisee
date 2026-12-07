@@ -1,6 +1,7 @@
 import type { Character, CharacterForm, Expression, SpriteFrame } from "./cards/types";
 import { parseFrame, withMainFrame } from "./framing";
 import { expressionKeyword, NO_IMAGE } from "./expressions";
+import { cleanShots } from "./dynamicShots";
 
 /**
  * Forms: one character card, several distinct looks or selves. A woman
@@ -299,6 +300,7 @@ function cleanForm(v: unknown): CharacterForm | null {
     ...str("knownNote"),
     ...str("side"),
     ...str("sideBasis"),
+    ...(cleanShots(o.shots).length ? { shots: cleanShots(o.shots) } : {}),
   };
 }
 

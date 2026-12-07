@@ -620,7 +620,10 @@ export const useStore = create<State>((rawSet, get) => {
     const targets = story ? storyFormTargets(story) : [];
     const earlier = get().messages.slice(0, Math.max(0, get().messages.findIndex((m) => m.id === target.id)));
     const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
-    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets) : {};
+    // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
+    const asked = earlier.map((m) => m.role).lastIndexOf("user");
+    const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(rawMessageText(earlier[asked]!), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
+    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
     if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
     else if (mode === "continue") {
       finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);

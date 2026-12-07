@@ -365,12 +365,14 @@ function switchTarget(s: FormSwitch, targets: FormTarget[]): { target: FormTarge
 /**
  * The forms in effect after a reply: a picked form stays; on Auto, a tag in
  * the reply switches it; otherwise it stays as it was before the reply.
+ * held: ids the player just switched with a [bracket] in the message this
+ * reply answers, so the reply can't undo the player's switch straight away.
  */
-export function formsAfterReply(raw: string, before: FormMap, picks: FormPicks, targets: FormTarget[]): FormMap {
+export function formsAfterReply(raw: string, before: FormMap, picks: FormPicks, targets: FormTarget[], held: string[] = []): FormMap {
   const out: FormMap = {};
   const switched: FormMap = {};
   // The player's own character only changes form when the player says so.
-  const switchable = targets.filter((t) => !t.player);
+  const switchable = targets.filter((t) => !t.player && !held.includes(t.id));
   for (const s of stripForms(raw).switches) {
     const hit = switchTarget(s, switchable);
     if (hit) switched[hit.target.id] = hit.form;

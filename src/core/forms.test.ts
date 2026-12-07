@@ -332,6 +332,12 @@ describe("[bracket] form switches in the player's message", () => {
     expect(bracketSwitches("[normal]", two, { el: "f1", you: "mag" })).toEqual({ you: DEFAULT_FORM });
   });
 
+  it("the reply that answers a [bracket] can't switch that character back", () => {
+    const raw = "<laisee-form>Elinor: Disguise</laisee-form>\nShe bows.";
+    expect(formsAfterReply(raw, { el: DEFAULT_FORM }, {}, targets)).toEqual({ el: "f1" });
+    expect(formsAfterReply(raw, { el: DEFAULT_FORM }, {}, targets, ["el"])).toEqual({ el: DEFAULT_FORM });
+  });
+
   it("the model reads the word without its brackets", () => {
     expect(unbracketForms("I turned into a [werewolf] and checked the [map]", [you])).toBe("I turned into a werewolf and checked the [map]");
     expect(unbracketForms("[Elinor: Disguise] on", both)).toBe("Disguise on");

@@ -17,6 +17,8 @@ export interface StoryExportInput {
   };
   messages: { role: string; swipes: string[]; activeSwipe: number; createdAt: number }[];
   chronicle: ChronicleEntry[];
+  /** The branch's running recap of older events, if one was written. */
+  recap?: string | null;
   cards: NarrativeCard[];
   character: Character | null;
   persona: Persona | null;
@@ -39,6 +41,7 @@ export function storyToMarkdown(input: StoryExportInput): string {
     if (!text) continue;
     lines.push(`**${m.role === "user" ? user : char}:**`, "", fill(text), "");
   }
+  if (input.recap?.trim()) lines.push("---", "", "## Story so far", "", fill(input.recap.trim()), "");
   if (input.chronicle.length) {
     lines.push("---", "", "## Chronicle", "");
     for (const e of [...input.chronicle].sort((a, b) => a.turn - b.turn)) lines.push(`- Turn ${e.turn}: ${fill(e.summary)}`);
@@ -88,6 +91,7 @@ export function storyToJson(input: StoryExportInput): string {
         pinned,
         involves: cardIds.map((id) => input.cards.find((c) => c.id === id)?.title).filter(Boolean),
       })),
+      ...(input.recap?.trim() ? { recap: input.recap.trim() } : {}),
       cards: input.cards.map(({ type, title, content, activation, keywords, priority }) => ({ type, title, content, activation, keywords, priority })),
     },
     null,

@@ -71,4 +71,15 @@ describe("branches", () => {
     expect(chronicleAlong(entries, pathTo("f", tree)).map((e) => e.id)).toEqual(["1", "3", "4"]);
     expect(chronicleAlong(entries, pathTo("b", tree)).map((e) => e.id)).toEqual(["1"]);
   });
+
+  it("counts an entry tied to a reply version only while that version is on show", () => {
+    const entries = [
+      { id: "old", turn: 2, messageId: "b", swipe: 0 },
+      { id: "new", turn: 2, messageId: "b", swipe: 1 },
+      { id: "any", turn: 2, messageId: "b" },
+    ];
+    const path = (swipe: number) => [{ ...m("a", null), activeSwipe: 0 }, { ...m("b", "a"), activeSwipe: swipe }];
+    expect(chronicleAlong(entries, path(0)).map((e) => e.id)).toEqual(["old", "any"]);
+    expect(chronicleAlong(entries, path(1)).map((e) => e.id)).toEqual(["new", "any"]);
+  });
 });

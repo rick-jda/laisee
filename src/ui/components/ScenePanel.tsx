@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import type { ChronicleEntry } from "../../core/chronicle";
+import { useEffect, useMemo, useState } from "react";
+import { outdatedIds, RECAP_LIMIT, type ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
 import { CAST_ACTIVATION_LABELS, CAST_ACTIVATIONS, type CastActivation } from "../../core/storyCast";
 import { sideIsStale } from "../../core/side";
@@ -31,6 +31,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const chronicleEvery = useStore((s) => s.chronicleEvery);
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
+  const outdated = useMemo(() => outdatedIds(chronicle), [chronicle]);
   const cast = useStore((s) => s.cast);
   const streamingId = useStore((s) => s.streamingId);
   const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres, travelTo } = useStore.getState();
@@ -445,6 +446,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         </div>
         {busy && <p className="muted small busy">{busy}</p>}
         {!busy && chronicleNote && <p className="muted small">{chronicleNote}</p>}
+        <RecapBox />
         {chronicle.length === 0 ? (
           <p className="muted small">
             {chronicleEvery ? "Key events will be noted here as the story goes, and recalled when they matter again." : "Off. Turn it on to keep a log of key events."}
@@ -452,7 +454,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         ) : (
           <ul className="chronicle">
             {[...chronicle].reverse().map((e) => (
-              <ChronicleItem key={e.id} entry={e} recalled={!!lastPrompt?.recalledEntryIds?.includes(e.id)} />
+              <ChronicleItem key={e.id} entry={e} recalled={!!lastPrompt?.recalledEntryIds?.includes(e.id)} outdated={outdated.has(e.id)} />
             ))}
           </ul>
         )}
@@ -492,16 +494,73 @@ function NpcPortrait({ card, mood }: { card: NarrativeCard; mood: string }) {
   return <Avatar src={src} name={card.title} size={20} />;
 }
 
-function ChronicleItem({ entry, recalled }: { entry: ChronicleEntry; recalled: boolean }) {
+/**
+ * The running recap of older events: written by the model as events scroll out
+ * of view, sent every turn, and editable by the player.
+ */
+function RecapBox() {
+  const recap = useStore((s) => s.recap);
+  const busy = useStore((s) => s.busy);
+  const streaming = useStore((s) => Boolean(s.streamingId));
+  const { saveRecapText, refreshRecap } = useStore.getState();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(recap?.text ?? "");
+  useEffect(() => {
+    if (!editing) setText(recap?.text ?? "");
+  }, [recap, editing]);
+  return (
+    <div className="recap">
+      <div className="entry-head">
+        <span className="muted small">
+          Story so far{recap?.uptoTurn ? ` · up to turn ${recap.uptoTurn}` : ""}
+        </span>
+        <span className="entry-tools">
+          <button className="ghost" aria-label="Edit recap" title="Edit the recap" onClick={() => setEditing((v) => !v)}>
+            ✎
+          </button>
+          <button
+            className="ghost"
+            aria-label="Update recap"
+            title="Fold events that have scrolled out of view into the recap now"
+            disabled={Boolean(busy) || streaming}
+            onClick={() => void refreshRecap()}
+          >
+            ↻
+          </button>
+        </span>
+      </div>
+      {editing ? (
+        <textarea
+          autoFocus
+          rows={6}
+          value={text}
+          maxLength={RECAP_LIMIT}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => {
+            setEditing(false);
+            void saveRecapText(text);
+          }}
+        />
+      ) : recap?.text ? (
+        <p className="small">{recap.text}</p>
+      ) : (
+        <p className="muted small">Once older events scroll out of the model&apos;s view, they&apos;re condensed into a short recap here and sent with every reply.</p>
+      )}
+    </div>
+  );
+}
+
+function ChronicleItem({ entry, recalled, outdated }: { entry: ChronicleEntry; recalled: boolean; outdated: boolean }) {
   const { saveChronicleEntry, deleteChronicleEntry } = useStore.getState();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(entry.summary);
   return (
-    <li className={entry.pinned ? "pinned" : ""}>
+    <li className={[entry.pinned ? "pinned" : "", outdated ? "outdated" : ""].filter(Boolean).join(" ")}>
       <div className="entry-head">
         <span className="muted small">
           Turn {entry.turn} · {entry.kind}
           {recalled && " · recalled"}
+          {outdated && <span title="A newer entry replaced this one, so it isn't recalled"> · out of date</span>}
         </span>
         <span className="entry-tools">
           <button

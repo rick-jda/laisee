@@ -23,3 +23,18 @@ describe("migration 0018 (chronicle entries follow branches)", () => {
     ]);
   });
 });
+
+describe("migration 0019 (chronicle upkeep)", () => {
+  it("counts every version of every existing reply as read", () => {
+    const db = new DatabaseSync(":memory:");
+    for (const f of MIGRATIONS.filter((f) => f < "0019")) db.exec(sql(f));
+    db.exec(`INSERT INTO stories (id, title, created_at, updated_at) VALUES ('s', 'S', 1, 1)`);
+    db.exec(`INSERT INTO messages (id, story_id, role, swipes, created_at) VALUES ('u', 's', 'user', '["hi"]', 1), ('r', 's', 'assistant', '["a","b"]', 2)`);
+    db.exec(sql("0019_chronicle_upkeep.sql"));
+    const rows = db.prepare("SELECT message_id, swipe FROM chronicle_reads ORDER BY swipe").all();
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { message_id: "r", swipe: 0 },
+      { message_id: "r", swipe: 1 },
+    ]);
+  });
+});

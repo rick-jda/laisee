@@ -211,11 +211,37 @@ describe("buildPrompt", () => {
       }),
     );
     expect(r.historyIncluded).toBeLessThan(30);
-    expect(r.recalledEntryIds).toEqual(["t2"]);
+    // The lantern entry because it's being talked about; the rain because it's just above the memory line.
+    expect(r.recalledEntryIds).toEqual(["t2", "t4"]);
     const sys = systemOf(r);
     expect(sys).toContain("## Story so far\n- Turn 2: Ash hid the lantern under the floorboards.");
     expect(sys.indexOf("Story so far")).toBeGreaterThan(sys.indexOf("A cursed lamp."));
     expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
+  });
+});
+
+describe("chronicle recap", () => {
+  it("sends the recap every turn, with relevant entries under it", () => {
+    const history = Array.from({ length: 30 }, (_, i) => ({
+      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+      content: i === 29 ? "Where is the lantern now?" : `line ${i} ${"w".repeat(40)}`,
+    }));
+    const entry = (turn: number, summary: string, keywords: string[]) => ({
+      id: `t${turn}`, storyId: "s", turn, summary, kind: "event" as const, cardIds: [], keywords, importance: 1 as const, pinned: false,
+    });
+    const r = buildPrompt(
+      base({
+        history,
+        contextSize: 2500,
+        chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"])],
+        recap: { text: "Ash and Mira fled the city together.", uptoTurn: 2 },
+      }),
+    );
+    const sys = systemOf(r);
+    expect(sys).toContain("## Story so far\nAsh and Mira fled the city together.\n\nEarlier events that matter now:\n- Turn 2: Ash hid the lantern");
+    expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
+    // Without entries, the recap still goes.
+    expect(systemOf(buildPrompt(base({ recap: { text: "Ash met Mira.", uptoTurn: 0 } })))).toContain("## Story so far\nAsh met Mira.");
   });
 });
 

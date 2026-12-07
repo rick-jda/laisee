@@ -26,6 +26,7 @@ export function useMemoryView(): MemoryView | null {
   const cards = useStore((s) => s.cards);
   const storyCardIds = useStore((s) => s.storyCardIds);
   const chronicle = useStore((s) => s.chronicle);
+  const recap = useStore((s) => s.recap);
   const thoughtsOn = useStore((s) => s.thoughtsOn);
   const profiles = useStore((s) => s.profiles);
   const activeProfileId = useStore((s) => s.activeProfileId);
@@ -49,7 +50,7 @@ export function useMemoryView(): MemoryView | null {
     return (last.current = view);
     // Everything previewPrompt reads is listed, so the view follows any change to it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, streamingId, cards, storyCardIds, chronicle, thoughtsOn, profiles, activeProfileId, characters, personas, stories, activeStoryId]);
+  }, [messages, streamingId, cards, storyCardIds, chronicle, recap, thoughtsOn, profiles, activeProfileId, characters, personas, stories, activeStoryId]);
 }
 
 /** 8192 → "8k", 6140 → "6.1k", 512 → "512". */

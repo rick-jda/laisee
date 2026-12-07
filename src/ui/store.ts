@@ -27,7 +27,9 @@ import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationIm
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
-import { formTargetsFor, formsAfterReply, formsNow, type FormMap, type FormTarget } from "../core/forms";
+import { formTargetsFor, formsAfterReply, formsNow, looksInForm, type FormMap, type FormTarget } from "../core/forms";
+import { faceNames, hasSprites } from "../core/sprites";
+import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
 
@@ -1671,7 +1673,16 @@ export const useStore = create<State>((set, get) => {
       const formTargets = storyFormTargets(story);
       const shown = messages.filter((m) => m.id !== get().streamingId);
       const formsNowMap = formsNow(shown.map(messageForms), story.forms, formTargets);
+      // Side characters with sprites, so the tag names them when they speak (see core/stage).
+      const sideFaces: Record<string, string[]> = {};
+      for (const c of cards) {
+        if (!attached.has(c.id) || c.type !== "npc" || c.castMain) continue;
+        const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
+        const looks = looksInForm(npcLooks(c, characters, get().personas), src, formsNowMap[c.id]);
+        if (hasSprites(looks)) sideFaces[c.id] = faceNames(looks);
+      }
       return buildPrompt({
+        sideFaces,
         formTargets,
         forms: formsNowMap,
         formPicks: story.forms,

@@ -76,6 +76,21 @@ describe("several main characters", () => {
     expect(sys).toContain("<laisee-face>Ana: smug; Ben: calm</laisee-face>");
   });
 
+  it("names side characters with sprites in the tag too, so the stage knows who spoke", () => {
+    const tess = person("t", "Tess", {});
+    const side = castCard({ characterId: "t", activation: "always", keywords: [], priority: 0 }, tess);
+    const sys = systemOf({ mains: [], cards: [side], sideFaces: { t: ["wary"] } });
+    expect(sys).toContain("- Ana: smug");
+    expect(sys).toContain("- Tess: wary");
+    expect(sys).toContain("<laisee-face>Ana: smug; Tess: wary</laisee-face>");
+    expect(sys).toContain("speaks or does something");
+    // A side character with no list of their own is asked for a free mood.
+    expect(systemOf({ mains: [], cards: [side], sideFaces: { t: [] } })).toContain("- Tess: any one word for their mood");
+    // Without sprites, or not sent this turn, they aren't named.
+    expect(systemOf({ mains: [], cards: [side] })).not.toContain("- Tess");
+    expect(systemOf({ mains: [], cards: [{ ...side, activation: "keyword" }], sideFaces: { t: ["wary"] } })).not.toContain("- Tess");
+  });
+
   it("keeps one main as before", () => {
     const sys = systemOf({ mains: [], cards: [] });
     expect(sys.startsWith("Ana speaks in short sentences.")).toBe(true);

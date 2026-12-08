@@ -1,3 +1,5 @@
+import type { Samplers } from "./samplers";
+
 /** Which local server a connection profile talks to. */
 export type BackendKind = "ollama" | "lmstudio" | "koboldcpp" | "llamacpp" | "custom";
 
@@ -13,6 +15,10 @@ export interface ConnectionProfile {
   /** Longest reply to request, in tokens. */
   maxTokens: number;
   temperature: number;
+  /** Min-p, DRY, stop words and the rest; unset ones are never sent. */
+  samplers?: Samplers;
+  /** The sampler preset last picked for this connection, if any. */
+  presetId?: string;
   /**
    * Key for servers started with authentication (LM Studio, KoboldCpp,
    * llama.cpp or vLLM with --api-key, or a proxy in front of Ollama). Sent as

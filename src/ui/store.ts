@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { isAbort, listModels, streamChat } from "../core/adapters";
+import { parsePresets, type SamplerPreset } from "../core/samplers";
 import { isLocalUrl } from "../core/backends";
 import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, GREETING, normalizeCampaignCard, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
@@ -46,6 +47,7 @@ const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const HIDDEN_REROLL = "hiddenReroll";
 const NOTE_ONCE = "noteOnce";
+const SAMPLER_PRESETS = "samplerPresets";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const GENRE_DRAFT = "genreChatDraft";
 const SCENE_PANE = "scenePaneOpen";
@@ -262,6 +264,10 @@ interface State {
    */
   noteOnce: boolean;
   setNoteOnce(on: boolean): Promise<void>;
+  /** Sampler presets the player saved; the built-in ones live in core/samplers. */
+  samplerPresets: SamplerPreset[];
+  saveSamplerPreset(p: SamplerPreset): Promise<void>;
+  deleteSamplerPreset(id: string): Promise<void>;
   /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
@@ -854,7 +860,9 @@ export const useStore = create<State>((rawSet, get) => {
     if (!profile?.model) return "";
     let out = "";
     try {
-      for await (const piece of streamChat({ ...profile, maxTokens, temperature }, turns, { fetch: httpFetch, json })) out += piece;
+      // Background passes (chronicle, mood, recap) skip the story samplers:
+      // DRY, XTC and stop words can break their short structured answers.
+      for await (const piece of streamChat({ ...profile, maxTokens, temperature, samplers: undefined }, turns, { fetch: httpFetch, json })) out += piece;
     } catch (err) {
       // A server can stop a run-on answer partway (Ollama: "token repeat limit
       // reached"); what came before the stop is often still usable.
@@ -1344,6 +1352,7 @@ export const useStore = create<State>((rawSet, get) => {
     thoughtsSpoiler: false,
     hiddenReroll: true,
     noteOnce: true,
+    samplerPresets: [],
     hiddenPass: false,
     thoughtsPlace: "composer",
     scenePaneOpen: true,
@@ -1380,7 +1389,7 @@ export const useStore = create<State>((rawSet, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1412,6 +1421,7 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(VN_TEXT_SPEED),
           repo.getSetting(VN_AUTO),
           repo.getSetting(VN_AUTO_WAIT),
+          repo.getSetting(SAMPLER_PRESETS),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1421,6 +1431,7 @@ export const useStore = create<State>((rawSet, get) => {
           thoughtsSpoiler: thoughtsSpoiler === "1",
           hiddenReroll: hiddenReroll !== "0",
           noteOnce: noteOnce !== "0",
+          samplerPresets: parsePresets(samplerPresets),
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
           genreChat: readGenreDraft(genreDraft),
@@ -1577,6 +1588,20 @@ export const useStore = create<State>((rawSet, get) => {
     async setNoteOnce(on) {
       await (await getRepo()).setSetting(NOTE_ONCE, on ? "1" : "0");
       set({ noteOnce: on });
+    },
+
+    async saveSamplerPreset(p) {
+      const { builtIn: _, ...preset } = p;
+      const list = get().samplerPresets;
+      const next = list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? preset : x)) : [...list, preset];
+      await (await getRepo()).setSetting(SAMPLER_PRESETS, JSON.stringify(next));
+      set({ samplerPresets: next });
+    },
+
+    async deleteSamplerPreset(id) {
+      const next = get().samplerPresets.filter((x) => x.id !== id);
+      await (await getRepo()).setSetting(SAMPLER_PRESETS, JSON.stringify(next));
+      set({ samplerPresets: next });
     },
 
     async setHiddenReroll(on) {

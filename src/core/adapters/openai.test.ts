@@ -92,6 +92,20 @@ describe("streamChat", () => {
     });
   });
 
+  it("adds the samplers the server reads, leaving unset ones out", async () => {
+    let sent: Record<string, unknown> = {};
+    const srv = await startServer((_req, body, res) => {
+      sent = JSON.parse(body);
+      streamReply(res, ["ok"]);
+    });
+    close = srv.close;
+    const p = { ...profile(srv.url), kind: "llamacpp" as const, samplers: { minP: 0.05, dryMultiplier: 0.8, stop: ["User:"] } };
+    await collect(streamChat(p, [], { fetch }));
+    expect(sent).toMatchObject({ min_p: 0.05, dry_multiplier: 0.8, stop: ["User:"] });
+    expect(sent).not.toHaveProperty("top_p");
+    expect(sent).not.toHaveProperty("repeat_penalty");
+  });
+
   it("sends the API key with chat requests", async () => {
     let auth: string | undefined;
     const srv = await startServer((req, _b, res) => {

@@ -123,6 +123,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0019_chronicle_upkeep.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 20,
+            description: "sampler settings per connection",
+            sql: include_str!("../migrations/0020_samplers.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

@@ -1,4 +1,5 @@
 import { normalizeBaseUrl } from "../backends";
+import { openAiSamplerFields } from "../samplers";
 import { readSse } from "../sse";
 import { BackendError, type ChatTurn, type ConnectionProfile, type FetchLike } from "../types";
 
@@ -40,6 +41,7 @@ export async function* streamChat(
       stream: true,
       max_tokens: profile.maxTokens,
       temperature: profile.temperature,
+      ...openAiSamplerFields(profile.kind, profile.samplers),
     }),
     signal,
   });

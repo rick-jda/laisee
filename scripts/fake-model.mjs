@@ -7,6 +7,7 @@
 // Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
 // In RPG mode each reply ends with a <laisee-choices> block (every third one leaves it off, for the fallback).
 // Characters with Forms on Auto switch to their first Form on the second reply, with a <laisee-form> tag.
+// Set FAKE_MODEL_LONG=1 for replies several pages long in the Visual Novel and RPG views (typewriter, auto-advance).
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -110,7 +111,8 @@ function answerFor(body) {
   if (system.startsWith("You write prompts for an image generator")) {
     return "woman in her late thirties, wiry build, weathered skin, dark hair tied back, sleeves rolled up, rope-burned hands, grey wool sweater";
   }
-  const text = story[turn % story.length];
+  const base = story[turn % story.length];
+  const text = process.env.FAKE_MODEL_LONG ? [base, base, base, base].join("\n\n") : base;
   // With Character's Thoughts on, every other reply "forgets" the block, so the fallback gets tried too.
   const withThoughts = system.includes("## Inner thoughts") && turn % 2 === 0;
   // With expressions on the character, start with one of the listed names, taking turns.

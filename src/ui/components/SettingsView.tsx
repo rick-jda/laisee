@@ -5,7 +5,7 @@ import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
-import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnFade } from "../store";
+import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnAutoWait, type VnFade, type VnTextSpeed } from "../store";
 import type { ShotShape } from "../../core/dynamicShots";
 
 const blank = (): ConnectionProfile => ({
@@ -520,6 +520,8 @@ function AppearanceCard() {
   const backdropStrength = useStore((s) => s.backdropStrength);
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
   const vnFade = useStore((s) => s.vnFade);
+  const vnTextSpeed = useStore((s) => s.vnTextSpeed);
+  const vnAutoWait = useStore((s) => s.vnAutoWait);
   const shotShape = useStore((s) => s.shotShape);
   const { setAppearance, setThoughts, setLayout } = useStore.getState();
   return (
@@ -560,6 +562,31 @@ function AppearanceCard() {
             <option value="fast">Fast</option>
             <option value="normal">Normal</option>
             <option value="slow">Slow</option>
+          </select>
+        </label>
+        <label>
+          Visual Novel text speed
+          <select
+            value={vnTextSpeed}
+            onChange={(e) => void setLayout({ vnTextSpeed: e.target.value as VnTextSpeed })}
+            title="How fast a new reply's words appear in the Visual Novel and RPG views. Click the text (or press Space) to show the rest of the page at once. Off shows the whole reply as it arrives; with Reduce motion turned on in your system settings, words always appear at once."
+          >
+            <option value="off">Off (show at once)</option>
+            <option value="slow">Slow</option>
+            <option value="normal">Normal</option>
+            <option value="fast">Fast</option>
+          </select>
+        </label>
+        <label>
+          Auto-advance wait
+          <select
+            value={vnAutoWait}
+            onChange={(e) => void setLayout({ vnAutoWait: e.target.value as VnAutoWait })}
+            title="With Auto turned on in the Visual Novel or RPG top row, how long a finished page stays before the next one turns by itself."
+          >
+            <option value="short">Short</option>
+            <option value="normal">Normal</option>
+            <option value="long">Long</option>
           </select>
         </label>
         <label>

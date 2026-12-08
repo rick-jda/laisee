@@ -55,6 +55,9 @@ const VN_SHOW_ME = "vnShowMe";
 const VN_BOX_OPACITY = "vnBoxOpacity";
 const VN_FADE = "vnFade";
 const SHOT_SHAPE = "shotShape";
+const VN_TEXT_SPEED = "vnTextSpeed";
+const VN_AUTO = "vnAuto";
+const VN_AUTO_WAIT = "vnAutoWait";
 
 /** How dark the Visual Novel text box is over the scene, by default. */
 export const DEFAULT_VN_BOX_OPACITY = 0.55;
@@ -71,6 +74,20 @@ export const VN_FADE_MS: Record<VnFade, number> = { off: 0, fast: 200, normal: 4
 export const VN_PAUSE_MS: Record<VnFade, number> = { off: 0, fast: 500, normal: 1000, slow: 1600 };
 function readVnFade(raw: string | null): VnFade {
   return raw === "off" || raw === "fast" || raw === "slow" ? raw : "normal";
+}
+
+/** How fast a new reply's words appear in the Visual Novel and RPG views: off shows them at once. */
+export type VnTextSpeed = "off" | "slow" | "normal" | "fast";
+/** Characters a second for each text speed. */
+export const VN_TEXT_CPS: Record<VnTextSpeed, number> = { off: 0, slow: 25, normal: 50, fast: 100 };
+function readVnTextSpeed(raw: string | null): VnTextSpeed {
+  return raw === "off" || raw === "slow" || raw === "fast" ? raw : "normal";
+}
+/** How long auto-advance waits on a finished page before turning it. */
+export type VnAutoWait = "short" | "normal" | "long";
+export const VN_AUTO_WAIT_MS: Record<VnAutoWait, number> = { short: 1500, normal: 3000, long: 5000 };
+function readVnAutoWait(raw: string | null): VnAutoWait {
+  return raw === "short" || raw === "long" ? raw : "normal";
 }
 
 /** How strongly the location picture shows behind the chat (its opacity over the page colour), by default. */
@@ -220,6 +237,11 @@ interface State {
   vnBoxOpacity: number;
   /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
   vnFade: VnFade;
+  /** How fast new words appear in the VN and RPG views (normal by default; off shows them at once). */
+  vnTextSpeed: VnTextSpeed;
+  /** Whether VN and RPG pages turn on their own once read (off by default), and how long that waits. */
+  vnAuto: boolean;
+  vnAutoWait: VnAutoWait;
   /** The shape Dynamic Shots cut in as (a slanted triangle by default). */
   shotShape: ShotShape;
   /** How the Narrative cards screen lists cards: rows (the default) or picture tiles. */
@@ -234,6 +256,9 @@ interface State {
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
     vnFade?: VnFade;
+    vnTextSpeed?: VnTextSpeed;
+    vnAuto?: boolean;
+    vnAutoWait?: VnAutoWait;
     shotShape?: ShotShape;
     cardsLayout?: CardsLayout;
   }): Promise<void>;
@@ -1038,6 +1063,9 @@ export const useStore = create<State>((set, get) => {
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
     vnFade: "normal",
+    vnTextSpeed: "normal",
+    vnAuto: false,
+    vnAutoWait: "normal",
     shotShape: "triangle",
     cardsLayout: "list",
     imageServerUrl: DEFAULT_IMAGE_URL,
@@ -1059,7 +1087,7 @@ export const useStore = create<State>((set, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, vnTextSpeed, vnAuto, vnAutoWait] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1086,6 +1114,9 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(VN_FADE),
           repo.getSetting(SHOT_SHAPE),
           repo.getSetting(HIDDEN_REROLL),
+          repo.getSetting(VN_TEXT_SPEED),
+          repo.getSetting(VN_AUTO),
+          repo.getSetting(VN_AUTO_WAIT),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1106,6 +1137,9 @@ export const useStore = create<State>((set, get) => {
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           vnFade: readVnFade(vnFade),
+          vnTextSpeed: readVnTextSpeed(vnTextSpeed),
+          vnAuto: vnAuto === "1",
+          vnAutoWait: readVnAutoWait(vnAutoWait),
           shotShape: readShotShape(shotShape),
           cardsLayout: cardsLayout === "tiles" ? "tiles" : "list",
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
@@ -1321,6 +1355,9 @@ export const useStore = create<State>((set, get) => {
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
       if (patch.vnFade !== undefined) await repo.setSetting(VN_FADE, patch.vnFade);
+      if (patch.vnTextSpeed !== undefined) await repo.setSetting(VN_TEXT_SPEED, patch.vnTextSpeed);
+      if (patch.vnAuto !== undefined) await repo.setSetting(VN_AUTO, patch.vnAuto ? "1" : "0");
+      if (patch.vnAutoWait !== undefined) await repo.setSetting(VN_AUTO_WAIT, patch.vnAutoWait);
       if (patch.shotShape !== undefined) await repo.setSetting(SHOT_SHAPE, patch.shotShape);
       if (patch.cardsLayout !== undefined) await repo.setSetting(CARDS_LAYOUT, patch.cardsLayout);
     },

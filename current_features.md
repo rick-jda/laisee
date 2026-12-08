@@ -117,16 +117,18 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 - The location picture fills the stage, with **sprites** in front: the Main characters, up to two side characters named in the latest reply, and you if "Show me on stage" is on.
 - **Sprites** per character and Form: a main sprite plus mood variants, picked by the same moods as expressions, on their own Sprites page.
 - **One large see-through text box** with the latest message, paged, without a name label; your line opens the reply it answers. Soft fading edges show when there's more to read. A **Log** shows earlier messages.
-- **Top row:** Log, versions, Reroll, Continue, Edit, Delete, **Location** (opens its Pictures page), **Box** darkness and Hide text.
+- **Top row:** Log, versions, Reroll, Continue, Edit, Delete, **Location** (opens its Pictures page), **Auto**, **Box** darkness and Hide text.
 - **Sprite fades** for mood and Form changes, entrances and exits (Off, Fast, Normal, Slow; Reduce motion swaps at once).
 - **Stage-change pause.** The text box steps aside for a moment when someone changes or arrives, and the prompt box waits.
+- **Typewriter text.** A new reply appears a letter at a time (Settings > Appearance: Off, Slow, Normal, Fast; Normal by default) and stops at the bottom of each page. Click the text or press Space to show the rest of the page at once, then again to turn it. Your own line shows at once, earlier messages and versions already written show whole, and typing waits during the stage-change pause. Reduce motion shows the words at once.
+- **Auto-advance.** The **Auto** button in the top row (off by default, remembered) turns each finished page by itself after a pause (Settings > Appearance: Short, Normal, Long wait; longer when the words weren't typed out). It stops on the last page and waits during the stage-change pause.
 - **Sprite framing.** A Frame stage with composition lines to move, zoom, crop and set distance, with others standing beside for comparison. **Auto** framing finds the figure and puts every sprite at the same height. Snap ticks, typed values, and **Save for all**.
 
 ## RPG mode
 
 - A third view: the stage with the text on a soft shade at the bottom instead of a box.
 - **Choices.** The model ends each reply with up to 3 options for your next move (spoken words in quotes), shown as buttons above the text and picked by click or keys 1–3. A **write-in** option is always there in place of the prompt box. A short second call fills in missing options; each version keeps its own.
-- Everything else (sprites, lighting, fades, the pause, Dynamic Shots, Thoughts) works as in the Visual Novel view.
+- Everything else (sprites, lighting, fades, the pause, typewriter text, Auto, Dynamic Shots, Thoughts) works as in the Visual Novel view.
 
 ## Dynamic Shots
 
@@ -145,7 +147,7 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 ## Appearance and settings
 
 - Light, dark or system theme, and chat text size.
-- Settings > Appearance: Thoughts placement, location backdrop, sprite fade speed and Dynamic Shot shape.
+- Settings > Appearance: Thoughts placement, location backdrop, sprite fade speed, Visual Novel text speed, auto-advance wait and Dynamic Shot shape.
 - A **Settings** button at the foot of the sidebar, beside the model tab.
 - The LAISEE wordmark with "Local AI Story Engine and Editor" under it.
 

@@ -1187,3 +1187,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .starter-genres { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 8px; }
 .field-note.warn-text { color: var(--warn); }
 .genre-save { margin-top: 6px; align-items: center; gap: 8px; }
+/* Typewriter (see useTypewriter in VisualNovel.tsx): words not typed yet keep their place, unseen.
+   Transparent rather than hidden, so the browser still reports where each letter sits. */
+.vn-typed .tw-rest { color: transparent; text-shadow: none; -webkit-user-select: none; user-select: none; }
+.vn-typed.tw-behind .caret { visibility: hidden; }

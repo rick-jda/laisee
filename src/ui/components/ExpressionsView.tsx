@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import type { CharacterForm, Expression } from "../../core/cards/types";
 import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS, NO_IMAGE, shownImage } from "../../core/expressions";
-import { formLooks, standsAlone } from "../../core/forms";
+import { importNotice, importPictures } from "../../core/formImport";
+import { formLooks, namedForms, standsAlone } from "../../core/forms";
 import { findVariant } from "../../core/locationImages";
 import { findSprite } from "../../core/sprites";
 import { addImageFiles, imageFromFile, PLACE_SIDE, portraitFromFile, SPRITE_SIDE } from "../expressionFiles";
@@ -12,6 +13,7 @@ import { LightPreview, LightSliders } from "./LightingControls";
 import { findFigure } from "../figureBox";
 import { autoFrame, describeFrame, frameFor, parseFrame, parseOwnFrame, type SpriteFrame } from "../../core/framing";
 import { SpriteFraming, type FrameCompare } from "./SpriteFraming";
+import { FormImportDialog, type ImportSource } from "./FormImport";
 import lacyUrl from "../../assets/test-images/lacy.png";
 
 /**
@@ -94,6 +96,7 @@ export function ExpressionsView({
   const [redraw, setRedraw] = useState<{ target: PictureTarget; n: number } | null>(null);
   // The sprite whose framing preview is open: "main" or "v<index>".
   const [framing, setFraming] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const allCharacters = useStore((s) => (sprites ? s.characters : null));
   const allCards = useStore((s) => (sprites ? s.cards : null));
   // Sprite lighting (locations only): settings as dragged, before they're saved, by "main" or "v<index>".
@@ -416,6 +419,49 @@ export function ExpressionsView({
     );
   };
 
+  // "Import from another form": a character with Forms can copy pictures between its default form and its Forms.
+  const formPictures = (f: { avatar?: string; expressions?: Expression[]; sprite?: string; sprites?: Expression[]; spriteFrame?: SpriteFrame }) => ({
+    main: (sprites ? f.sprite : f.avatar) ?? "",
+    list: (sprites ? f.sprites : f.expressions) ?? [],
+    frame: f.spriteFrame,
+  });
+  const importSources: ImportSource[] =
+    ownCharacter && namedForms(ownCharacter).length
+      ? [
+          ...(formId ? [{ id: "", label: "Default form", ...formPictures(ownCharacter) }] : []),
+          ...namedForms(ownCharacter)
+            .filter((f) => f.id !== formId)
+            .map((f) => ({ id: f.id, label: f.name.trim(), ...formPictures(f) })),
+        ].map((x) => ({
+          id: x.id,
+          label: x.label,
+          items: [
+            ...(x.main ? [{ key: "main", label: mainTitle, image: shownImage(x.main), note: `replaces this form's ${mainLabel}` }] : []),
+            ...x.list.filter((e) => e.image).map((e, i) => ({ key: `v${i}`, label: expressionKeyword(e.name) || itemWord, image: shownImage(e.image), note: ownKeys.has(expressionKeyword(e.name)) ? "replaces this form's" : undefined })),
+          ],
+        }))
+      : [];
+  const importFrom = async (sourceId: string, keys: string[]) => {
+    const fresh = useStore.getState().characters.find((c) => c.id === id);
+    const src = sourceId ? fresh?.forms?.find((f) => f.id === sourceId) : fresh;
+    if (!fresh || !src) return;
+    const from = formPictures(src);
+    const picked = from.list.filter((e, i) => e.image && keys.includes(`v${i}`));
+    const r = importPictures(list, picked);
+    if (r.added || r.replaced) await persist(r.next);
+    const withMain = keys.includes("main") && !!from.main;
+    if (withMain) {
+      // The main picture, with its framing on the Sprites page. Read fresh, so the pictures just saved stay.
+      const patch = sprites ? { sprite: from.main, spriteFrame: from.frame } : { avatar: from.main };
+      if (formId) await saveForm(patch);
+      else {
+        const c = useStore.getState().characters.find((x) => x.id === id);
+        if (c) await saveCharacter({ ...c, ...patch });
+      }
+    }
+    setNotice(importNotice(r, itemWord, withMain ? `set the ${mainLabel}` : undefined));
+  };
+
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
@@ -447,6 +493,7 @@ export function ExpressionsView({
           ← {backToChat ? "Back to the story" : character.name}
         </button>
         <div className="actions">
+          {importSources.length > 0 && <button onClick={() => setImporting(true)}>Import from another form</button>}
           <button className="primary" onClick={() => addInput.current?.click()} disabled={busy || list.length >= MAX_EXPRESSIONS}>
             {busy ? "Adding…" : "Add images"}
           </button>
@@ -483,6 +530,15 @@ export function ExpressionsView({
           e.target.value = "";
         }}
       />
+
+      {importing && (
+        <FormImportDialog
+          title={`Import ${itemWord}s into ${formId ? ownForm?.name.trim() || "this form" : "the default form"}`}
+          sources={importSources}
+          onImport={importFrom}
+          onClose={() => setImporting(false)}
+        />
+      )}
 
       <div className="page-body">
         <h1 className="expressions-title">{formId ? `${character.name}: ${sprites ? "sprites" : "expressions"}` : location ? `Pictures of ${character.name}` : sprites ? `${character.name}'s sprites` : `${character.name}'s expressions`}</h1>

@@ -182,14 +182,14 @@ function FormCard(props: {
           <button
             className="small-btn"
             onClick={() => props.openPictures("shots")}
-            title={f.shots?.length ? "Only this form's shots fire while in it." : `No shots of its own yet, so ${c.name.trim() || "the default form"}'s shots fire in this form.`}
+            title={f.shots?.length ? "Only this form's shots fire while in it." : "No shots of its own yet, so none fire in this form. Its Dynamic Shots page can import some from another form."}
           >
             Dynamic Shots{f.shots?.length ? ` (${f.shots.length} own)` : ""}
           </button>
           <span className="field-note">
             A form with its own main portrait or main sprite shows it for any mood it has no picture for, or one set to No image. Without one, pictures this form
-            doesn't have come from the default form, unless you set them to No image. A form with Dynamic Shots of its own fires only those; without any, it
-            uses the default form's.
+            doesn't have come from the default form, unless you set them to No image. Dynamic Shots aren't borrowed: a form fires only its own, and none
+            if it has none. Each page has Import from another form to copy pictures or shots across.
           </span>
         </div>
 

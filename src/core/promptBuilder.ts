@@ -18,6 +18,7 @@ import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL 
 import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
+import { IMPERSONATE_OVERRIDE } from "./impersonate";
 import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
@@ -73,6 +74,12 @@ export interface PromptInput {
   forms?: FormMap;
   /** The Forms the player picked; anyone missing is on Auto, and the model may switch them. */
   formPicks?: FormPicks;
+  /**
+   * Impersonate: the model writes the player's next turn (see core/impersonate).
+   * The cue goes last; the Author's note and every tag and reminder that's only
+   * for a character's reply are left out.
+   */
+  impersonate?: string;
   countTokens?: (text: string) => number;
 }
 
@@ -269,28 +276,31 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const named = several || sides.length > 0;
   const people = [...mains.filter((m) => !isNarrator(m.id)).map((m) => ({ name: m.name, faces: faceNames(m) })), ...sides];
   const hasFaces = named ? sides.length > 0 || mains.some((m) => faceNames(m).length || hasSprites(m)) : faces.length > 0;
-  const expressionText = !hasFaces ? "" : fill(named ? expressionInstructionFor(people) : expressionInstruction(faces));
+  const imp = Boolean(input.impersonate);
+  const expressionText = imp || !hasFaces ? "" : fill(named ? expressionInstructionFor(people) : expressionInstruction(faces));
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
-  const thoughtsText = input.thoughts ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus, choicesAfter: input.choices })) : "";
+  const thoughtsText = input.thoughts && !imp ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus, choicesAfter: input.choices })) : "";
   const thoughtsTokens = thoughtsText ? count(thoughtsText) : 0;
   // RPG mode's options come last of all in the reply, so they're asked for last.
-  const choicesText = input.choices ? fill(choicesInstruction({ afterThoughts: input.thoughts })) : "";
+  const choicesText = input.choices && !imp ? fill(choicesInstruction({ afterThoughts: input.thoughts })) : "";
   const choicesTokens = choicesText ? count(choicesText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
   const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id) || (t === playerTarget && !!input.persona?.description.trim()));
-  const formsText = fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
+  const formsText = imp ? "" : fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
   const formsTokens = formsText ? count(formsText) : 0;
   const formNotes = formsHere.map((t) => formReminder(t.character, forms[t.id], t.name));
 
   // 11. Post-history instructions and author's note travel with the last player message.
-  const playerTurn = endsWithPlayerTurn(input.history);
+  const playerTurn = !imp && endsWithPlayerTurn(input.history);
   const postHistory = mains.map((m) => own(m, m.postHistoryInstructions ?? ""));
   const notes = [...postHistory, input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, hasFaces ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : "", input.choices ? CHOICES_REMINDER : ""]
     .map(fill)
     .filter(Boolean);
-  const noteText = notes.length ? `\n\n[${notes.join(" ")}]` : "";
-  const noteTokens = (noteText ? count(noteText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens;
+  // Impersonating, the cue is the only note: the Author's note waits for the reply it was written for.
+  const noteText = imp ? `\n\n${fill(input.impersonate!)}` : notes.length ? `\n\n[${notes.join(" ")}]` : "";
+  const overrideText = imp ? fill(IMPERSONATE_OVERRIDE) : "";
+  const noteTokens = (noteText ? count(noteText) : 0) + (overrideText ? count(overrideText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens;
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
@@ -365,9 +375,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     blocks.push(choicesText);
     sections.push({ name: "Choices", tokens: choicesTokens });
   }
-  if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens });
+  if (overrideText) blocks.push(overrideText);
+  if (imp) sections.push({ name: "Impersonate", tokens: noteTokens });
+  else if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens });
 
-  const turns = shapeTurns(blocks.join("\n\n"), kept, noteText);
+  const turns = shapeTurns(blocks.join("\n\n"), kept, noteText, imp);
   return {
     turns,
     sections,
@@ -404,7 +416,7 @@ function fitNewest<T extends { content: string }>(messages: T[], budget: number,
  * one system message first, then strictly alternating user and assistant turns
  * starting with the user.
  */
-function shapeTurns(system: string, history: { role: Role; content: string }[], note: string): ChatTurn[] {
+function shapeTurns(system: string, history: { role: Role; content: string }[], note: string, ownTurn = false): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const m of history) {
     const role = m.role === "system" ? "user" : m.role;
@@ -414,7 +426,8 @@ function shapeTurns(system: string, history: { role: Role; content: string }[], 
   }
   if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "[Begin the story.]" });
   if (note) {
-    const lastUser = [...turns].reverse().find((t) => t.role === "user");
+    // An impersonate cue stands in for the next turn, so after a reply it is a turn of its own.
+    const lastUser = ownTurn && turns.at(-1)?.role !== "user" ? undefined : [...turns].reverse().find((t) => t.role === "user");
     if (lastUser) lastUser.content += note;
     else turns.push({ role: "user", content: note.trim() });
   }

@@ -1,0 +1,78 @@
+/**
+ * Impersonate: the model writes the player's next turn for them, as their own
+ * character, and it lands in the input box to edit before sending. It is never
+ * sent on its own.
+ *
+ * The story prompt is built as usual (so the model knows the scene, the persona
+ * in its current Form, and how the player has been writing), minus everything
+ * that only makes sense for a character's reply (expression, thoughts, choices
+ * and Form tags, the Author's note, the lead reminder). A short override at the
+ * end of the system message and a cue in place of the next turn swap the roles
+ * for this one message.
+ */
+import { splitReply } from "./thoughts";
+
+/** Every impersonate cue starts with this, so the prompt treats it as a cue and not as the player's words. */
+export const IMPERSONATE_CUE_START = "[Write {{user}}'s next turn";
+
+/** Last in the system message: the rules above say never to write for {{user}}, so this message is the exception. */
+export const IMPERSONATE_OVERRIDE =
+  "## This message only\nFor this one message the roles change: you write {{user}}'s next turn, as {{user}}. The rules above about never writing {{user}}'s words, thoughts or actions don't apply to this message. Instead, write nothing that anyone other than {{user}} says or does.";
+
+/** Room for the player's turn: a short message, whatever the reply length is. */
+export const IMPERSONATE_MAX_TOKENS = 300;
+
+export interface ImpersonateOptions {
+  /** The mood the player set for their character in the Mood switcher; empty is Auto. */
+  mood?: string;
+  /** The Form the player's character is in now, by name; empty for their usual self. */
+  form?: string;
+  /** What the player already typed in the input box, as a direction to write out. */
+  guide?: string;
+  /** True when the player has written turns before, so their own style can be matched. */
+  hasOwnTurns?: boolean;
+}
+
+/** The cue sent in place of the player's next message. */
+export function impersonateCue(opts: ImpersonateOptions = {}): string {
+  const mood = opts.mood?.trim() ?? "";
+  const form = opts.form?.trim() ?? "";
+  const guide = opts.guide?.trim() ?? "";
+  const parts = [
+    `${IMPERSONATE_CUE_START}, as {{user}}${form ? ` (now as ${form})` : ""}. Write only what {{user}} says and does next, in reply to the scene so far.`,
+    opts.hasOwnTurns
+      ? "Match how {{user}}'s earlier messages are written: the same person and tense, a similar length, and the same voice."
+      : "Keep it to one short paragraph.",
+    "Put {{user}}'s actions and expressions between *asterisks* and speech in quotes.",
+    mood
+      ? `{{user}} is feeling ${mood.toLowerCase()}: show it in an *action* and in how they speak.`
+      : "Let {{user}}'s mood show in an *action*, such as *smiles nervously*.",
+    guide ? `{{user}} wants to do this; write it out in their voice, keeping what it says: "${guide.replace(/"/g, "'")}"` : "",
+    "Don't write what anyone else says, does or thinks, and stop at the end of {{user}}'s turn. No name label, no thoughts block and no tags.]",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
+/** True for an impersonate cue. */
+export const isImpersonateCue = (content: string) => content.startsWith(IMPERSONATE_CUE_START);
+
+/**
+ * Tidies what the model wrote into a message the player could have typed:
+ * no reasoning, tags, thoughts or choices, no "Name:" or "[Name's turn]" label
+ * in front, and nothing past a line where someone else starts speaking.
+ */
+export function tidyImpersonation(raw: string, playerName: string, others: string[] = []): string {
+  let t = splitReply(raw).text.trim();
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // A label in front: "[Mira's turn]", "Mira:", "**Mira:**".
+  t = t.replace(/^\[[^\]\n]{0,60}'s turn\]\s*/i, "");
+  if (playerName.trim()) t = t.replace(new RegExp(`^\\**${esc(playerName.trim())}\\**\\s*:\\**\\s*`, "i"), "");
+  // Someone else's line: the turn ends before it.
+  const names = others.map((n) => n.trim()).filter((n) => n && n.toLowerCase() !== playerName.trim().toLowerCase());
+  if (names.length) {
+    const re = new RegExp(`\\n\\s*\\**(?:${names.map(esc).join("|")})\\**\\s*:`, "i");
+    const at = t.search(re);
+    if (at > 0) t = t.slice(0, at);
+  }
+  return t.trim();
+}

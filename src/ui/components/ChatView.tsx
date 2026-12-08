@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { childrenOf, parentsOf } from "../../core/branches";
 import { BranchIcon, BranchSwitcher } from "./BranchControls";
 import { AuthorNoteField, useAuthorNote } from "./AuthorNote";
+import { useImpersonate } from "./Impersonate";
 import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
@@ -54,6 +55,7 @@ export function ChatView() {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const authorNote = useAuthorNote();
+  const impersonate = useImpersonate(draft, setDraft);
   const [inspecting, setInspecting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -90,7 +92,7 @@ export function ChatView() {
 
   const submit = () => {
     const text = draft.trim();
-    if (!text || streamingId || stagePaused) return;
+    if (!text || streamingId || stagePaused || impersonate.running) return;
     setDraft("");
     // The note being typed goes out with this message.
     void authorNote.commit().then(() => send(text));
@@ -351,22 +353,27 @@ export function ChatView() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKey}
-              readOnly={stagePaused}
-              className={`composer-message ${stagePaused ? "waiting" : ""}`}
-              title={stagePaused ? "A moment: the scene is changing" : undefined}
+              readOnly={stagePaused || impersonate.running}
+              className={`composer-message ${stagePaused || impersonate.running ? "waiting" : ""}`}
+              title={stagePaused ? "A moment: the scene is changing" : impersonate.running ? "Writing your turn…" : undefined}
               placeholder="What do you do? (Enter to send, Shift+Enter for a new line)"
               rows={3}
               aria-label="Your message"
             />
             <AuthorNoteField state={authorNote} rows={2} className="composer-note" />
           </div>
-          {streamingId ? (
-            <button onClick={stop}>Stop</button>
-          ) : (
-            <button className="primary" onClick={submit} disabled={!draft.trim() || stagePaused}>
-              Send
+          <div className="composer-actions">
+            <button className="ghost" onClick={() => void impersonate.run()} disabled={!!streamingId || stagePaused || impersonate.running} title={impersonate.title}>
+              Impersonate
             </button>
-          )}
+            {streamingId || impersonate.running ? (
+              <button onClick={stop}>Stop</button>
+            ) : (
+              <button className="primary" onClick={submit} disabled={!draft.trim() || stagePaused}>
+                Send
+              </button>
+            )}
+          </div>
         </footer>
         )}
       </section>

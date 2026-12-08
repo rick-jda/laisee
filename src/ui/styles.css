@@ -1253,3 +1253,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Scene pane: "Move to …?" under the location dropdown. */
 .move-confirm { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+/* Typewriter (see useTypewriter in VisualNovel.tsx): words not typed yet keep their place, unseen.
+   Transparent rather than hidden, so the browser still reports where each letter sits. */
+.vn-typed .tw-rest { color: transparent; text-shadow: none; -webkit-user-select: none; user-select: none; }
+.vn-typed.tw-behind .caret { visibility: hidden; }

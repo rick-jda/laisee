@@ -8,7 +8,7 @@ import { hasSprites, personaSpriteLook, spriteLookByMood } from "../../core/spri
 import { stageSpeakers, type StageCast, type StageTurn } from "../../core/stage";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
-import { useStore, VN_FADE_MS, VN_PAUSE_MS } from "../store";
+import { useStore, VN_AUTO_WAIT_MS, VN_FADE_MS, VN_PAUSE_MS, VN_TEXT_CPS } from "../store";
 import { formAt, usePlayerForms, useStoryForms } from "../forms";
 import { formDisplayName, looksInForm, withForm } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
@@ -50,6 +50,12 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const fadeSpeed = useStore((s) => s.vnFade);
   const reducedMotion = useReducedMotion();
   const fadeMs = reducedMotion ? 0 : VN_FADE_MS[fadeSpeed];
+  // New words appear at the text speed (none with Reduce motion), and with Auto on a finished page turns by itself.
+  const textSpeed = useStore((s) => s.vnTextSpeed);
+  const cps = reducedMotion ? 0 : VN_TEXT_CPS[textSpeed];
+  const auto = useStore((s) => s.vnAuto);
+  const autoWaitSetting = useStore((s) => s.vnAutoWait);
+  const autoWait = VN_AUTO_WAIT_MS[autoWaitSetting];
   const { swipe, regenerate, continueReply, editMessage, deleteMessage, send, stop } = useStore.getState();
   // RPG mode's write-in option, which stands in for the prompt box.
   const [draft, setDraft] = useState("");
@@ -204,16 +210,37 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const options = rpg && shown && !isUser && !live ? (splitReply(rawMessageText(shown)).choices ?? []) : [];
 
   const words = (
-    <PagedText key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"} live={live}>
+    <PagedText
+      key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"}
+      live={live}
+      cps={cps}
+      held={paused}
+      auto={auto && !editing}
+      autoWait={autoWait}
+      reducedMotion={reducedMotion}
+    >
       {!shown ? (
         <p className="vn-empty">
           {narrator ? "Set the scene to begin: who you are, where you are, and what you're doing." : rpg ? "Write the opening line on the right to begin." : "Write the opening line below to begin."}
         </p>
       ) : (
         <>
-          {(lead || isUser) && <RichText text={lead || text} loose />}
-          {lead && (text || live) && "\n\n"}
-          {!isUser && text ? <RichText text={text} /> : !text && live ? <span className="typing">{hiddenPass ? "Thinking…" : "…"}</span> : null}
+          {/* Your own line, which you've already read, shows at once; only the reply types out. */}
+          {lead ? (
+            <span data-tw-instant>
+              <RichText text={lead} loose />
+              {(text || live) && "\n\n"}
+            </span>
+          ) : (
+            isUser && <RichText text={text} loose />
+          )}
+          {!isUser && text ? (
+            <RichText text={text} />
+          ) : !text && live ? (
+            <span className="typing" data-tw-instant>
+              {hiddenPass ? "Thinking…" : "…"}
+            </span>
+          ) : null}
         </>
       )}
       {live && text && <span className="caret" />}
@@ -291,6 +318,14 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
               Location
             </button>
           )}
+          <button
+            className={`ghost ${auto ? "on" : ""}`}
+            onClick={() => void useStore.getState().setLayout({ vnAuto: !auto })}
+            aria-pressed={auto}
+            title={auto ? "Auto is on: finished pages turn by themselves. Click to turn it off." : "Turn finished pages by themselves after a pause"}
+          >
+            Auto
+          </button>
           <BoxShade opacity={boxOpacity} />
           <button className="ghost" onClick={() => setBoxHidden((v) => !v)} aria-pressed={boxHidden} title={boxHidden ? "Show the text box" : "Hide the text box to see the scene"}>
             {boxHidden ? "Show text" : "Hide text"}
@@ -348,18 +383,45 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
  * Above and below the page sits a thin band where the neighbouring line peeks
  * in and fades away, so it's plain when there's more to read. Each band shows
  * only on the side that has more text.
+ *
+ * Typewriter: a reply that arrives while this is open appears a letter at a
+ * time at `cps` characters a second, and stops at the bottom of the page until
+ * the page turns. A click (or Space) while it's typing shows the rest of the
+ * page at once. The stage-change pause (`held`) holds it. With `cps` 0, or for
+ * a message that was already there, the words show at once.
+ *
+ * Auto-advance: with `auto`, a finished page turns by itself after `autoWait`
+ * (plus reading time when the words weren't typed out). It stops on the last page.
  */
 /** Room kept under the text for the page counter, in pixels. */
 const PAGER_HEIGHT = 26;
 /** How much of the next (or last) line peeks in at each edge, as a share of a line. */
 const PEEK = 0.9;
+/** Reading time auto-advance adds per character on a page whose words weren't typed out. */
+const READ_MS_PER_CHAR = 35;
 
-function PagedText({ children, live }: { children: React.ReactNode; live: boolean }) {
+type PagedTextProps = {
+  children: React.ReactNode;
+  live: boolean;
+  cps?: number;
+  held?: boolean;
+  auto?: boolean;
+  autoWait?: number;
+  reducedMotion?: boolean;
+};
+
+function PagedText({ children, live, cps = 0, held = false, auto = false, autoWait = 3000, reducedMotion = false }: PagedTextProps) {
   const ref = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const frostTop = useRef<HTMLDivElement>(null);
   const frostBottom = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState({ at: 0, of: 1, above: false, below: false });
+  // Only a reply that arrives while the box is open types out; one already there shows whole.
+  // The choice is made once, when the box opens on this message, so the speed setting changing
+  // mid-reply (or Reduce motion) can still turn it off.
+  const [typeFromStart] = useState(live);
+  const typing = cps > 0;
+  const tw = useTypewriter({ textRef: ref, typing, typeFromStart, cps, live, held });
 
   const step = useCallback(() => {
     const el = ref.current;
@@ -407,12 +469,32 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
     return () => ro.disconnect();
   }, [measure]);
 
-  const go = (delta: number) => {
-    const el = ref.current;
-    if (!el) return;
-    el.scrollTo({ top: Math.max(0, Math.round(el.scrollTop / step()) + delta) * step(), behavior: "smooth" });
-  };
+  const go = useCallback(
+    (delta: number) => {
+      const el = ref.current;
+      if (!el) return;
+      el.scrollTo({ top: Math.max(0, Math.round(el.scrollTop / step()) + delta) * step(), behavior: reducedMotion ? "auto" : "smooth" });
+    },
+    [step, reducedMotion],
+  );
   const more = pages.at < pages.of - 1;
+  // Forward: a page still typing shows the rest of itself first; a finished page turns.
+  const forward = () => {
+    if (tw.finishPage()) return;
+    if (more) go(1);
+  };
+
+  // Auto-advance: once the page in view is finished, wait, then turn it. Any change (another
+  // page, more text, the stage pausing) starts the wait again.
+  const pageDone = tw.pageDone;
+  useEffect(() => {
+    if (!auto || !more || !pageDone || held) return;
+    const el = ref.current;
+    const perPage = el ? (el.textContent?.length ?? 0) / Math.max(1, pages.of) : 0;
+    const wait = autoWait + (tw.typedOut ? 0 : Math.round(perPage * READ_MS_PER_CHAR));
+    const timer = setTimeout(() => go(1), wait);
+    return () => clearTimeout(timer);
+  }, [auto, more, pageDone, held, pages.at, pages.of, autoWait, go, tw.typedOut]);
 
   return (
     <div className="vn-text-wrap" ref={wrapRef}>
@@ -420,16 +502,19 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
         ref={ref}
         className={`vn-text ${pages.above ? "fade-top" : ""} ${pages.below ? "fade-bottom" : ""}`}
         tabIndex={0}
-        onScroll={measure}
+        onScroll={() => {
+          measure();
+          tw.kick();
+        }}
         onClick={(e) => {
           // Clicking a link or selecting text isn't a page turn.
           if ((e.target as HTMLElement).closest("a") || window.getSelection()?.toString()) return;
-          if (more) go(1);
+          forward();
         }}
         onKeyDown={(e) => {
           if (e.key === " " || e.key === "ArrowDown" || e.key === "PageDown") {
             e.preventDefault();
-            go(1);
+            forward();
           } else if (e.key === "ArrowUp" || e.key === "PageUp") {
             e.preventDefault();
             go(-1);
@@ -437,8 +522,14 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
         }}
         aria-label="Latest message"
       >
-        {children}
+        {typing ? <div ref={tw.outRef} className="vn-typed" /> : children}
       </div>
+      {/* The words as React draws them, copied into the box a letter at a time while typing. */}
+      {typing && (
+        <div ref={tw.srcRef} hidden>
+          {children}
+        </div>
+      )}
       {/* Frosted glass over each fading band, so the peeking line is blurred as well as faint. */}
       <div ref={frostTop} className={`vn-frost ${pages.above ? "on" : ""}`} aria-hidden />
       <div ref={frostBottom} className={`vn-frost bottom ${pages.below ? "on" : ""}`} aria-hidden />
@@ -450,13 +541,212 @@ function PagedText({ children, live }: { children: React.ReactNode; live: boolea
           <span>
             {pages.at + 1} / {pages.of}
           </span>
-          <button className={`ghost ${more && !live ? "vn-more" : ""}`} disabled={!more} onClick={() => go(1)} aria-label="Next page">
+          <button className={`ghost ${more && pageDone && (!live || typing) ? "vn-more" : ""}`} disabled={!more} onClick={forward} aria-label="Next page">
             ▼
           </button>
         </div>
       )}
     </div>
   );
+}
+
+/** One run of text in the typed copy: what's shown so far, and the rest, laid out but invisible. */
+type TypedRun = { full: string; shown: Text; rest: Text; instant: boolean };
+
+/**
+ * The typewriter behind PagedText. React draws the words into a hidden source;
+ * they're copied into the box with every run of text split in two: the part
+ * typed so far, and the rest inside an invisible span. The rest still takes
+ * its place, so lines and pages never shift as letters appear.
+ */
+function useTypewriter(opts: { textRef: React.RefObject<HTMLDivElement | null>; typing: boolean; typeFromStart: boolean; cps: number; live: boolean; held: boolean }) {
+  const { textRef, typing, typeFromStart } = opts;
+  const srcRef = useRef<HTMLDivElement>(null);
+  const outRef = useRef<HTMLDivElement>(null);
+  const runs = useRef<TypedRun[]>([]);
+  const copied = useRef<string | null>(null);
+  // Letters typed so far (runs marked instant don't count); null until the first copy.
+  const typed = useRef<number | null>(typeFromStart ? 0 : null);
+  const total = useRef(0);
+  const frame = useRef(0);
+  const last = useRef(0);
+  const budget = useRef(0);
+  const now = useRef(opts);
+  now.current = opts;
+  const [pageDone, setPageDone] = useState(true);
+  const [typedOut, setTypedOut] = useState(typeFromStart);
+
+  const show = useCallback((n: number) => {
+    typed.current = n;
+    let left = n;
+    for (const r of runs.current) {
+      const k = r.instant ? r.full.length : Math.max(0, Math.min(r.full.length, left));
+      if (!r.instant) left -= r.full.length;
+      const a = r.full.slice(0, k);
+      const b = r.full.slice(k);
+      if (r.shown.data !== a) r.shown.data = a;
+      if (r.rest.data !== b) r.rest.data = b;
+    }
+    outRef.current?.classList.toggle("tw-behind", n < total.current);
+  }, []);
+
+  /** Where letter `i` (counting typed letters only) sits against the page in view: -1 above it, 0 on it, 1 below, null unknown. */
+  const placeOf = useCallback(
+    (i: number): number | null => {
+      const el = textRef.current;
+      if (!el) return null;
+      const box = el.getBoundingClientRect();
+      const peek = parseFloat(el.style.paddingTop) || 0;
+      const top = box.top + peek;
+      const bottom = box.top + el.clientHeight - peek;
+      // Spaces and line breaks can have no box of their own; look a few letters on.
+      for (let j = i; j < Math.min(total.current, i + 4); j++) {
+        const spot = locate(j);
+        if (!spot) return null;
+        const range = document.createRange();
+        range.setStart(spot.node, spot.at);
+        range.setEnd(spot.node, spot.at + 1);
+        // A letter that starts a wrapped line can also report an empty box at the end of the line
+        // before it; the one with width is where it's drawn.
+        const rect = Array.from(range.getClientRects()).find((r) => r.width > 0);
+        if (!rect) continue;
+        const mid = (rect.top + rect.bottom) / 2;
+        return mid < top ? -1 : mid > bottom ? 1 : 0;
+      }
+      return null;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [textRef],
+  );
+  function locate(i: number): { node: Text; at: number } | null {
+    let left = i;
+    for (const r of runs.current) {
+      if (r.instant) continue;
+      if (left < r.full.length) {
+        const k = r.shown.data.length;
+        return left < k ? { node: r.shown, at: left } : { node: r.rest, at: left - k };
+      }
+      left -= r.full.length;
+    }
+    return null;
+  }
+  /** The first letter from `from` on that sits below the page in view (or the end). */
+  const pageEnd = useCallback(
+    (from: number) => {
+      let lo = from;
+      let hi = total.current;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((placeOf(mid) ?? 0) > 0) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    },
+    [placeOf],
+  );
+  /** The first letter that sits on or below the page in view. */
+  const pageStart = useCallback(
+    (from: number) => {
+      let lo = from;
+      let hi = total.current;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((placeOf(mid) ?? 0) >= 0) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    },
+    [placeOf],
+  );
+
+  const tick = useCallback(() => {
+    frame.current = 0;
+    const n = typed.current ?? total.current;
+    const t = performance.now();
+    const { cps, held, live } = now.current;
+    if (held || n >= total.current) {
+      // Nothing to type yet (or the stage is pausing): don't save up letters to burst out later.
+      budget.current = 0;
+    } else budget.current += ((t - last.current) / 1000) * cps;
+    last.current = t;
+    let k = n;
+    let full = false;
+    if (k < total.current && placeOf(k) === -1) k = pageStart(k); // read ahead past the typing: catch up to this page
+    while (k < total.current && !held) {
+      if (placeOf(k) === 1) {
+        full = true;
+        break;
+      }
+      if (budget.current < 1) break;
+      budget.current -= 1;
+      k++;
+    }
+    if (k !== n) show(k);
+    setPageDone(full || k >= total.current);
+    // Keep going while there's more to type on this page, or more words may still arrive.
+    if ((k < total.current && !full) || held || live) frame.current = requestAnimationFrame(tick);
+  }, [placeOf, pageStart, show]);
+
+  const kick = useCallback(() => {
+    if (!typing || frame.current) return;
+    last.current = performance.now();
+    frame.current = requestAnimationFrame(tick);
+  }, [typing, tick]);
+
+  // Copy the words in whenever React redraws them (a streaming reply grows), keeping what's typed.
+  useLayoutEffect(() => {
+    if (!typing) return;
+    const src = srcRef.current;
+    const out = outRef.current;
+    if (!src || !out) return;
+    const html = src.innerHTML;
+    if (html === copied.current) return;
+    copied.current = html;
+    const copy = src.cloneNode(true) as HTMLElement;
+    const list: TypedRun[] = [];
+    const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode()) texts.push(walker.currentNode as Text);
+    let count = 0;
+    for (const t of texts) {
+      const instant = !!t.parentElement?.closest("[data-tw-instant]");
+      const shown = document.createTextNode("");
+      const hide = document.createElement("span");
+      hide.className = "tw-rest";
+      const rest = document.createTextNode(t.data);
+      hide.appendChild(rest);
+      t.replaceWith(shown, hide);
+      list.push({ full: t.data, shown, rest, instant });
+      if (!instant) count += t.data.length;
+    }
+    out.replaceChildren(...Array.from(copy.childNodes));
+    runs.current = list;
+    total.current = count;
+    if (typed.current === null) typed.current = count; // already there when the box opened: show it whole
+    show(Math.min(typed.current, count));
+    kick();
+  });
+  // The stage pause ending, or a new speed, picks the typing back up.
+  useEffect(() => {
+    if (!opts.held) kick();
+  }, [opts.held, opts.cps, kick]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => {
+    if (typeFromStart && typing) setTypedOut(true);
+  }, [typeFromStart, typing]);
+
+  /** Shows the rest of the page in view at once. False when it was already finished. */
+  const finishPage = useCallback(() => {
+    if (!typing || typed.current === null || typed.current >= total.current) return false;
+    if (placeOf(typed.current) === 1) return false;
+    show(pageEnd(typed.current));
+    budget.current = 0;
+    setPageDone(true);
+    kick();
+    return true;
+  }, [typing, placeOf, pageEnd, show, kick]);
+
+  return { srcRef, outRef, pageDone: typing ? pageDone : true, typedOut: typing && typedOut, finishPage, kick };
 }
 
 function EditBox({ initial, onSave, onCancel }: { initial: string; onSave: (text: string) => void; onCancel: () => void }) {

@@ -41,13 +41,12 @@ Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These 
 
 ## Visual Novel view
 
-The view itself, sprites, lighting, fades, framing, the stage-change pause and the last-three-speakers stage are built. Still to come:
+The view itself, sprites, lighting, fades, framing, the stage-change pause, the last-three-speakers stage, typewriter text and auto-advance are built. Still to come:
 
 - **Who's on stage: silent and departed characters.** The stage shows the last three characters who spoke, read off the hidden tag. Someone who stays silent in a scene doesn't step on, and someone who left stays until three others have spoken. A "present" list in the tag (who is in the scene, speaking or not) could fix both.
 - **Stage size.** Three places is fixed; a setting for two to four.
 - **Sprites in character cards.** Import and export sprites with V3 cards and CharX (SillyTavern keeps full-body art as expressions, so a "these are sprites" choice on import), and zipped sprite packs on the Sprites page (single images and zips already work).
 - **Sprite placement.** Per-sprite height and offset are covered by the framing preview; still to come are left/centre/right slots the player can set.
-- **Typewriter text and auto-advance.** Reveal text at a set speed, and turn pages by themselves after a pause.
 - **Per-story view.** The view is one app-wide setting today; remember it per story.
 - **Sliding on stage.** When someone steps on or off, the others jump to their new places; let them slide there.
 - **More sprite lighting.** A soft fade when the lighting changes (a relit sprite switches at once today), lighting from a side (a gradient across the sprite for a fire on the left), and letting the model or a time-of-day setting nudge it ("dusk" warms and darkens every location).

@@ -1,6 +1,7 @@
 import { MessageBranches } from "./BranchControls";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useAuthorNote } from "./AuthorNote";
+import { useImpersonate } from "./Impersonate";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
@@ -61,6 +62,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const [draft, setDraft] = useState("");
   // The Author's note, opened under the write-in; it goes out with the next pick.
   const authorNote = useAuthorNote();
+  const impersonate = useImpersonate(draft, setDraft);
   const thinkingOfChoices = useStore((s) => s.busy?.startsWith("Thinking of choices") ?? false);
   const place = useCurrentLocation();
   const picture = useLocationPicture(place);
@@ -359,6 +361,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
                 thinking={thinkingOfChoices && options.length === 0}
                 onPick={(t) => void authorNote.commit().then(() => send(t))}
                 note={authorNote}
+                impersonate={impersonate}
                 onStop={stop}
               />
             )}

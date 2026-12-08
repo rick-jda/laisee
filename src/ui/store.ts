@@ -19,6 +19,7 @@ import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { LibraryFilter } from "../core/library";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
+import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import type { ConnectionProfile } from "../core/types";
@@ -29,7 +30,7 @@ import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, genera
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { activePath, branchKey, branchScenesKey, branchSpot, chronicleAlong, newestUnder, noteScene, parseBranchScenes, pruneScenes, sceneAlong } from "../core/branches";
-import { bracketSwitches, formTargetsFor, formsAfterReply, formsNow, looksInForm, unbracketForms, type FormMap, type FormTarget } from "../core/forms";
+import { bracketSwitches, formById, formTargetsFor, formsAfterReply, formsNow, looksInForm, unbracketForms, type FormMap, type FormTarget } from "../core/forms";
 import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
@@ -377,8 +378,17 @@ interface State {
   deleteStory(id: string): Promise<void>;
 
   /** Builds the prompt the open story would send now, without sending it. */
-  previewPrompt(extraUserText?: string): BuiltPrompt | null;
+  previewPrompt(extraUserText?: string, impersonate?: string): BuiltPrompt | null;
   send(text: string): Promise<void>;
+  /** True while the model writes the player's next turn for them (Impersonate). */
+  impersonating: boolean;
+  /**
+   * Impersonate: the model writes the player's next turn as their character,
+   * in their current Form and mood. Text already typed is a direction to write
+   * out. onText gets the text as it streams in; the finished text is returned,
+   * or null when nothing came back. Nothing is sent, and the Author's note stays.
+   */
+  impersonate(guide: string, onText: (text: string) => void): Promise<string | null>;
   /** Writes a new alternative for the last reply. */
   regenerate(): Promise<void>;
   /** Extends the last reply. */
@@ -448,6 +458,7 @@ interface State {
 }
 
 let abort: AbortController | null = null;
+let impersonateAbort: AbortController | null = null;
 // A one-time Author's note, once spent: kept with the reply it was written for, so a
 // reroll or a Continue of that same reply is still written with it.
 let spentNote: { messageId: string; note: string } | null = null;
@@ -1335,6 +1346,7 @@ export const useStore = create<State>((rawSet, get) => {
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
+    impersonating: false,
     stagePaused: false,
     setStagePaused(on) {
       if (get().stagePaused !== on) set({ stagePaused: on });
@@ -2047,7 +2059,7 @@ export const useStore = create<State>((rawSet, get) => {
       }
     },
 
-    previewPrompt(extraUserText) {
+    previewPrompt(extraUserText, impersonate) {
       const { profiles, activeProfileId, characters, cards, storyCardIds, messages, chronicle, recap } = get();
       const story = activeStory();
       const profile = profiles.find((p) => p.id === activeProfileId);
@@ -2091,7 +2103,54 @@ export const useStore = create<State>((rawSet, get) => {
         choices: get().chatMode === "rpg",
         chronicle,
         recap,
+        impersonate,
       });
+    },
+
+    async impersonate(guide, onText) {
+      if (get().streamingId || get().impersonating) return null;
+      const story = activeStory();
+      const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+      if (!story) return null;
+      if (!profile?.model) {
+        set({ error: profile ? "Pick a model in Settings first." : "Connect a model first." });
+        return null;
+      }
+      const { characters, cards, storyCardIds, personas, messages } = get();
+      const player = personas.find((p) => p.id === story.personaId) ?? null;
+      const playerName = player?.name ?? "";
+      // The player's character as they are now: their Form and the mood they set.
+      const targets = storyFormTargets(story);
+      const t = targets.find((x) => x.player);
+      const formId = t ? formsNow(messages.map(messageForms), story.forms, targets)[t.id] : undefined;
+      const form = t ? formById(t.character, formId)?.name.trim() || "" : "";
+      const mood = player ? (story.moods[player.id] ?? "").trim() : "";
+      const cue = impersonateCue({ mood, form, guide, hasOwnTurns: messages.some((m) => m.role === "user") });
+      const prompt = get().previewPrompt(undefined, cue);
+      if (!prompt) return null;
+      // Everyone else in the story, so a line of theirs ends the player's turn.
+      const attached = new Set(storyCardIds);
+      const others = [
+        storyCharacter(story.characterId, characters)?.name ?? "",
+        ...moreMains(get().cast, characters).map((m) => m.name),
+        ...cards.filter((c) => attached.has(c.id) && c.type === "npc").map((c) => c.title),
+      ];
+      set({ impersonating: true, error: null });
+      impersonateAbort = new AbortController();
+      let out = "";
+      try {
+        for await (const piece of streamChat({ ...profile, maxTokens: Math.min(profile.maxTokens, IMPERSONATE_MAX_TOKENS) }, prompt.turns, { fetch: httpFetch, signal: impersonateAbort.signal })) {
+          out += piece;
+          onText(tidyImpersonation(out, playerName, others));
+        }
+      } catch (err) {
+        if (!isAbort(err)) set({ error: describe(err) });
+      } finally {
+        impersonateAbort = null;
+        set({ impersonating: false });
+      }
+      const text = tidyImpersonation(stripReasoning(out), playerName, others);
+      return text || null;
     },
 
     async send(rawText) {
@@ -2356,6 +2415,7 @@ export const useStore = create<State>((rawSet, get) => {
 
     stop() {
       abort?.abort();
+      impersonateAbort?.abort();
     },
 
     async campaignSend(text) {

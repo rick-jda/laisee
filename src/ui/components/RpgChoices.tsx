@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { choiceLabel } from "../../core/choices";
 import { AuthorNoteField, type AuthorNoteState } from "./AuthorNote";
+import type { ImpersonateState } from "./Impersonate";
 
 /**
  * RPG mode's choices: the options the latest reply offered for the player's
@@ -8,7 +9,8 @@ import { AuthorNoteField, type AuthorNoteState } from "./AuthorNote";
  * option that's always there, a write-in that is the prompt box. Picking an
  * option sends it as the player's own message. The number keys 1 to 3 pick
  * an option too, when no text field has focus. Under the write-in, "Add author's
- * note" opens the Author's note, which goes out with whichever option is picked next.
+ * note" opens the Author's note, which goes out with whichever option is picked next,
+ * and "Impersonate" has the model write the player's move into the write-in.
  */
 export function RpgChoices(props: {
   options: string[];
@@ -23,8 +25,11 @@ export function RpgChoices(props: {
   onPick: (text: string) => void;
   onStop: () => void;
   note: AuthorNoteState;
+  impersonate: ImpersonateState;
 }) {
-  const { options, draft, onDraft, streaming, waiting, thinking, onPick, onStop, note } = props;
+  const { options, draft, onDraft, streaming: replying, waiting, thinking, onPick, onStop, note, impersonate } = props;
+  // While the model writes the player's move, the write-in fills and offers Stop.
+  const streaming = replying || impersonate.running;
   // The note field stays open while there's a note, and opens on "Add author's note".
   const [noteOpen, setNoteOpen] = useState(false);
   const showNote = noteOpen || !!note.note.trim();
@@ -104,8 +109,8 @@ export function RpgChoices(props: {
           value={draft}
           onChange={(e) => onDraft(e.target.value)}
           onKeyDown={onKey}
-          readOnly={waiting}
-          title={waiting ? "A moment: the scene is changing" : undefined}
+          readOnly={waiting || impersonate.running}
+          title={waiting ? "A moment: the scene is changing" : impersonate.running ? "Writing your move…" : undefined}
           placeholder={options.length ? "Or something else…" : "What do you do?"}
           aria-label="Your own move: write what you do or say (Enter to send, Shift+Enter for a new line)"
         />
@@ -119,20 +124,27 @@ export function RpgChoices(props: {
           </button>
         )}
       </div>
-      {showNote ? (
+      {showNote && (
         <div className="rpg-note">
           <AuthorNoteField state={note} rows={2} autoFocus={noteOpen && !note.note} />
-          {!note.note.trim() && (
+        </div>
+      )}
+      <div className="rpg-tools">
+        {!showNote ? (
+          <button className="rpg-note-toggle" onClick={() => setNoteOpen(true)}>
+            + Add author's note
+          </button>
+        ) : (
+          !note.note.trim() && (
             <button className="rpg-note-toggle" onClick={() => setNoteOpen(false)}>
               Hide author's note
             </button>
-          )}
-        </div>
-      ) : (
-        <button className="rpg-note-toggle" onClick={() => setNoteOpen(true)}>
-          + Add author's note
+          )
+        )}
+        <button className="rpg-note-toggle" onClick={() => void impersonate.run()} disabled={streaming || waiting} title={impersonate.title}>
+          Impersonate
         </button>
-      )}
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LAISEE sent.
 // Travel cues from the location dropdown get a short travel reply naming the destination.
+// Impersonate cues get a short player turn in asterisk style.
 // It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // the Draw Things look tags, and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
@@ -114,6 +115,13 @@ function answerFor(body) {
   }
   // A move picked from the Scene pane's location dropdown: a short reply that takes everyone there.
   const lastTurn = req.messages?.at(-1)?.content ?? "";
+  // Impersonate: the player's own next turn, in their voice, with a "Name:" label to be tidied away.
+  const playerTurn = /\[Write (.+?)'s next turn/.exec(lastTurn);
+  if (playerTurn) {
+    const mood = /is feeling (\w+)/.exec(lastTurn)?.[1];
+    const act = mood === "nervous" ? "*fidgets with the strap of my bag*" : "*shakes the rain off my coat and leans on the bar*";
+    return `${playerTurn[1]}: ${act} "Flooded road, Mira. I came as fast as I could. Who's still here?"`;
+  }
   const travel = /^\[Scene change: .*? goes (?:from .*? )?to (.+?) now\./.exec(lastTurn)?.[1];
   const text = travel
     ? `You shoulder your pack and step out into the drizzle. Mira grabs her coat and falls in beside you, and the lane winds down past the net sheds until the roofs of ${travel} rise out of the mist.`

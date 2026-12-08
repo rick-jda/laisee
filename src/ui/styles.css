@@ -264,6 +264,8 @@ select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok);
 /* The message on the left three quarters, the Author's note on the right quarter. */
 .composer-box { flex: 1; min-width: 0; display: grid; grid-template-columns: 3fr 1fr; gap: 8px; align-items: stretch; }
 .composer-box > .composer-message { width: 100%; min-width: 0; }
+/* Impersonate above Send (or Stop). */
+.composer-actions { flex: none; display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
 .author-note { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .author-note textarea, .composer .author-note textarea { flex: 1; width: 100%; min-height: 0; resize: none; font-size: 13px; padding: 6px 8px; }
 .author-note-once { display: flex; align-items: flex-start; gap: 5px; font-size: 11px; color: var(--muted); line-height: 1.2; cursor: pointer; }
@@ -970,6 +972,10 @@ button.rpg-choice:hover:not(:disabled) .rpg-diamond, button.rpg-choice:focus-vis
   cursor: pointer;
 }
 .rpg-note-toggle:hover { border-color: rgb(255 255 255 / 0.45); }
+.rpg-note-toggle:disabled { opacity: 0.4; cursor: default; }
+/* The buttons under the write-in: the Author's note and Impersonate, side by side. */
+.rpg-tools { flex: none; display: flex; gap: 6px; margin-left: 18px; }
+.rpg-tools .rpg-note-toggle { margin-left: 0; }
 .rpg-note { flex: none; display: flex; flex-direction: column; gap: 6px; margin-left: 18px; }
 .rpg-note .author-note { padding: 8px 10px; border-radius: 10px; border: 1px solid rgb(255 255 255 / 0.18); background: rgb(12 10 18 / 0.7); backdrop-filter: blur(4px); }
 .rpg-note .author-note textarea { background: rgb(255 255 255 / 0.06); color: #f4f2f8; border-color: rgb(255 255 255 / 0.2); }

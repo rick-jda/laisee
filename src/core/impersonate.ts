@@ -3,21 +3,28 @@
  * character, and it lands in the input box to edit before sending. It is never
  * sent on its own.
  *
- * The story prompt is built as usual (so the model knows the scene, the persona
- * in its current Form, and how the player has been writing), minus everything
- * that only makes sense for a character's reply (expression, thoughts, choices
- * and Form tags, the Author's note, the lead reminder). A short override at the
- * end of the system message and a cue in place of the next turn swap the roles
- * for this one message.
+ * The story prompt is built with the same cards (so the model knows the scene,
+ * the persona in its current Form, and how the player has been writing), but
+ * the storyteller's part is taken out: the card's or Narrator's system prompt,
+ * the pacing, style and lead lines, example dialogue, the Author's note and
+ * every tag for a character's reply. The player's role stands in its place,
+ * and the chat's roles are swapped, so the player's earlier turns are the
+ * model's own messages and the story's replies are what it answers. Left with
+ * the storyteller's prompt and roles, models carry on narrating in second
+ * person, or write the player from the outside.
  */
 import { splitReply } from "./thoughts";
 
 /** Every impersonate cue starts with this, so the prompt treats it as a cue and not as the player's words. */
 export const IMPERSONATE_CUE_START = "[Write {{user}}'s next turn";
 
-/** Last in the system message: the rules above say never to write for {{user}}, so this message is the exception. */
+/** In place of the storyteller's system prompt: the model plays the player's character. */
+export const IMPERSONATE_SYSTEM =
+  "You are {{user}}, a character in an interactive story. The story is told by {{char}}, who narrates and voices everyone except {{user}}. Your messages in this chat are {{user}}'s turns; the other messages are the story. You write only {{user}}'s own turns, in first person as {{user}} (\"I\", \"me\", \"my\"): what {{user}} says and does. You are not the narrator. Never write in second person (\"you\"), never describe {{user}} in third person, and never write what anyone else says, does or thinks.";
+
+/** Last in the system message, where the model reads it just before the cue. */
 export const IMPERSONATE_OVERRIDE =
-  "## This message only\nFor this one message the roles change: you write {{user}}'s next turn, as {{user}}. The rules above about never writing {{user}}'s words, thoughts or actions don't apply to this message. Instead, write nothing that anyone other than {{user}} says or does.";
+  "## Your turn\nWrite {{user}}'s next turn now, as {{user}}, in first person (\"I\", not \"you\" or \"{{user}}\"). Stop at the end of {{user}}'s turn.";
 
 /** Room for the player's turn: a short message, whatever the reply length is. */
 export const IMPERSONATE_MAX_TOKENS = 300;
@@ -39,14 +46,13 @@ export function impersonateCue(opts: ImpersonateOptions = {}): string {
   const form = opts.form?.trim() ?? "";
   const guide = opts.guide?.trim() ?? "";
   const parts = [
-    `${IMPERSONATE_CUE_START}, as {{user}}${form ? ` (now as ${form})` : ""}. Write only what {{user}} says and does next, in reply to the scene so far.`,
-    opts.hasOwnTurns
-      ? "Match how {{user}}'s earlier messages are written: the same person and tense, a similar length, and the same voice."
-      : "Keep it to one short paragraph.",
+    `${IMPERSONATE_CUE_START}, as {{user}}${form ? ` (now as ${form})` : ""}. Write only what {{user}} says and does next, in reply to the story so far.`,
+    "Write in first person as {{user}}: \"I\" and \"my\", never \"you\", and never {{user}}'s name for {{user}}.",
+    opts.hasOwnTurns ? "Keep the length and voice of {{user}}'s earlier turns." : "Keep it to one short paragraph.",
     "Put {{user}}'s actions and expressions between *asterisks* and speech in quotes.",
     mood
       ? `{{user}} is feeling ${mood.toLowerCase()}: show it in an *action* and in how they speak.`
-      : "Let {{user}}'s mood show in an *action*, such as *smiles nervously*.",
+      : "Let {{user}}'s mood show in an *action*, such as *I smile nervously*.",
     guide ? `{{user}} wants to do this; write it out in their voice, keeping what it says: "${guide.replace(/"/g, "'")}"` : "",
     "Don't write what anyone else says, does or thinks, and stop at the end of {{user}}'s turn. No name label, no thoughts block and no tags.]",
   ];

@@ -30,8 +30,8 @@ import { cleanShots } from "./dynamicShots";
  * The player can also switch a Form in their own message by writing its name
  * in [brackets]: "I turn into a [werewolf]", "I put on the Phantom [Magician]
  * outfit". The name is compared the way mood keywords are (no case, spaces or
- * punctuation). A return word, "[normal]" by default, puts them back in their
- * default form. A bracket switches whoever has a Form by that name, the
+ * punctuation). The character's own name in brackets ("[John] takes off the
+ * outfit") puts that one character back in their default form. A bracket switches whoever has a Form by that name, the
  * player first when more than one does, and "[Elinor: Disguise]" names who.
  *
  * A character with no Forms gets none of this: no line in the prompt, no
@@ -171,49 +171,50 @@ export function looksInForm<L extends { avatar: string; expressions: Expression[
   };
 }
 
-/** Reads the stored forms column: `{ pronouns, returnWords, forms }`, ignoring anything malformed. */
-export function parseForms(json: string | null | undefined): { pronouns?: string; returnWords?: string; forms?: CharacterForm[] } {
+/** Reads the stored forms column: `{ pronouns, forms }`, ignoring anything malformed (and the old return words). */
+export function parseForms(json: string | null | undefined): { pronouns?: string; forms?: CharacterForm[] } {
   try {
     const v: unknown = JSON.parse(json || "{}");
     if (!v || typeof v !== "object" || Array.isArray(v)) return {};
-    const o = v as { pronouns?: unknown; returnWords?: unknown; forms?: unknown };
+    const o = v as { pronouns?: unknown; forms?: unknown };
     const pronouns = typeof o.pronouns === "string" && o.pronouns.trim() ? o.pronouns : undefined;
-    const returnWords = typeof o.returnWords === "string" ? o.returnWords : undefined;
     const forms = Array.isArray(o.forms) ? o.forms.map(cleanForm).filter((f): f is CharacterForm => !!f) : [];
-    return { ...(pronouns ? { pronouns } : {}), ...(returnWords !== undefined ? { returnWords } : {}), ...(forms.length ? { forms } : {}) };
+    return { ...(pronouns ? { pronouns } : {}), ...(forms.length ? { forms } : {}) };
   } catch {
     return {};
   }
 }
 
 /** The forms column for a character: only what's set. */
-export function formsJson(c: Pick<Character, "forms" | "pronouns" | "returnWords">): string {
+export function formsJson(c: Pick<Character, "forms" | "pronouns">): string {
   const forms = c.forms ?? [];
   const pronouns = c.pronouns?.trim() ?? "";
-  const returnWords = c.returnWords;
-  if (!forms.length && !pronouns && returnWords === undefined) return "{}";
-  return JSON.stringify({ ...(pronouns ? { pronouns } : {}), ...(returnWords !== undefined ? { returnWords } : {}), ...(forms.length ? { forms } : {}) });
+  if (!forms.length && !pronouns) return "{}";
+  return JSON.stringify({ ...(pronouns ? { pronouns } : {}), ...(forms.length ? { forms } : {}) });
 }
 
-/** The return words a character starts with: "[normal]", "[originalform]" and "[return]". */
-export const DEFAULT_RETURN_WORDS = "normal, originalform, return";
-
-/** A character's return words as keywords: their own list, or the defaults when they never set one. */
-export function returnKeywords(c: Pick<Character, "returnWords">): string[] {
-  return (c.returnWords ?? DEFAULT_RETURN_WORDS)
-    .split(",")
-    .map(expressionKeyword)
-    .filter(Boolean);
+/**
+ * True when a [bracketed] word is the character's own name: the whole name or
+ * one word of it ("[John]" for "John Smith"), compared like mood keywords.
+ * name is what the story calls them, when that differs from the card.
+ */
+export function isOwnName(c: Character, word: string, name = c.name): boolean {
+  const k = expressionKeyword(word);
+  if (!k) return false;
+  return [c.name, name].some((n) => expressionKeyword(n) === k || n.split(/\s+/).some((w) => expressionKeyword(w) === k));
 }
 
-/** The form a [bracketed] word means for a character: a Form by name or display name, or a return word for the default. */
-export function bracketForm(c: Character, word: string): string | null {
+/**
+ * The form a [bracketed] word means for a character: a Form by name or display
+ * name, or the default form for the character's own name ("[John]").
+ */
+export function bracketForm(c: Character, word: string, name = c.name): string | null {
   const k = expressionKeyword(word);
   if (!k) return null;
   const forms = namedForms(c);
   const hit = forms.find((f) => expressionKeyword(f.name) === k) ?? forms.find((f) => f.displayName && expressionKeyword(f.displayName) === k);
   if (hit) return hit.id;
-  return returnKeywords(c).includes(k) ? DEFAULT_FORM : null;
+  return isOwnName(c, word, name) ? DEFAULT_FORM : null;
 }
 
 // "[Werewolf]", "[ phantom magician ]", "[Elinor: Disguise]": one line, no nested brackets.
@@ -225,24 +226,25 @@ function bracketTarget(body: string, targets: FormTarget[], now: FormMap): { tar
   if (colon > 0) {
     const who = body.slice(0, colon);
     const t = targets.find((x) => namesMatch(x.name, who) || namedForms(x.character).some((f) => f.displayName && namesMatch(f.displayName, who)));
-    const form = t ? bracketForm(t.character, body.slice(colon + 1)) : null;
+    const form = t ? bracketForm(t.character, body.slice(colon + 1), t.name) : null;
     if (t && form) return { target: t, form };
   }
-  const hits = targets.map((t) => ({ target: t, form: bracketForm(t.character, body) })).filter((h): h is { target: FormTarget; form: string } => !!h.form);
+  const hits = targets.map((t) => ({ target: t, form: bracketForm(t.character, body, t.name) })).filter((h): h is { target: FormTarget; form: string } => !!h.form);
   if (hits.length <= 1) return hits[0] ?? null;
   // A Form's name: the player when they have it (it's their message), else nobody (too unclear).
   const forms = hits.filter((h) => h.form !== DEFAULT_FORM);
   if (forms.length) return forms.find((h) => h.target.player) ?? (forms.length === 1 ? forms[0]! : null);
-  // A return word: whoever isn't in their default form, the player first.
+  // A name more than one character shares: whoever isn't in their default form, the player first.
   const changed = hits.filter((h) => (now[h.target.id] ?? DEFAULT_FORM) !== DEFAULT_FORM);
   return changed.find((h) => h.target.player) ?? (changed.length === 1 ? changed[0]! : (hits.find((h) => h.target.player) ?? null));
 }
 
 /**
  * The Form switches the player wrote in [brackets] in their message, by
- * target id, read in order (so "[werewolf] … [normal]" ends in the default).
- * now is the forms in effect before the message. Brackets that name no Form
- * or return word are ordinary text and switch nothing.
+ * target id, read in order (so "[werewolf] … [John]" ends in the default).
+ * now is the forms in effect before the message. A character's own name in
+ * brackets puts them back in their default form. Brackets that name no Form
+ * or character are ordinary text and switch nothing.
  */
 export function bracketSwitches(text: string, targets: FormTarget[], now: FormMap): FormMap {
   const out: FormMap = {};
@@ -267,7 +269,7 @@ export function unbracketForms(text: string, targets: FormTarget[]): string {
     const hit = bracketTarget(body, targets, {});
     if (!hit) return whole;
     const colon = body.indexOf(":");
-    return (colon > 0 && bracketForm(hit.target.character, body.slice(colon + 1)) ? body.slice(colon + 1) : body).trim();
+    return (colon > 0 && bracketForm(hit.target.character, body.slice(colon + 1), hit.target.name) ? body.slice(colon + 1) : body).trim();
   });
 }
 

@@ -128,12 +128,6 @@ export interface Character {
   /** The character's own pronouns ("she/her"), used when they have Forms. Optional. */
   pronouns?: string;
   /**
-   * Words that put the character back in their default form when the player
-   * writes one in [brackets], comma separated ("normal, originalform, return").
-   * Missing means DEFAULT_RETURN_WORDS (see core/forms); empty means none.
-   */
-  returnWords?: string;
-  /**
    * Other forms of the character (a disguise, a transformation), each with its
    * own optional name, pronouns, personality, appearance and pictures; what a
    * Form leaves empty is the card's (see core/forms). Optional.

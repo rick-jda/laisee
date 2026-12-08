@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   TONE_PRESETS,
   isListedMood,
@@ -144,11 +144,13 @@ export function ToneMoodBar() {
           <>
             <span className="tm-name tm-second">{self.name} (you)</span>
             {moodSelect(self)}
-            {readout(self)}
-            <span className="tm-hint">
-              In Auto, {self.name}'s Mood can be switched in dialogue with an
-              asterisk before, after, or around a mood (e.g. *very angry*).
-            </span>
+            <WithHelp label={`How ${self.name}'s mood switches`}>
+              {readout(self)}
+              <>
+                In Auto, {self.name}'s Mood can be switched in dialogue with an
+                asterisk before, after, or around a mood (e.g. *very angry*).
+              </>
+            </WithHelp>
           </>
         )}
       </span>
@@ -354,7 +356,53 @@ function FormSwitcher({ storyId, picks }: { storyId: string; picks: Record<strin
           ))}
         </select>
       </span>
-      <FormReadout target={target} now={now} auto={!mine && (!valid || !pick)} />
+      <WithHelp label="How [brackets] switch forms">
+        <FormReadout target={target} now={now} auto={!mine && (!valid || !pick)} />
+        <BracketHelp target={target} />
+      </WithHelp>
+    </>
+  );
+}
+
+/** How [brackets] in your message switch this character's Form, with their own names as the example. */
+function BracketHelp({ target }: { target: FormTarget }) {
+  const form = namedForms(target.character)[0]?.name.trim() || "magician";
+  const name = target.name.trim() || target.character.name.trim();
+  const who = target.player ? "I put" : `${name} puts`;
+  const whose = target.player ? "your character's" : "their";
+  return (
+    <>
+      {`Write a form's name in [square brackets] in your message to switch to it, as in “${who} on the [${form}] outfit”. `}
+      {`Write ${whose} name in brackets to go back to the default form, as in “[${name}] takes off the outfit”; only that character changes back. `}
+      {`When two characters share a form's name, [${name}: ${form}] says who.`}
+    </>
+  );
+}
+
+/**
+ * A switcher's readout with a small “?” beside it. The help text, which says
+ * how the switcher is used, stays hidden until the “?” is clicked, then shows
+ * on its own row under the switcher. children: [readout, help text].
+ */
+function WithHelp({ label, children }: { label: string; children: [ReactNode, ReactNode] }) {
+  const [open, setOpen] = useState(false);
+  const [readout, help] = children;
+  return (
+    <>
+      <span className="tm-readout">
+        {readout}
+        <button
+          type="button"
+          className={`help-btn${open ? " open" : ""}`}
+          aria-label={label}
+          aria-expanded={open}
+          title={open ? "Hide help" : label}
+          onClick={() => setOpen((v) => !v)}
+        >
+          ?
+        </button>
+      </span>
+      {open && <span className="tm-hint">{help}</span>}
     </>
   );
 }

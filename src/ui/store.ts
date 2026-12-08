@@ -48,6 +48,7 @@ const HIDDEN_REROLL = "hiddenReroll";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const GENRE_DRAFT = "genreChatDraft";
 const SCENE_PANE = "scenePaneOpen";
+const SCENE_FOLDED = "sceneFolded";
 const CARDS_LAYOUT = "cardsLayout";
 const TONE_MOOD_BAR = "toneMoodShown";
 const BACKDROP_ON = "backdropOn";
@@ -85,6 +86,16 @@ export const DEFAULT_BUBBLE_OPACITY = 0.8;
 function readFraction(raw: string | null, fallback: number): number {
   const n = raw === null ? NaN : Number(raw);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
+}
+
+/** The Scene pane categories saved as folded: a JSON list of names, or none when missing or unreadable. */
+function readFolded(raw: string | null): string[] {
+  try {
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 const IMAGE_URL = "imageServerUrl";
 const IMAGE_STYLE = "imageStyle";
@@ -230,6 +241,10 @@ interface State {
   /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
+  /** Scene pane categories the player has folded shut (all open by default). */
+  sceneFolded: string[];
+  /** Folds a Scene pane category shut, or opens it again; remembered for next time. */
+  toggleSceneFold(id: string): Promise<void>;
   /** The current location's picture behind the chat (on by default), how strongly it shows, and how solid bubbles are over it. */
   backdropOn: boolean;
   backdropStrength: number;
@@ -1278,6 +1293,7 @@ export const useStore = create<State>((rawSet, get) => {
     thoughtsPlace: "composer",
     scenePaneOpen: true,
     toneMoodShown: true,
+    sceneFolded: [],
     backdropOn: true,
     backdropStrength: DEFAULT_BACKDROP_STRENGTH,
     bubbleOpacity: DEFAULT_BUBBLE_OPACITY,
@@ -1306,7 +1322,7 @@ export const useStore = create<State>((rawSet, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1333,6 +1349,7 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(VN_FADE),
           repo.getSetting(SHOT_SHAPE),
           repo.getSetting(HIDDEN_REROLL),
+          repo.getSetting(SCENE_FOLDED),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1346,6 +1363,7 @@ export const useStore = create<State>((rawSet, get) => {
           genreChat: readGenreDraft(genreDraft),
           scenePaneOpen: scenePane !== "0",
           toneMoodShown: toneMoodBar !== "0",
+          sceneFolded: readFolded(sceneFolded),
           backdropOn: backdropOn !== "0",
           backdropStrength: readFraction(backdropStrength, DEFAULT_BACKDROP_STRENGTH),
           bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
@@ -1553,6 +1571,13 @@ export const useStore = create<State>((rawSet, get) => {
     stopPicture() {
       pictureAbort?.abort();
       pictureAbort = null;
+    },
+
+    async toggleSceneFold(id) {
+      const folded = get().sceneFolded;
+      const next = folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id];
+      set({ sceneFolded: next });
+      await (await getRepo()).setSetting(SCENE_FOLDED, JSON.stringify(next));
     },
 
     async setLayout(patch) {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { childrenOf, parentsOf } from "../../core/branches";
 import { BranchIcon, BranchSwitcher } from "./BranchControls";
+import { AuthorNoteField, useAuthorNote } from "./AuthorNote";
 import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
@@ -52,6 +53,7 @@ export function ChatView() {
   const forkPending = !!lastId && !streamingId && (forks.kids.get(lastId)?.length ?? 0) > 0;
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
+  const authorNote = useAuthorNote();
   const [inspecting, setInspecting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -90,7 +92,8 @@ export function ChatView() {
     const text = draft.trim();
     if (!text || streamingId || stagePaused) return;
     setDraft("");
-    void send(text);
+    // The note being typed goes out with this message.
+    void authorNote.commit().then(() => send(text));
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -342,17 +345,21 @@ export function ChatView() {
         {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" atBottom={rpg} />}
         {!rpg && (
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKey}
-            readOnly={stagePaused}
-            className={stagePaused ? "waiting" : undefined}
-            title={stagePaused ? "A moment: the scene is changing" : undefined}
-            placeholder="What do you do? (Enter to send, Shift+Enter for a new line)"
-            rows={3}
-            aria-label="Your message"
-          />
+          {/* The message takes three quarters of the box, the Author's note the right quarter. */}
+          <div className="composer-box">
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              readOnly={stagePaused}
+              className={`composer-message ${stagePaused ? "waiting" : ""}`}
+              title={stagePaused ? "A moment: the scene is changing" : undefined}
+              placeholder="What do you do? (Enter to send, Shift+Enter for a new line)"
+              rows={3}
+              aria-label="Your message"
+            />
+            <AuthorNoteField state={authorNote} rows={2} className="composer-note" />
+          </div>
           {streamingId ? (
             <button onClick={stop}>Stop</button>
           ) : (

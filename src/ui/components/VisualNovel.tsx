@@ -1,5 +1,6 @@
 import { MessageBranches } from "./BranchControls";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useAuthorNote } from "./AuthorNote";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
@@ -52,6 +53,8 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const { swipe, regenerate, continueReply, editMessage, deleteMessage, send, stop } = useStore.getState();
   // RPG mode's write-in option, which stands in for the prompt box.
   const [draft, setDraft] = useState("");
+  // The Author's note, opened under the write-in; it goes out with the next pick.
+  const authorNote = useAuthorNote();
   const thinkingOfChoices = useStore((s) => s.busy?.startsWith("Thinking of choices") ?? false);
   const place = useCurrentLocation();
   const picture = useLocationPicture(place);
@@ -318,7 +321,8 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
                 streaming={busy}
                 waiting={paused}
                 thinking={thinkingOfChoices && options.length === 0}
-                onPick={(t) => void send(t)}
+                onPick={(t) => void authorNote.commit().then(() => send(t))}
+                note={authorNote}
                 onStop={stop}
               />
             )}

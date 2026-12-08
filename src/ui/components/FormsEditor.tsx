@@ -2,7 +2,7 @@ import { SideField } from "./SideField";
 import { useState } from "react";
 import type { Character, CharacterForm, Expression } from "../../core/cards/types";
 import { NO_IMAGE, shownImage } from "../../core/expressions";
-import { DEFAULT_RETURN_WORDS, MAX_FORMS, USER_KNOWS, newForm } from "../../core/forms";
+import { MAX_FORMS, USER_KNOWS, newForm } from "../../core/forms";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 
@@ -59,18 +59,6 @@ export function FormsEditor({
               </span>
               <input value={c.pronouns ?? ""} placeholder="she/her" maxLength={40} onChange={(e) => update({ pronouns: e.target.value })} />
             </label>
-            <label className="stack forms-return">
-              <span>
-                Words to return to the default form <span className="muted small">(comma separated)</span>
-              </span>
-              <input
-                value={c.returnWords ?? DEFAULT_RETURN_WORDS}
-                placeholder="None: only the switcher returns"
-                maxLength={200}
-                title="Write one of these in [brackets] in your message, such as [normal], and the character goes back to the default form."
-                onChange={(e) => update({ returnWords: e.target.value })}
-              />
-            </label>
           </div>
           {forms.map((f, i) => (
             <FormCard
@@ -88,7 +76,7 @@ export function FormsEditor({
           <p className="field-note">
             The form {name} is in goes to the model with every reply. Switch it in the chat header next to Tone, or leave it on Auto and the model switches
             it when the story calls for it. You can also switch it in your own message by writing a form's name in brackets, as in “I turn into a [werewolf]”,
-            and go back with a return word such as [normal].
+            and bring {name} back to the default form by writing their name in brackets, as in “[{c.name.trim() || "Name"}] takes off the outfit”.
           </p>
         </>
       )}

@@ -193,7 +193,7 @@ describe("[bracket] form switches", () => {
     // The reply carries the Form on.
     expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "mag" });
 
-    await useStore.getState().send("She takes the hat off. [normal]");
+    await useStore.getState().send("[Elinor] takes the hat off.");
     expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "default" });
   });
 });

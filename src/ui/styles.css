@@ -173,7 +173,10 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .tm-moods { flex-basis: 100%; display: grid; grid-template-columns: auto auto auto 1fr; align-items: center; gap: 6px 8px; }
 .tm-moods .mood-readout { justify-self: start; }
 .tm-second { grid-column: 2; }
-.tm-hint { grid-column: 2 / -1; margin-top: -2px; font-size: 11.5px; color: var(--muted); }
+.tm-hint { grid-column: 2 / -1; margin-top: -2px; font-size: 11.5px; color: var(--muted); max-width: 640px; }
+.tm-readout { display: flex; align-items: center; gap: 6px; justify-self: start; min-width: 0; }
+.help-btn { flex: none; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; cursor: pointer; }
+.help-btn:hover, .help-btn.open { color: var(--text); border-color: var(--muted); }
 /* "In effect": a tone, mood or author's note is being sent with every reply. */
 select.in-effect, input.in-effect, textarea.in-effect { border-color: var(--ok); }
 
@@ -1014,7 +1017,6 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .forms-editor { display: flex; flex-direction: column; gap: 10px; }
 .forms-default-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
 .forms-default { flex: 0 1 260px; }
-.forms-return { flex: 1 1 260px; max-width: 420px; }
 .form-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; background: var(--panel); }
 .form-card summary { cursor: pointer; display: flex; align-items: center; gap: 8px; }
 .form-card summary img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }

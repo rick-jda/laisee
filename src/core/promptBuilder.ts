@@ -18,7 +18,7 @@ import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL 
 import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
-import { IMPERSONATE_OVERRIDE } from "./impersonate";
+import { IMPERSONATE_OVERRIDE, IMPERSONATE_SYSTEM } from "./impersonate";
 import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
@@ -170,16 +170,20 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     sections.push({ name, tokens: count(t) });
   };
 
+  // Impersonate: the model writes the player's turn, so it gets the player's role in place of the
+  // storyteller's prompt, and none of the lines that tell the storyteller how to reply.
+  const imp = Boolean(input.impersonate);
   // 1. System prompt
-  add("System prompt", several ? SEVERAL_MAINS_PROMPT : ch?.systemPrompt.trim() ? ch.systemPrompt : DEFAULT_SYSTEM_PROMPT);
+  if (imp) add("Impersonate", IMPERSONATE_SYSTEM);
+  else add("System prompt", several ? SEVERAL_MAINS_PROMPT : ch?.systemPrompt.trim() ? ch.systemPrompt : DEFAULT_SYSTEM_PROMPT);
   // 1b. Pacing, whatever the card's own prompt says, so characters take initiative.
-  add("Pacing", PACING_INSTRUCTION);
+  if (!imp) add("Pacing", PACING_INSTRUCTION);
   // 1c. Style: no repeating earlier replies, no purple prose or stock phrases.
-  add("Style", STYLE_INSTRUCTION);
+  if (!imp) add("Style", STYLE_INSTRUCTION);
   // 1d. Cast: who exists, so the model doesn't invent named characters or crowd the scene.
   add("Cast", castSection(castNames(input.character, input.persona, input.cards)));
   // 1e. Lead: the player's newest turn sets the direction.
-  add("Lead", LEAD_INSTRUCTION);
+  if (!imp) add("Lead", LEAD_INSTRUCTION);
   // 2. Rules, 2b. genre and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
@@ -204,7 +208,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
         own(m, m.description),
         shaped.personality && `Personality: ${own(m, shaped.personality)}`,
         m.scenario && `Scenario: ${own(m, m.scenario)}`,
-        several && m.systemPrompt.trim() && `How to play ${m.name}: ${own(m, m.systemPrompt)}`,
+        several && !imp && m.systemPrompt.trim() && `How to play ${m.name}: ${own(m, m.systemPrompt)}`,
         ...formText,
         mood,
       ]
@@ -276,7 +280,6 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const named = several || sides.length > 0;
   const people = [...mains.filter((m) => !isNarrator(m.id)).map((m) => ({ name: m.name, faces: faceNames(m) })), ...sides];
   const hasFaces = named ? sides.length > 0 || mains.some((m) => faceNames(m).length || hasSprites(m)) : faces.length > 0;
-  const imp = Boolean(input.impersonate);
   const expressionText = imp || !hasFaces ? "" : fill(named ? expressionInstructionFor(people) : expressionInstruction(faces));
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
@@ -305,8 +308,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
   const cleanExamples = (m: Character | null) => (m?.exampleDialogue ?? "").replace(/^\s*<START>\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
-  const exampleText = several ? "" : cleanExamples(ch);
-  const examples = several
+  // Example dialogue shows how the character speaks; impersonating, it would only pull the model into their voice.
+  const exampleText = several || imp ? "" : cleanExamples(ch);
+  const examples = imp ? "" : several
     ? mains
         .filter((m) => cleanExamples(m))
         .map((m) => fill(`## Example dialogue: ${m.name}\n${own(m, cleanExamples(m))}`))
@@ -419,14 +423,17 @@ function fitNewest<T extends { content: string }>(messages: T[], budget: number,
 function shapeTurns(system: string, history: { role: Role; content: string }[], note: string, ownTurn = false): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const m of history) {
-    const role = m.role === "system" ? "user" : m.role;
+    // Impersonating, the roles swap: the player's turns are the model's own earlier messages,
+    // so it carries on as the player, and the story's replies are what it answers.
+    const plain = m.role === "system" ? "user" : m.role;
+    const role = ownTurn ? (plain === "user" ? "assistant" : "user") : plain;
     const last = turns.at(-1);
     if (last && last.role === role) last.content += `\n\n${m.content}`;
     else turns.push({ role, content: m.content });
   }
   if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "[Begin the story.]" });
   if (note) {
-    // An impersonate cue stands in for the next turn, so after a reply it is a turn of its own.
+    // The impersonate cue goes with the story's latest reply; after the player's own message it is a turn of its own.
     const lastUser = ownTurn && turns.at(-1)?.role !== "user" ? undefined : [...turns].reverse().find((t) => t.role === "user");
     if (lastUser) lastUser.content += note;
     else turns.push({ role: "user", content: note.trim() });

@@ -12,7 +12,7 @@ const mira: Character = {
   scenario: "",
   firstMessage: "",
   alternateGreetings: [],
-  exampleDialogue: "",
+  exampleDialogue: "<START>\n{{user}}: Hi\n{{char}}: You're late.",
   systemPrompt: "",
   postHistoryInstructions: "",
   creatorNotes: "",
@@ -48,7 +48,8 @@ describe("impersonateCue", () => {
     expect(cue).toContain("(now as Wolf)");
     expect(cue).toContain("feeling nervous");
     expect(cue).toContain("*asterisks*");
-    expect(cue).toContain("Match how {{user}}'s earlier messages");
+    expect(cue).toContain("Keep the length and voice of {{user}}'s earlier turns");
+    expect(cue).toContain('first person as {{user}}: "I" and "my", never "you"');
   });
 
   it("on Auto mood, lets the mood show in an action; with no turns yet, asks for one paragraph", () => {
@@ -69,10 +70,19 @@ describe("buildPrompt with impersonate", () => {
   const system = r.turns[0]!.content;
   const last = r.turns.at(-1)!;
 
-  it("sends the cue as the player's next turn, after the latest reply", () => {
-    expect(last.role).toBe("user");
-    expect(last.content).toBe(fillMacros(cue, { char: "Mira", user: "Ash" }).trim());
-    expect(r.turns.at(-2)!.role).toBe("assistant");
+  it("swaps the roles: the player's turns are the model's own, and the cue follows the story's latest reply", () => {
+    expect(r.turns.map((t) => t.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(r.turns[2]!.content).toBe('*steps inside* "Room for one more?"');
+    expect(last.content).toBe(`Mira looks up from the bar.\n\n${fillMacros(cue, { char: "Mira", user: "Ash" }).trim()}`);
+  });
+
+  it("puts the player's role in place of the storyteller's prompt and lines", () => {
+    expect(system.startsWith("You are Ash, a character in an interactive story. The story is told by Mira")).toBe(true);
+    expect(system).not.toContain("never speak for the user");
+    expect(system).not.toContain("Keep the story moving");
+    expect(system).not.toContain("Never write Ash's words");
+    expect(system).not.toContain("You're late.");
+    expect(system).toContain("Mira runs the Gilded Gull tavern.");
   });
 
   it("keeps the Author's note out and leaves out the reply-only tags and reminders", () => {
@@ -89,11 +99,11 @@ describe("buildPrompt with impersonate", () => {
     expect(r.sections.some((s) => s.name === "Impersonate")).toBe(true);
   });
 
-  it("joins the cue onto a player message that has no reply yet", () => {
+  it("after a player message that has no reply yet, the cue is a turn of its own", () => {
     const pending = buildPrompt(input({ impersonate: cue, history: [{ role: "user", content: "Hello?" }] }));
-    expect(pending.turns).toHaveLength(2);
-    expect(pending.turns[1]!.content.startsWith("Hello?")).toBe(true);
-    expect(pending.turns[1]!.content).toContain("Write Ash's next turn");
+    expect(pending.turns.map((t) => t.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(pending.turns[2]!.content).toBe("Hello?");
+    expect(pending.turns[3]!.content.startsWith("[Write Ash's next turn")).toBe(true);
   });
 
   it("a normal prompt still carries the Author's note", () => {
@@ -102,6 +112,7 @@ describe("buildPrompt with impersonate", () => {
     expect(all).toContain("The storm gets worse.");
     expect(all).toContain("laisee-inner");
     expect(all).toContain("laisee-choices");
+    expect(all).toContain("You're late.");
   });
 });
 

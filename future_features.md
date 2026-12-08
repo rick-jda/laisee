@@ -41,9 +41,8 @@ Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These 
 
 ## Visual Novel view
 
-The view itself, sprites, lighting, fades, framing, the stage-change pause, the last-three-speakers stage, typewriter text and auto-advance are built. Still to come:
+The view itself, sprites, lighting, fades, framing, the stage-change pause, the last-three-speakers stage with its present list, typewriter text and auto-advance are built. Still to come:
 
-- **Who's on stage: silent and departed characters.** The stage shows the last three characters who spoke, read off the hidden tag. Someone who stays silent in a scene doesn't step on, and someone who left stays until three others have spoken. A "present" list in the tag (who is in the scene, speaking or not) could fix both.
 - **Stage size.** Three places is fixed; a setting for two to four.
 - **Sprites in character cards.** Import and export sprites with V3 cards and CharX (SillyTavern keeps full-body art as expressions, so a "these are sprites" choice on import), and zipped sprite packs on the Sprites page (single images and zips already work).
 - **Sprite placement.** Per-sprite height and offset are covered by the framing preview; still to come are left/centre/right slots the player can set.

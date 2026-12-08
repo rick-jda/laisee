@@ -395,15 +395,17 @@ export function splitHalfOpen(text: string): { action: boolean; text: string }[]
  * these, so there is no model tag to read. In order: the mood the player set
  * for their persona in the chat header (only where `mood` is passed, which is
  * for the latest message), then a keyword in the message's *actions*, then
- * the persona's main portrait. Empty when the persona has no portrait at all.
+ * one in the *actions* of the Author's note it was sent with, then the
+ * persona's main portrait. Empty when the persona has no portrait at all.
  */
 export function personaPortraitFor(
   persona: { id: string; avatar?: string; expressions?: Expression[] } | null | undefined,
   text: string,
   mood = "",
+  note = "",
 ): string {
   if (!persona) return "";
   const owner = { id: persona.id, expressions: persona.expressions ?? [] };
-  const hit = findExpression(owner, mood) ?? findExpression(owner, actionText(text));
+  const hit = findExpression(owner, mood) ?? findExpression(owner, actionText(text)) ?? findExpression(owner, actionText(note));
   return shownImage(hit ? hit.image : persona.avatar);
 }

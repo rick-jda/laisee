@@ -246,6 +246,13 @@ describe("persona portraits", () => {
     expect(personaPortraitFor(persona, "*sighs. I'm angry")).toBe(img("main"));
   });
 
+  it("reads the Author's note's actions after the message's own", () => {
+    expect(personaPortraitFor(persona, "Get out.", "", "*angry* tonight")).toBe(img("angry"));
+    expect(personaPortraitFor(persona, "Get out.", "", "Keep it short.")).toBe(img("main"));
+    // The message's own action wins.
+    expect(personaPortraitFor(persona, "*grin* Get out.", "", "*angry*")).toBe(img("grin"));
+  });
+
   it("picks the mood first, then a keyword in an action, then the main portrait", () => {
     expect(personaPortraitFor(persona, "*grin* hello", "Angry and tired")).toBe(img("angry"));
     expect(personaPortraitFor(persona, "*a slow grin* hello")).toBe(img("grin"));

@@ -196,6 +196,36 @@ describe("[bracket] form switches", () => {
     await useStore.getState().send("[Elinor] takes the hat off.");
     expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "default" });
   });
+
+  it("reads [Form] brackets and *moods* in the Author's note as if typed in the message", async () => {
+    useStore.setState({ noteOnce: true });
+    await useStore.getState().updateStory({ authorNote: "*smug* Elinor is the [Magician] tonight." });
+    await useStore.getState().send("I watch the show.");
+    const user = useStore.getState().messages.find((m) => m.role === "user")!;
+    expect(user.forms?.[0]).toEqual({ elinor: "mag" });
+    // Kept with the message, so its mood and Form still count once the note is cleared.
+    expect(user.note).toBe("*smug* Elinor is the [Magician] tonight.");
+    expect((await repo.listMessages(user.storyId)).find((m) => m.id === user.id)!.note).toBe(user.note);
+    const sent = JSON.stringify(server.requests[0]!.messages);
+    expect(sent).toContain("Elinor is the Magician tonight.");
+    expect(sent).not.toContain("[Magician]");
+    expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "mag" });
+  });
+
+  it("lets the message win over the note", async () => {
+    await useStore.getState().send("Elinor puts on the [Magician] outfit.");
+    await useStore.getState().updateStory({ authorNote: "Elinor stays the [Magician]." });
+    await useStore.getState().send("[Elinor] takes the hat off.");
+    const user = useStore.getState().messages.filter((m) => m.role === "user").at(-1)!;
+    expect(user.forms?.[0]).toEqual({ elinor: "default" });
+    expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "default" });
+  });
+
+  it("keeps no note on the message when it has no cues", async () => {
+    await useStore.getState().updateStory({ authorNote: "Keep it short." });
+    await useStore.getState().send("Hello.");
+    expect(useStore.getState().messages.find((m) => m.role === "user")!.note).toBeUndefined();
+  });
 });
 
 describe("Author's note removed after the next message", () => {

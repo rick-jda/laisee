@@ -75,15 +75,18 @@ export function spriteLookByMood(character: HasLooks | null | undefined, tagMood
   return lookOf(character, hit);
 }
 
-/** The player's sprite: their persona's mood, then a keyword in the *actions* of their latest message, then the main sprite. */
-export function personaSpriteFor(persona: HasLooks | null | undefined, text: string, mood = ""): string {
-  return personaSpriteLook(persona, text, mood).image;
+/**
+ * The player's sprite: their persona's mood, then a keyword in the *actions* of
+ * their latest message, then in those of the Author's note it was sent with, then the main sprite.
+ */
+export function personaSpriteFor(persona: HasLooks | null | undefined, text: string, mood = "", note = ""): string {
+  return personaSpriteLook(persona, text, mood, note).image;
 }
 
 /** As personaSpriteFor, with the picture's framing. */
-export function personaSpriteLook(persona: HasLooks | null | undefined, text: string, mood = ""): SpriteLook {
+export function personaSpriteLook(persona: HasLooks | null | undefined, text: string, mood = "", note = ""): SpriteLook {
   if (!persona) return { image: "", frame: null };
-  const hit = findSprite(persona, mood) ?? findSprite(persona, actionText(text));
+  const hit = findSprite(persona, mood) ?? findSprite(persona, actionText(text)) ?? findSprite(persona, actionText(note));
   return lookOf(persona, hit);
 }
 

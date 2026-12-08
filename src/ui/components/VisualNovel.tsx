@@ -189,7 +189,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
       const id = s.key.slice(s.key.indexOf(":") + 1);
       const mood = story.moods[id] ?? "";
       if (s.key === cast.player?.key && persona) {
-        const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", mood);
+        const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", mood, lastUser?.note);
         if (look.image) out.push({ key: s.key, name: userName, ...look, role: "me" });
       } else if (s.key === cast.first?.key && first) {
         const look = spriteLookByMood(first, s.mood, mood);

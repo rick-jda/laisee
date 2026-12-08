@@ -45,6 +45,7 @@ const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const HIDDEN_REROLL = "hiddenReroll";
+const NOTE_ONCE = "noteOnce";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const GENRE_DRAFT = "genreChatDraft";
 const SCENE_PANE = "scenePaneOpen";
@@ -238,6 +239,12 @@ interface State {
   /** True while the thrown-away first pass of a hidden reroll is being written. */
   hiddenPass: boolean;
   setHiddenReroll(on: boolean): Promise<void>;
+  /**
+   * "Remove note after next message": the Author's note is cleared once the next
+   * reply has been written with it. On by default; off keeps it until it's changed.
+   */
+  noteOnce: boolean;
+  setNoteOnce(on: boolean): Promise<void>;
   /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
@@ -410,6 +417,11 @@ interface State {
 }
 
 let abort: AbortController | null = null;
+// A one-time Author's note, once spent: kept with the reply it was written for, so a
+// reroll or a Continue of that same reply is still written with it.
+let spentNote: { messageId: string; note: string } | null = null;
+// While a prompt is rebuilt for that reply, the spent note stands in for the empty one.
+let noteOverride: string | null = null;
 let campaignAbort: AbortController | null = null;
 let genreAbort: AbortController | null = null;
 let pictureAbort: AbortController | null = null;
@@ -569,10 +581,16 @@ export const useStore = create<State>((rawSet, get) => {
     const all = get().messages;
     const prev = all[all.findIndex((m) => m.id === target.id) - 1];
     const cue = ownCue ?? (prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined);
-    const prompt =
-      mode === "continue"
-        ? get().previewPrompt(CONTINUE_FINISH_CUE)!
-        : withoutMessage(target.id, () => get().previewPrompt(cue)!);
+    noteOverride = mode !== "new" && spentNote?.messageId === target.id ? spentNote.note : null;
+    let prompt: BuiltPrompt;
+    try {
+      prompt =
+        mode === "continue"
+          ? get().previewPrompt(CONTINUE_FINISH_CUE)!
+          : withoutMessage(target.id, () => get().previewPrompt(cue)!);
+    } finally {
+      noteOverride = null;
+    }
 
     set({ streamingId: target.id, lastPrompt: prompt });
     abort = new AbortController();
@@ -688,6 +706,17 @@ export const useStore = create<State>((rawSet, get) => {
   }
 
   /** Background work after each reply: chronicle entries, scene moves, and <<term>> cards. */
+  /**
+   * With "Remove note after next message" on, the Author's note a reply was just written
+   * with is cleared. A note changed while the reply was written is a new one and stays.
+   */
+  async function spendNote(messageId: string, note: string) {
+    const story = activeStory();
+    if (!get().noteOnce || !note.trim() || !story || story.authorNote !== note) return;
+    spentNote = { messageId, note };
+    await get().updateStory({ authorNote: "" });
+  }
+
   async function afterReply(playerText: string, reply: string | null, terms: string[]) {
     const storyId = get().activeStoryId;
     try {
@@ -1289,6 +1318,7 @@ export const useStore = create<State>((rawSet, get) => {
     thoughtsOn: false,
     thoughtsSpoiler: false,
     hiddenReroll: true,
+    noteOnce: true,
     hiddenPass: false,
     thoughtsPlace: "composer",
     scenePaneOpen: true,
@@ -1322,7 +1352,7 @@ export const useStore = create<State>((rawSet, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1350,6 +1380,7 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(SHOT_SHAPE),
           repo.getSetting(HIDDEN_REROLL),
           repo.getSetting(SCENE_FOLDED),
+          repo.getSetting(NOTE_ONCE),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1358,6 +1389,7 @@ export const useStore = create<State>((rawSet, get) => {
           thoughtsOn: thoughtsOn === "1",
           thoughtsSpoiler: thoughtsSpoiler === "1",
           hiddenReroll: hiddenReroll !== "0",
+          noteOnce: noteOnce !== "0",
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
           genreChat: readGenreDraft(genreDraft),
@@ -1506,6 +1538,11 @@ export const useStore = create<State>((rawSet, get) => {
         ...(patch.spoiler !== undefined ? { thoughtsSpoiler: patch.spoiler } : {}),
         ...(patch.place !== undefined ? { thoughtsPlace: patch.place } : {}),
       });
+    },
+
+    async setNoteOnce(on) {
+      await (await getRepo()).setSetting(NOTE_ONCE, on ? "1" : "0");
+      set({ noteOnce: on });
     },
 
     async setHiddenReroll(on) {
@@ -1982,7 +2019,7 @@ export const useStore = create<State>((rawSet, get) => {
         currentLocationId: story.currentLocationId,
         currentGenreId: story.currentGenreId,
         history,
-        authorNote: story.authorNote,
+        authorNote: noteOverride && !story.authorNote.trim() ? noteOverride : story.authorNote,
         tone: story.tone,
         moods: story.moods,
         thoughts: get().thoughtsOn,
@@ -2032,7 +2069,9 @@ export const useStore = create<State>((rawSet, get) => {
       const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
       set({ messages: [...get().messages, reply] });
       await saveLeaf();
+      const note = activeStory()?.authorNote ?? "";
       const written = await generate(reply, "new", get().hiddenReroll);
+      if (written) await spendNote(reply.id, note);
       await refresh.stories();
       if (written) await afterReply(text, written, terms);
       else if (terms.length) await afterReply(text, null, terms);
@@ -2080,7 +2119,9 @@ export const useStore = create<State>((rawSet, get) => {
       const reply = await (await getRepo()).addMessage(lastMsg.storyId, "assistant", "", lastMsg.id);
       set({ messages: [...get().messages, reply], error: null });
       await saveLeaf();
+      const note = activeStory()?.authorNote ?? "";
       const written = await generate(reply, "new");
+      if (written) await spendNote(reply.id, note);
       await refresh.stories();
       if (written) await afterReply("", written, []);
     },

@@ -197,3 +197,46 @@ describe("[bracket] form switches", () => {
     expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "default" });
   });
 });
+
+describe("Author's note removed after the next message", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false, noteOnce: true });
+    await useStore.getState().newStory();
+  });
+  afterEach(() => server.close());
+  const note = () => useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!.authorNote;
+  const NOTE = "The storm is getting worse.";
+
+  it("goes out with the next reply, then is cleared; a reroll of that reply still gets it", async () => {
+    await useStore.getState().updateStory({ authorNote: NOTE });
+    await useStore.getState().send("I look outside.");
+    expect(JSON.stringify(server.requests[0]!.messages)).toContain(NOTE);
+    expect(note()).toBe("");
+    await useStore.getState().regenerate();
+    expect(JSON.stringify(server.requests[1]!.messages)).toContain(NOTE);
+    await useStore.getState().send("I close the shutters.");
+    expect(JSON.stringify(server.requests[2]!.messages)).not.toContain(NOTE);
+  });
+
+  it("stays for every reply when the toggle is off", async () => {
+    useStore.setState({ noteOnce: false });
+    await useStore.getState().updateStory({ authorNote: NOTE });
+    await useStore.getState().send("I look outside.");
+    await useStore.getState().send("I close the shutters.");
+    expect(note()).toBe(NOTE);
+    expect(JSON.stringify(server.requests[1]!.messages)).toContain(NOTE);
+  });
+});

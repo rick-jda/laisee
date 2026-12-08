@@ -45,7 +45,7 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 - **Genre** dropdown (see Genre cards).
 - **Cast lists:** Main characters, Playing as, and Side characters, each row with a role switch (see Characters).
 - **Cards in this story**, with Attach and **Create new**, which makes a card in the Library and attaches it.
-- **Author's note**, sent with every reply.
+- **Author's note** in the input area: the right quarter of the prompt box in Chat and Visual Novel, and an "Add author's note" button under the write-in in RPG mode that opens the note for whichever option or write-in is picked next. "Remove note after next message" (ticked by default) clears the note once the next reply is written with it; a reroll or Continue of that reply still uses it. Untick it to keep the note for every reply.
 - **View switch:** Chat, Visual novel or RPG.
 
 ## Characters

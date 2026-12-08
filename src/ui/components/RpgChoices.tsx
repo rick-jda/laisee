@@ -1,12 +1,14 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { choiceLabel } from "../../core/choices";
+import { AuthorNoteField, type AuthorNoteState } from "./AuthorNote";
 
 /**
  * RPG mode's choices: the options the latest reply offered for the player's
  * next move, as a stack of dark see-through buttons, and below them a fourth
  * option that's always there, a write-in that is the prompt box. Picking an
  * option sends it as the player's own message. The number keys 1 to 3 pick
- * an option too, when no text field has focus.
+ * an option too, when no text field has focus. Under the write-in, "Add author's
+ * note" opens the Author's note, which goes out with whichever option is picked next.
  */
 export function RpgChoices(props: {
   options: string[];
@@ -20,8 +22,20 @@ export function RpgChoices(props: {
   thinking: boolean;
   onPick: (text: string) => void;
   onStop: () => void;
+  note: AuthorNoteState;
 }) {
-  const { options, draft, onDraft, streaming, waiting, thinking, onPick, onStop } = props;
+  const { options, draft, onDraft, streaming, waiting, thinking, onPick, onStop, note } = props;
+  // The note field stays open while there's a note, and opens on "Add author's note".
+  const [noteOpen, setNoteOpen] = useState(false);
+  const showNote = noteOpen || !!note.note.trim();
+  // Once a note has gone out and been removed, the field folds back into the button.
+  const lastSaved = useRef(note.saved);
+  useEffect(() => {
+    const before = lastSaved.current;
+    lastSaved.current = note.saved;
+    // Folds unless something new is being typed in it.
+    if (before.trim() && !note.saved.trim() && (note.note === before || !note.note.trim())) setNoteOpen(false);
+  }, [note.saved, note.note]);
   const blocked = streaming || waiting;
   const area = useRef<HTMLTextAreaElement>(null);
 
@@ -105,6 +119,20 @@ export function RpgChoices(props: {
           </button>
         )}
       </div>
+      {showNote ? (
+        <div className="rpg-note">
+          <AuthorNoteField state={note} rows={2} autoFocus={noteOpen && !note.note} />
+          {!note.note.trim() && (
+            <button className="rpg-note-toggle" onClick={() => setNoteOpen(false)}>
+              Hide author's note
+            </button>
+          )}
+        </div>
+      ) : (
+        <button className="rpg-note-toggle" onClick={() => setNoteOpen(true)}>
+          + Add author's note
+        </button>
+      )}
     </div>
   );
 }

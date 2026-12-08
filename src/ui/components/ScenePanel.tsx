@@ -36,7 +36,6 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const streamingId = useStore((s) => s.streamingId);
   const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres, travelTo } = useStore.getState();
   const [adding, setAdding] = useState<string | null>(null);
-  const [note, setNote] = useState(story.authorNote);
   const [picking, setPicking] = useState(false);
   // A location picked in the dropdown waits here until the player says Yes or No.
   const [movingIn, setMoving] = useState<{ id: string; title: string; going: boolean; storyId: string } | null>(null);
@@ -439,21 +438,6 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
           </div>
         )}
       </Category>
-
-      <section>
-        <h2>Author's note</h2>
-        <textarea
-          rows={3}
-          // A green border while a saved note goes into the prompt; plain when empty.
-          className={story.authorNote.trim() ? "in-effect" : undefined}
-          title={story.authorNote.trim() ? "In effect: sent with every reply" : undefined}
-          value={note}
-          maxLength={LIMITS.authorNote}
-          placeholder="A nudge for the next replies, e.g. &quot;The storm is getting worse.&quot;"
-          onChange={(e) => setNote(e.target.value)}
-          onBlur={() => note !== story.authorNote && void updateStory({ authorNote: note })}
-        />
-      </section>
 
       {meter && profile && (
         <Category id="budget" title="Always sent" summary={`${Math.round(meter.share * 100)}% of context`}>

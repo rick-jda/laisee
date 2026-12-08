@@ -28,6 +28,14 @@ export function RpgChoices(props: {
   // The note field stays open while there's a note, and opens on "Add author's note".
   const [noteOpen, setNoteOpen] = useState(false);
   const showNote = noteOpen || !!note.note.trim();
+  // Once a note has gone out and been removed, the field folds back into the button.
+  const lastSaved = useRef(note.saved);
+  useEffect(() => {
+    const before = lastSaved.current;
+    lastSaved.current = note.saved;
+    // Folds unless something new is being typed in it.
+    if (before.trim() && !note.saved.trim() && (note.note === before || !note.note.trim())) setNoteOpen(false);
+  }, [note.saved, note.note]);
   const blocked = streaming || waiting;
   const area = useRef<HTMLTextAreaElement>(null);
 

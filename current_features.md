@@ -37,6 +37,7 @@ Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned nex
 
 ## Scene pane and scene tracking
 
+- **Collapsible categories.** The Scene pane is grouped into View, Characters (Main characters, Playing as, Side characters), Setting (Genre, Current location), Cards (cards in this story with Attach and Create new, plus Fired last turn), Always sent and Chronicle. Clicking a category's name folds it shut; folded, it shows a one-line summary instead (the view, who's in the scene, the genre and location, how many cards, the share of context, how many chronicle entries). Which categories are folded is remembered between launches (setting `sceneFolded`); all start open. The Author's note stays as it is.
 - **Current location** dropdown. Only the current location's card is sent. Stories start in the character's highest-priority location.
 - **Confirm location changes.** Mid-story, picking a place in the Current location dropdown asks "Move to Saltmarrow Village?". Yes has the model write a short reply that carries everyone there (with the destination card's description as a hint), and the scene switches once it's written; No puts the dropdown back. Before the first message, or for "Nowhere in particular", the dropdown switches at once.
 - **Scene tracking.** The background call reports scene moves. If the story moves the player, the scene follows with Undo; if the player heads somewhere, the move is offered instead. A new place can become a draft location card in one click.

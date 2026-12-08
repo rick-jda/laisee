@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { outdatedIds, RECAP_LIMIT, type ChronicleEntry } from "../../core/chronicle";
 import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
 import { CAST_ACTIVATION_LABELS, CAST_ACTIVATIONS, type CastActivation } from "../../core/storyCast";
@@ -107,6 +107,19 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
 
   const fired = lastPrompt ? cards.filter((c) => lastPrompt.firedCardIds.includes(c.id)) : [];
 
+  // What a folded category shows beside its name, so the pane still reads at a glance.
+  const charactersSummary = [
+    mainRows.length ? mainRows.map((c) => c.name).join(", ") : "Narrator",
+    player && `as ${player.name}`,
+    sideRows.length > 0 && `+${sideRows.length} side`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const settingSummary = [currentGenre?.title, currentLocation?.title].filter(Boolean).join(" · ") || "Nothing set";
+  const cardsSummary = attachedCards.length === 1 ? "1 attached" : `${attachedCards.length} attached`;
+  const live = chronicle.filter((e) => !outdated.has(e.id)).length;
+  const chronicleSummary = !chronicleEvery ? "Off" : live === 1 ? "1 entry" : `${live} entries`;
+
   return (
     <aside className="scene" aria-label="Scene">
       <div className="scene-head">
@@ -116,235 +129,241 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         <span className="scene-title">Scene</span>
       </div>
       <ViewSwitch />
-      <section>
-        <h2>Main characters</h2>
-        {mainRows.length === 0 ? (
-          <p className="muted small">None: the Narrator tells the story. Main characters are sent in full with every reply.</p>
-        ) : (
-          <ul className="cast-list">
-            {mainRows.map((c) => {
-              const card = cards.find((x) => x.id === c.id && x.cast);
-              return (
-                <li key={c.id}>
-                  {card ? <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} /> : <Avatar src={c.avatar} name={c.name} size={22} />}
-                  <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
-                    {c.name}
-                  </button>
-                  {roleSelect(c, "main")}
-                  {mainRows.length > 1 && (
-                    <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeMain(c.id)}>
-                      ✕
+      <Category id="characters" title="Characters" summary={charactersSummary}>
+        <div className="sub">
+          <h3>Main characters</h3>
+          {mainRows.length === 0 ? (
+            <p className="muted small">None: the Narrator tells the story. Main characters are sent in full with every reply.</p>
+          ) : (
+            <ul className="cast-list">
+              {mainRows.map((c) => {
+                const card = cards.find((x) => x.id === c.id && x.cast);
+                return (
+                  <li key={c.id}>
+                    {card ? <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} /> : <Avatar src={c.avatar} name={c.name} size={22} />}
+                    <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
+                      {c.name}
                     </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {mainRows.length > 1 && <p className="muted small">No one leads: the built-in storyteller prompt voices them all, with each card's own prompt in its section.</p>}
-        {mainAddable.length > 0 && (
-          <select aria-label="Add a main character" value="" disabled={adding !== null} onChange={(ev) => {
-              const id = ev.target.value;
-              if (id) void run(id, () => addMain(id));
-            }}>
-            <option value="">{mainRows.length ? "Add a main character…" : "Add a main character (replaces the Narrator)…"}</option>
-            {mainAddable.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </section>
-
-      <section>
-        <h2>Playing as</h2>
-        <select
-          aria-label="Playing as"
-          value={story.personaId ?? ""}
-          onChange={(e) => void updateStory({ personaId: e.target.value || null })}
-        >
-          <option value="">No one (just you)</option>
-          {personas
-            .filter((p) => p.id !== story.characterId && !cast.some((e) => e.characterId === p.id))
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-        </select>
-        {player ? (
-          <button className="link small" onClick={() => setView({ name: "character", id: player.id })}>
-            Edit {player.name}
-          </button>
-        ) : (
-          <button className="link small" onClick={() => setView({ name: "character", id: null })}>
-            New character
-          </button>
-        )}
-        {player && <p className="muted small">Sent with every reply as {player.side?.trim() ? "their Side Character Mode text" : "their description cut short (give them a side version on their card)"}.</p>}
-        {player && hasForms(player) && <p className="muted small">They have Forms: pick the one you play them in with Form in the Tone and Mood bar. A Form's own side version is sent in its place.</p>}
-      </section>
-
-      <section>
-        <h2>Side characters</h2>
-        {sideRows.length === 0 ? (
-          <p className="muted small">None yet. Side characters are sent with their short Side Character Mode text.</p>
-        ) : (
-          <ul className="cast-list">
-            {sideRows.map((e) => {
-              const c = characters.find((x) => x.id === e.characterId);
-              const card = cards.find((x) => x.id === e.characterId && x.cast);
-              if (!c) return null;
-              return (
-                <li key={e.characterId} className="side">
-                  {card && <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} />}
-                  <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
-                    {c.name}
-                  </button>
-                  {!c.side?.trim() ? (
-                    <span className="muted small" title="Sent as their description cut short. Write a side version on their card.">
-                      no side version
-                    </span>
-                  ) : sideIsStale(c) ? (
-                    <span className="muted small" title="Their card changed since the side version was written.">
-                      side version out of date
-                    </span>
-                  ) : null}
-                  <select
-                    className="small-select"
-                    aria-label={`When ${c.name} is sent`}
-                    value={e.activation}
-                    onChange={(ev) => void saveCastEntry({ ...e, activation: ev.target.value as CastActivation })}
-                  >
-                    {CAST_ACTIVATIONS.map((a) => (
-                      <option key={a} value={a}>
-                        {CAST_ACTIVATION_LABELS[a]}
-                      </option>
-                    ))}
-                  </select>
-                  {roleSelect(c, "side")}
-                  <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeFromCast(c.id)}>
-                    ✕
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {addable.length > 0 && (
-          <select
-            aria-label="Add a side character"
-            value=""
-            disabled={adding !== null}
-            onChange={(ev) => ev.target.value && void add(ev.target.value)}
-          >
-            <option value="">{adding ? `Adding ${characters.find((c) => c.id === adding)?.name ?? ""}…` : "Add a side character…"}</option>
-            {addable.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-                {c.side?.trim() ? "" : " (writes a side version first)"}
-              </option>
-            ))}
-          </select>
-        )}
-      </section>
-
-      <section>
-        <h2>Genre</h2>
-        <select
-          aria-label="Genre"
-          className={currentGenre ? "in-effect" : undefined}
-          title={currentGenre ? `In effect: ${currentGenre.title} is sent with every reply` : undefined}
-          value={currentGenre?.id ?? ""}
-          onChange={(e) => void setGenre(e.target.value || null)}
-        >
-          <option value="">None</option>
-          {storyGenres.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-          {otherGenres.length > 0 && (
-            <optgroup label="Add from your library">
-              {otherGenres.map((c) => (
+                    {roleSelect(c, "main")}
+                    {mainRows.length > 1 && (
+                      <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeMain(c.id)}>
+                        ✕
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {mainRows.length > 1 && <p className="muted small">No one leads: the built-in storyteller prompt voices them all, with each card's own prompt in its section.</p>}
+          {mainAddable.length > 0 && (
+            <select aria-label="Add a main character" value="" disabled={adding !== null} onChange={(ev) => {
+                const id = ev.target.value;
+                if (id) void run(id, () => addMain(id));
+              }}>
+              <option value="">{mainRows.length ? "Add a main character…" : "Add a main character (replaces the Narrator)…"}</option>
+              {mainAddable.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.title}
+                  {c.name}
                 </option>
               ))}
-            </optgroup>
+            </select>
           )}
-        </select>
-        {currentGenre ? (
-          <button className="link small" onClick={() => setView({ name: "cards", id: currentGenre.id })}>
-            Edit {currentGenre.title}
-          </button>
-        ) : genres.length === 0 ? (
-          <p className="muted small">
-            A genre sets the story's tropes, style and pacing.{" "}
-            <button className="link small" onClick={() => void addStarterGenres()}>
-              Add starter genres
+        </div>
+
+        <div className="sub">
+          <h3>Playing as</h3>
+          <select
+            aria-label="Playing as"
+            value={story.personaId ?? ""}
+            onChange={(e) => void updateStory({ personaId: e.target.value || null })}
+          >
+            <option value="">No one (just you)</option>
+            {personas
+              .filter((p) => p.id !== story.characterId && !cast.some((e) => e.characterId === p.id))
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+          </select>
+          {player ? (
+            <button className="link small" onClick={() => setView({ name: "character", id: player.id })}>
+              Edit {player.name}
             </button>
-          </p>
-        ) : null}
-      </section>
+          ) : (
+            <button className="link small" onClick={() => setView({ name: "character", id: null })}>
+              New character
+            </button>
+          )}
+          {player && <p className="muted small">Sent with every reply as {player.side?.trim() ? "their Side Character Mode text" : "their description cut short (give them a side version on their card)"}.</p>}
+          {player && hasForms(player) && <p className="muted small">They have Forms: pick the one you play them in with Form in the Tone and Mood bar. A Form's own side version is sent in its place.</p>}
+        </div>
 
-      <section>
-        <h2>Current location</h2>
-        <select
-          aria-label="Current location"
-          value={moving ? moving.id : (story.currentLocationId ?? "")}
-          disabled={!!moving?.going || !!streamingId}
-          onChange={(e) => {
-            const id = e.target.value || null;
-            const card = locations.find((c) => c.id === id);
-            // Mid-story, moving somewhere asks first; the reply that takes everyone there comes on Yes.
-            if (card && messages.length) setMoving({ id: card.id, title: card.title, going: false, storyId: story.id });
-            else {
-              setMoving(null);
-              void travelTo(id);
-            }
-          }}
-        >
-          <option value="">Nowhere in particular</option>
-          {locations.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-        </select>
-        {moving && (
-          <div className="move-confirm" role="group" aria-label={`Move to ${moving.title}?`}>
-            {moving.going ? (
-              <span className="muted small">Heading to {moving.title}…</span>
-            ) : (
-              <>
-                <span>Move to {moving.title}?</span>
-                <span className="row-tight">
-                  <button
-                    className="small-btn primary"
-                    onClick={() => {
-                      setMoving({ ...moving, going: true });
-                      void travelTo(moving.id).finally(() => setMoving(null));
-                    }}
-                  >
-                    Yes
-                  </button>
-                  <button className="small-btn" onClick={() => setMoving(null)}>
-                    No
-                  </button>
-                </span>
-              </>
+        <div className="sub">
+          <h3>Side characters</h3>
+          {sideRows.length === 0 ? (
+            <p className="muted small">None yet. Side characters are sent with their short Side Character Mode text.</p>
+          ) : (
+            <ul className="cast-list">
+              {sideRows.map((e) => {
+                const c = characters.find((x) => x.id === e.characterId);
+                const card = cards.find((x) => x.id === e.characterId && x.cast);
+                if (!c) return null;
+                return (
+                  <li key={e.characterId} className="side">
+                    {card && <NpcPortrait card={card} mood={story.moods[c.id] ?? ""} />}
+                    <button className="link" onClick={() => setView({ name: "character", id: c.id })} title={`Edit ${c.name}`}>
+                      {c.name}
+                    </button>
+                    {!c.side?.trim() ? (
+                      <span className="muted small" title="Sent as their description cut short. Write a side version on their card.">
+                        no side version
+                      </span>
+                    ) : sideIsStale(c) ? (
+                      <span className="muted small" title="Their card changed since the side version was written.">
+                        side version out of date
+                      </span>
+                    ) : null}
+                    <select
+                      className="small-select"
+                      aria-label={`When ${c.name} is sent`}
+                      value={e.activation}
+                      onChange={(ev) => void saveCastEntry({ ...e, activation: ev.target.value as CastActivation })}
+                    >
+                      {CAST_ACTIVATIONS.map((a) => (
+                        <option key={a} value={a}>
+                          {CAST_ACTIVATION_LABELS[a]}
+                        </option>
+                      ))}
+                    </select>
+                    {roleSelect(c, "side")}
+                    <button className="ghost icon" aria-label={`Take ${c.name} out of this story`} title={`Take ${c.name} out of this story`} onClick={() => void removeFromCast(c.id)}>
+                      ✕
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {addable.length > 0 && (
+            <select
+              aria-label="Add a side character"
+              value=""
+              disabled={adding !== null}
+              onChange={(ev) => ev.target.value && void add(ev.target.value)}
+            >
+              <option value="">{adding ? `Adding ${characters.find((c) => c.id === adding)?.name ?? ""}…` : "Add a side character…"}</option>
+              {addable.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                  {c.side?.trim() ? "" : " (writes a side version first)"}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </Category>
+
+      <Category id="setting" title="Setting" summary={settingSummary}>
+        <div className="sub">
+          <h3>Genre</h3>
+          <select
+            aria-label="Genre"
+            className={currentGenre ? "in-effect" : undefined}
+            title={currentGenre ? `In effect: ${currentGenre.title} is sent with every reply` : undefined}
+            value={currentGenre?.id ?? ""}
+            onChange={(e) => void setGenre(e.target.value || null)}
+          >
+            <option value="">None</option>
+            {storyGenres.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+            {otherGenres.length > 0 && (
+              <optgroup label="Add from your library">
+                {otherGenres.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </optgroup>
             )}
-          </div>
-        )}
-        {locations.length === 0 && <p className="muted small">Attach location cards to switch between them here.</p>}
-        {currentLocation && <LocationPicture key={currentLocation.id} card={currentLocation} />}
-      </section>
+          </select>
+          {currentGenre ? (
+            <button className="link small" onClick={() => setView({ name: "cards", id: currentGenre.id })}>
+              Edit {currentGenre.title}
+            </button>
+          ) : genres.length === 0 ? (
+            <p className="muted small">
+              A genre sets the story's tropes, style and pacing.{" "}
+              <button className="link small" onClick={() => void addStarterGenres()}>
+                Add starter genres
+              </button>
+            </p>
+          ) : null}
+        </div>
 
-      <section>
-        <div className="section-head">
-          <h2>Cards in this story</h2>
+        <div className="sub">
+          <h3>Current location</h3>
+          <select
+            aria-label="Current location"
+            value={moving ? moving.id : (story.currentLocationId ?? "")}
+            disabled={!!moving?.going || !!streamingId}
+            onChange={(e) => {
+              const id = e.target.value || null;
+              const card = locations.find((c) => c.id === id);
+              // Mid-story, moving somewhere asks first; the reply that takes everyone there comes on Yes.
+              if (card && messages.length) setMoving({ id: card.id, title: card.title, going: false, storyId: story.id });
+              else {
+                setMoving(null);
+                void travelTo(id);
+              }
+            }}
+          >
+            <option value="">Nowhere in particular</option>
+            {locations.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+          {moving && (
+            <div className="move-confirm" role="group" aria-label={`Move to ${moving.title}?`}>
+              {moving.going ? (
+                <span className="muted small">Heading to {moving.title}…</span>
+              ) : (
+                <>
+                  <span>Move to {moving.title}?</span>
+                  <span className="row-tight">
+                    <button
+                      className="small-btn primary"
+                      onClick={() => {
+                        setMoving({ ...moving, going: true });
+                        void travelTo(moving.id).finally(() => setMoving(null));
+                      }}
+                    >
+                      Yes
+                    </button>
+                    <button className="small-btn" onClick={() => setMoving(null)}>
+                      No
+                    </button>
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+          {locations.length === 0 && <p className="muted small">Attach location cards to switch between them here.</p>}
+          {currentLocation && <LocationPicture key={currentLocation.id} card={currentLocation} />}
+        </div>
+      </Category>
+
+      <Category
+        id="cards"
+        title="Cards"
+        summary={cardsSummary}
+        actions={
           <span className="row-tight">
             <button className="small-btn" onClick={() => setPicking((v) => !v)}>
               {picking ? "Done" : "Attach"}
@@ -357,51 +376,71 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
               Create new
             </button>
           </span>
-        </div>
-        {picking ? (
-          <div className="picker">
-            {libraryCards.length === 0 && (
-              <button className="link small" onClick={() => setView({ name: "cards" })}>
-                No cards yet. Make some in Narrative cards.
-              </button>
-            )}
-            {CARD_TYPES.map((type) => {
-              const ofType = libraryCards.filter((c) => c.type === type);
-              if (!ofType.length) return null;
-              return (
-                <fieldset key={type}>
-                  <legend>{CARD_TYPE_INFO[type].label}</legend>
-                  {ofType.map((c) => (
-                    <label key={c.id} className="check">
-                      <input type="checkbox" checked={attached.has(c.id)} onChange={(e) => void setStoryCard(c.id, e.target.checked)} />
-                      {c.title}
-                    </label>
-                  ))}
-                </fieldset>
-              );
-            })}
-          </div>
-        ) : attachedCards.length === 0 ? (
-          <p className="muted small">None yet. Attach a premise, rules, lore, locations or items.</p>
-        ) : (
-          <ul className="attached">
-            {attachedCards.map((c) => (
-              <li key={c.id}>
-                <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
-                {c.type === "npc" && <NpcPortrait card={c} mood={story.moods[c.id] ?? ""} />}
-                <button className="link" onClick={() => setView({ name: "cards", id: c.id })}>
-                  {c.title}
+        }
+      >
+        <div className="sub">
+          <h3>In this story</h3>
+          {picking ? (
+            <div className="picker">
+              {libraryCards.length === 0 && (
+                <button className="link small" onClick={() => setView({ name: "cards" })}>
+                  No cards yet. Make some in Narrative cards.
                 </button>
-                {c.activation === "off" && <span className="muted small">off</span>}
-              </li>
-            ))}
-          </ul>
+              )}
+              {CARD_TYPES.map((type) => {
+                const ofType = libraryCards.filter((c) => c.type === type);
+                if (!ofType.length) return null;
+                return (
+                  <fieldset key={type}>
+                    <legend>{CARD_TYPE_INFO[type].label}</legend>
+                    {ofType.map((c) => (
+                      <label key={c.id} className="check">
+                        <input type="checkbox" checked={attached.has(c.id)} onChange={(e) => void setStoryCard(c.id, e.target.checked)} />
+                        {c.title}
+                      </label>
+                    ))}
+                  </fieldset>
+                );
+              })}
+            </div>
+          ) : attachedCards.length === 0 ? (
+            <p className="muted small">None yet. Attach a premise, rules, lore, locations or items.</p>
+          ) : (
+            <ul className="attached">
+              {attachedCards.map((c) => (
+                <li key={c.id}>
+                  <span className={`type-badge ${c.type}`}>{CARD_TYPE_INFO[c.type].label}</span>
+                  {c.type === "npc" && <NpcPortrait card={c} mood={story.moods[c.id] ?? ""} />}
+                  <button className="link" onClick={() => setView({ name: "cards", id: c.id })}>
+                    {c.title}
+                  </button>
+                  {c.activation === "off" && <span className="muted small">off</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {lastPrompt && (
+          <div className="sub">
+            <h3>Fired last turn</h3>
+            {fired.length === 0 ? (
+              <p className="muted small">No keyword cards matched.</p>
+            ) : (
+              <ul className="attached">
+                {fired.map((c) => (
+                  <li key={c.id}>
+                    {c.title}
+                    {lastPrompt.skippedCardIds.includes(c.id) && <span className="muted small"> (no room)</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
-      </section>
+      </Category>
 
       {meter && profile && (
-        <section>
-          <h2>Always sent</h2>
+        <Category id="budget" title="Always sent" summary={`${Math.round(meter.share * 100)}% of context`}>
           <div className={`meter ${meter.share > ALWAYS_ON_WARNING_SHARE ? "warn" : ""}`}>
             <div style={{ width: `${Math.min(100, meter.share * 100)}%` }} />
           </div>
@@ -410,12 +449,14 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
             {Math.round(meter.share * 100)}%).
             {meter.share > ALWAYS_ON_WARNING_SHARE && " That leaves little room for the chat. Trim or switch off some always-on cards."}
           </p>
-        </section>
+        </Category>
       )}
 
-      <section>
-        <div className="section-head">
-          <h2>Chronicle</h2>
+      <Category
+        id="chronicle"
+        title="Chronicle"
+        summary={chronicleSummary}
+        actions={
           <select
             className="small-select"
             aria-label="How often to update the chronicle"
@@ -427,7 +468,8 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
             <option value={5}>Every 5 replies</option>
             <option value={0}>Off</option>
           </select>
-        </div>
+        }
+      >
         {busy && <p className="muted small busy">{busy}</p>}
         {!busy && chronicleNote && <p className="muted small">{chronicleNote}</p>}
         <RecapBox />
@@ -442,25 +484,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
             ))}
           </ul>
         )}
-      </section>
-
-      {lastPrompt && (
-        <section>
-          <h2>Fired last turn</h2>
-          {fired.length === 0 ? (
-            <p className="muted small">No keyword cards matched.</p>
-          ) : (
-            <ul className="attached">
-              {fired.map((c) => (
-                <li key={c.id}>
-                  {c.title}
-                  {lastPrompt.skippedCardIds.includes(c.id) && <span className="muted small"> (no room)</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+      </Category>
     </aside>
   );
 }
@@ -643,8 +667,7 @@ function ViewSwitch() {
   // RPG mode is the Visual Novel stage with choices, so it has the same options here.
   const vn = mode !== "chat";
   return (
-    <section>
-      <h2>View</h2>
+    <Category id="view" title="View" summary={mode === "chat" ? "Chat" : mode === "vn" ? "Visual novel" : "RPG"}>
       <div className="segmented" role="radiogroup" aria-label="How the story is shown">
         <button role="radio" aria-checked={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => void setLayout({ chatMode: "chat" })}>
           Chat
@@ -679,6 +702,35 @@ function ViewSwitch() {
             </button>
           )}
         </>
+      )}
+    </Category>
+  );
+}
+
+/**
+ * A Scene pane category that folds shut under its name. Folded, it shows a one-line
+ * summary instead of its contents; which ones are folded is remembered between visits.
+ */
+function Category({ id, title, summary, actions, children }: { id: string; title: string; summary?: string; actions?: ReactNode; children: ReactNode }) {
+  const folded = useStore((s) => s.sceneFolded.includes(id));
+  const { toggleSceneFold } = useStore.getState();
+  const bodyId = `scene-cat-${id}`;
+  return (
+    <section className={`scene-cat${folded ? " folded" : ""}`}>
+      <div className="cat-head">
+        <h2>
+          <button className="cat-toggle" aria-expanded={!folded} aria-controls={bodyId} onClick={() => void toggleSceneFold(id)}>
+            <ChevronIcon dir="right" size={14} />
+            <span className="cat-title">{title}</span>
+            {folded && summary && <span className="cat-summary">{summary}</span>}
+          </button>
+        </h2>
+        {!folded && actions}
+      </div>
+      {!folded && (
+        <div className="cat-body" id={bodyId}>
+          {children}
+        </div>
       )}
     </section>
   );

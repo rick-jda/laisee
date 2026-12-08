@@ -4,6 +4,9 @@ import type { Character, Expression } from "./cards/types";
 import { moodRelatives } from "./moodFamilies";
 import { isNarrator } from "./narrator";
 
+/** The entry at the end of a named tag that lists who is present (see core/stage). */
+export const PRESENT_KEY = "present";
+
 /**
  * Expressions: extra portraits for a character, each under a name such as
  * "smug" or "angry". When a character has any, the model starts each reply
@@ -48,9 +51,9 @@ export const MAX_EXPRESSIONS = 40;
 /** Longest expression name, in characters. */
 export const EXPRESSION_NAME_LIMIT = 24;
 
-const FACE_RE = new RegExp(`<${FACE_TAG}>\\s*([^<>\\n]{0,240}?)\\s*</${FACE_TAG}>[ \\t]*\\n?`, "gi");
+const FACE_RE = new RegExp(`<${FACE_TAG}>\\s*([^<>\\n]{0,480}?)\\s*</${FACE_TAG}>[ \\t]*\\n?`, "gi");
 // The model forgot the closing tag but ended the line: "<laisee-face>smug\n".
-const OPEN_LINE_RE = new RegExp(`^\\s*<${FACE_TAG}>\\s*([^<>\\n]{1,240}?)\\s*\\n`, "i");
+const OPEN_LINE_RE = new RegExp(`^\\s*<${FACE_TAG}>\\s*([^<>\\n]{1,480}?)\\s*\\n`, "i");
 // Still streaming in: an opening tag with no line break after it yet.
 const STREAMING_RE = new RegExp(`^\\s*<${FACE_TAG}>[^\\n]*$`, "i");
 
@@ -298,19 +301,20 @@ export const FREE_MOOD = "any one word for their mood";
  * The Expression section when the tag names people: with several main
  * characters, or with side characters who have sprites. The tag names each
  * listed character who speaks or does something in the reply, with their
- * expression, so the Visual Novel stage knows who to show (see core/stage).
- * Someone with no list (`faces` empty) gets a free one-word mood.
+ * expression, then lists everyone still present in the scene, silent ones
+ * included, so the Visual Novel stage knows who to show and who has left
+ * (see core/stage). Someone with no list (`faces` empty) gets a free one-word mood.
  */
 export function expressionInstructionFor(people: { name: string; faces: string[] }[]): string {
-  const example = people
-    .slice(0, 2)
-    .map((p) => `${p.name}: ${p.faces[0] ?? "calm"}`)
-    .join("; ");
+  const shown = people.slice(0, 2);
+  const example = [...shown.map((p) => `${p.name}: ${p.faces[0] ?? "calm"}`), `present: ${shown.map((p) => p.name).join(", ")}`].join("; ");
   return [
     "## Expression",
     "Start every reply with one hidden tag naming each of these characters who speaks or does something in the reply, with their facial expression at that moment, chosen from their own list:",
     ...people.map((p) => `- ${p.name}: ${p.faces.length ? p.faces.join(", ") : FREE_MOOD}`),
-    "Leave out anyone who is only mentioned or isn't in the scene, and never name {{user}}. Use exactly this format on its own line, each name followed by a colon, separated by semicolons:",
+    "Leave out anyone who is only mentioned or isn't in the scene, and never name {{user}}.",
+    `End the tag with ${PRESENT_KEY}: followed by the names of every character still in the scene when the reply ends, including those who stay silent, separated by commas. Leave out anyone who has left, and never name {{user}}. If no one is, write ${PRESENT_KEY}: ${NO_FACE}.`,
+    "Use exactly this format on its own line, each name followed by a colon, separated by semicolons:",
     faceTag(example),
     `If none on someone's list is close to how they look right now, write ${NO_FACE} for them. {{user}} never sees the tag, so never mention it in the story.`,
   ].join("\n");

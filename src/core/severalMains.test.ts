@@ -73,7 +73,7 @@ describe("several main characters", () => {
     const sys = systemOf();
     expect(sys).toContain("- Ana: smug");
     expect(sys).toContain("- Ben: calm, angry");
-    expect(sys).toContain("<laisee-face>Ana: smug; Ben: calm</laisee-face>");
+    expect(sys).toContain("<laisee-face>Ana: smug; Ben: calm; present: Ana, Ben</laisee-face>");
   });
 
   it("names side characters with sprites in the tag too, so the stage knows who spoke", () => {
@@ -82,8 +82,9 @@ describe("several main characters", () => {
     const sys = systemOf({ mains: [], cards: [side], sideFaces: { t: ["wary"] } });
     expect(sys).toContain("- Ana: smug");
     expect(sys).toContain("- Tess: wary");
-    expect(sys).toContain("<laisee-face>Ana: smug; Tess: wary</laisee-face>");
+    expect(sys).toContain("<laisee-face>Ana: smug; Tess: wary; present: Ana, Tess</laisee-face>");
     expect(sys).toContain("speaks or does something");
+    expect(sys).toContain("still in the scene when the reply ends, including those who stay silent");
     // A side character with no list of their own is asked for a free mood.
     expect(systemOf({ mains: [], cards: [side], sideFaces: { t: [] } })).toContain("- Tess: any one word for their mood");
     // Without sprites, or not sent this turn, they aren't named.

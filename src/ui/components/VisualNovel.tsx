@@ -149,8 +149,9 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const before = !isUser && index > 0 ? messages[index - 1] : undefined;
   const lead = before?.role === "user" ? fillMacros(messageText(before), names).trim() : "";
 
-  // Who stands on the stage: the last three characters who spoke, read off the model's hidden
-  // tag (see core/stage). You count too when "Show me on stage" is on. Only someone with a
+  // Who stands on the stage: up to three characters, read off the model's hidden tag (see
+  // core/stage): the latest speakers first, then silent characters it says are present; anyone
+  // it says has left steps off. You count too when "Show me on stage" is on. Only someone with a
   // sprite takes a place. Each stands with the mood the tag gave them when they last spoke,
   // unless you set one in the chat header.
   const turnCache = useRef(new WeakMap<Message, StageTurn>());

@@ -6,6 +6,9 @@ import { MAX_FORMS, USER_KNOWS, newForm } from "../../core/forms";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 
+/** Which of a Form's picture pages to open. */
+export type FormPictures = "expressions" | "sprites" | "shots";
+
 /**
  * The Forms section of the character editor: other looks or selves of the
  * character (a disguise, a transformation). Each Form's fields are optional;
@@ -19,7 +22,7 @@ export function FormsEditor({
 }: {
   c: Character;
   update: (patch: Partial<Character>) => void;
-  openPictures: (formId: string, sprites: boolean) => void;
+  openPictures: (formId: string, which: FormPictures) => void;
 }) {
   const forms = c.forms ?? [];
   const [open, setOpen] = useState<string | null>(null);
@@ -49,12 +52,14 @@ export function FormsEditor({
         </p>
       ) : (
         <>
-          <label className="stack forms-default">
-            <span>
-              Pronouns in the default form <span className="muted small">(optional)</span>
-            </span>
-            <input value={c.pronouns ?? ""} placeholder="she/her" maxLength={40} onChange={(e) => update({ pronouns: e.target.value })} />
-          </label>
+          <div className="forms-default-row">
+            <label className="stack forms-default">
+              <span>
+                Pronouns in the default form <span className="muted small">(optional)</span>
+              </span>
+              <input value={c.pronouns ?? ""} placeholder="she/her" maxLength={40} onChange={(e) => update({ pronouns: e.target.value })} />
+            </label>
+          </div>
           {forms.map((f, i) => (
             <FormCard
               key={f.id}
@@ -65,12 +70,13 @@ export function FormsEditor({
               onToggle={(v) => setOpen(v ? f.id : null)}
               onChange={(patch) => setForm(f.id, patch)}
               onRemove={() => update({ forms: forms.filter((x) => x.id !== f.id) })}
-              openPictures={(sprites) => openPictures(f.id, sprites)}
+              openPictures={(which) => openPictures(f.id, which)}
             />
           ))}
           <p className="field-note">
             The form {name} is in goes to the model with every reply. Switch it in the chat header next to Tone, or leave it on Auto and the model switches
-            it when the story calls for it.
+            it when the story calls for it. You can also switch it in your own message by writing a form's name in brackets, as in “I turn into a [werewolf]”,
+            and bring {name} back to the default form by writing their name in brackets, as in “[{c.name.trim() || "Name"}] takes off the outfit”.
           </p>
         </>
       )}
@@ -86,7 +92,7 @@ function FormCard(props: {
   onToggle: (open: boolean) => void;
   onChange: (patch: Partial<CharacterForm>) => void;
   onRemove: () => void;
-  openPictures: (sprites: boolean) => void;
+  openPictures: (which: FormPictures) => void;
 }) {
   const { form: f, owner: c, onChange } = props;
   const characters = useStore((s) => s.characters);
@@ -167,15 +173,23 @@ function FormCard(props: {
         <SideField character={c} formId={f.id} onChange={(side, sideBasis) => onChange({ side, sideBasis })} />
 
         <div className="form-pictures">
-          <button className="small-btn" onClick={() => props.openPictures(false)}>
+          <button className="small-btn" onClick={() => props.openPictures("expressions")}>
             Expressions{own(f.expressions) || f.avatar ? ` (${own(f.expressions) + (f.avatar ? 1 : 0)} own)` : ""}
           </button>
-          <button className="small-btn" onClick={() => props.openPictures(true)}>
+          <button className="small-btn" onClick={() => props.openPictures("sprites")}>
             Sprites{own(f.sprites) || f.sprite ? ` (${own(f.sprites) + (f.sprite ? 1 : 0)} own)` : ""}
+          </button>
+          <button
+            className="small-btn"
+            onClick={() => props.openPictures("shots")}
+            title={f.shots?.length ? "Only this form's shots fire while in it." : `No shots of its own yet, so ${c.name.trim() || "the default form"}'s shots fire in this form.`}
+          >
+            Dynamic Shots{f.shots?.length ? ` (${f.shots.length} own)` : ""}
           </button>
           <span className="field-note">
             A form with its own main portrait or main sprite shows it for any mood it has no picture for, or one set to No image. Without one, pictures this form
-            doesn't have come from the default form, unless you set them to No image.
+            doesn't have come from the default form, unless you set them to No image. A form with Dynamic Shots of its own fires only those; without any, it
+            uses the default form's.
           </span>
         </div>
 

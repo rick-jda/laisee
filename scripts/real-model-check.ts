@@ -117,8 +117,8 @@ for (let i = 0; i < turnsToPlay; i++) {
     characterName: character.name,
     currentLocation: locationTitle(),
     cards: cards.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
-    playerMessage: text,
-    reply,
+    exchanges: [{ player: text, reply }],
+    known: chronicle.slice(-8).map((e, i) => ({ ref: `E${i + 1}`, summary: e.summary })),
   };
   stats.extractions++;
   let raw = "";
@@ -133,7 +133,8 @@ for (let i = 0; i < turnsToPlay; i++) {
   } else {
     stats.parsed++;
     for (const e of parsed.entries) {
-      chronicle.push({ ...e, id: randomUUID(), storyId: "check", turn: history.length, pinned: false });
+      const { at: _at, updates: _updates, ...rest } = e;
+      chronicle.push({ ...rest, id: randomUUID(), storyId: "check", turn: history.length, pinned: false });
       stats.entries++;
     }
     report.push(...parsed.entries.map((e) => `- Chronicle (${e.kind}, ${e.importance}): ${fill(e.summary)}`));

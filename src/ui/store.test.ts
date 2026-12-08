@@ -82,3 +82,161 @@ describe("hidden reroll", () => {
     expect(useStore.getState().messages.at(-1)!.swipes).toEqual(["Reply 1", "Reply 2"]);
   });
 });
+
+describe("moving from the location dropdown", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  const place = (id: string, title: string, content: string) => ({ id, type: "location" as const, title, content, activation: "current" as const, keywords: [title], priority: 0 });
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory();
+    const s = useStore.getState();
+    await s.saveCard(place("camp", "The Camp", "Tents by a river."));
+    await s.saveCard(place("salt", "Saltmarrow Village", "A grey fishing village."));
+    await s.setStoryCard("camp", true);
+    await s.setStoryCard("salt", true);
+    await s.updateStory({ currentLocationId: "camp" });
+  });
+  afterEach(() => server.close());
+  const current = () => useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!.currentLocationId;
+
+  it("writes a travel reply from the old place, then switches the scene", async () => {
+    await useStore.getState().send("We pack up.");
+    const moved = await useStore.getState().travelTo("salt");
+    expect(moved).toBe(true);
+    expect(server.requests).toHaveLength(2);
+    // The travel reply is written while the story is still at the old place.
+    const sent = JSON.stringify(server.requests[1]!.messages);
+    expect(sent).toContain("Tents by a river.");
+    expect(sent).toContain("goes from The Camp to Saltmarrow Village now");
+    expect(sent).toContain("About Saltmarrow Village: A grey fishing village.");
+    const msgs = useStore.getState().messages;
+    expect(msgs.map((m) => m.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(msgs.at(-1)!.swipes).toEqual(["Reply 2"]);
+    expect(current()).toBe("salt");
+  });
+
+  it("switches without a reply before the story starts or when going nowhere in particular", async () => {
+    expect(await useStore.getState().travelTo("salt")).toBe(true);
+    expect(current()).toBe("salt");
+    expect(server.requests).toHaveLength(0);
+    await useStore.getState().send("Hello.");
+    expect(await useStore.getState().travelTo(null)).toBe(true);
+    expect(current()).toBe(null);
+    expect(server.requests).toHaveLength(1);
+  });
+
+  it("stays put when no reply comes back", async () => {
+    await useStore.getState().send("We pack up.");
+    server.close();
+    expect(await useStore.getState().travelTo("salt")).toBe(false);
+    expect(current()).toBe("camp");
+    expect(useStore.getState().messages).toHaveLength(2);
+  });
+});
+
+describe("[bracket] form switches", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = { id: "p1", name: "Test", kind: "lmstudio", baseUrl: server.url, model: "test-model", contextSize: 8192, maxTokens: 200, temperature: 0.8 };
+    await repo.ensureNarrator();
+    await useStore.getState().saveCharacter({
+      id: "elinor",
+      name: "Elinor",
+      description: "A noblewoman.",
+      personality: "",
+      scenario: "",
+      firstMessage: "",
+      alternateGreetings: [],
+      exampleDialogue: "",
+      systemPrompt: "",
+      postHistoryInstructions: "",
+      creatorNotes: "",
+      creator: "",
+      characterVersion: "",
+      tags: [],
+      avatar: "",
+      expressions: [],
+      sprites: [],
+      pronouns: "she/her",
+      forms: [{ id: "mag", name: "Magician", pronouns: "he/him" }],
+      sourceData: {},
+    } as Parameters<ReturnType<typeof useStore.getState>["saveCharacter"]>[0]);
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory("elinor");
+  });
+  afterEach(() => server.close());
+
+  it("switches the Form, takes over from the switcher, and sends the word without brackets", async () => {
+    const story = () => useStore.getState().stories.find((s) => s.id === useStore.getState().activeStoryId)!;
+    await useStore.getState().setForm("elinor", "default");
+    expect(story().forms).toEqual({ elinor: "default" });
+    await useStore.getState().send("Elinor puts on the [Magician] outfit.");
+    expect(story().forms).toEqual({});
+    const sent = server.requests[0]!.messages;
+    expect(sent.at(-1)!.content).toContain("Elinor puts on the Magician outfit.");
+    expect(sent[0]!.content).toContain("Current form: Magician");
+    const user = useStore.getState().messages.find((m) => m.role === "user")!;
+    expect(user.forms?.[0]).toEqual({ elinor: "mag" });
+    // The reply carries the Form on.
+    expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "mag" });
+
+    await useStore.getState().send("[Elinor] takes the hat off.");
+    expect(useStore.getState().messages.at(-1)!.forms?.[0]).toEqual({ elinor: "default" });
+  });
+});
+
+describe("Author's note removed after the next message", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false, noteOnce: true });
+    await useStore.getState().newStory();
+  });
+  afterEach(() => server.close());
+  const note = () => useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!.authorNote;
+  const NOTE = "The storm is getting worse.";
+
+  it("goes out with the next reply, then is cleared; a reroll of that reply still gets it", async () => {
+    await useStore.getState().updateStory({ authorNote: NOTE });
+    await useStore.getState().send("I look outside.");
+    expect(JSON.stringify(server.requests[0]!.messages)).toContain(NOTE);
+    expect(note()).toBe("");
+    await useStore.getState().regenerate();
+    expect(JSON.stringify(server.requests[1]!.messages)).toContain(NOTE);
+    await useStore.getState().send("I close the shutters.");
+    expect(JSON.stringify(server.requests[2]!.messages)).not.toContain(NOTE);
+  });
+
+  it("stays for every reply when the toggle is off", async () => {
+    useStore.setState({ noteOnce: false });
+    await useStore.getState().updateStory({ authorNote: NOTE });
+    await useStore.getState().send("I look outside.");
+    await useStore.getState().send("I close the shutters.");
+    expect(note()).toBe(NOTE);
+    expect(JSON.stringify(server.requests[1]!.messages)).toContain(NOTE);
+  });
+});

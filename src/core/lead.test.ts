@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { endsWithPlayerTurn, LEAD_INSTRUCTION } from "./lead";
 import { narratorCharacter } from "./narrator";
-import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE } from "./pacing";
+import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, travelCue } from "./pacing";
 import { buildPrompt } from "./promptBuilder";
 
 const base = { persona: { id: "p", name: "Ash", description: "A courier." }, cards: [], currentLocationId: null, authorNote: "", contextSize: 8192, maxTokens: 300 };
@@ -29,7 +29,7 @@ describe("following the player's lead", () => {
   });
 
   it("adds neither the label nor the reminder on Continue", () => {
-    for (const cue of [CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE]) {
+    for (const cue of [CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, travelCue("Camp", "Saltmarrow Village")]) {
       const r = buildPrompt({ ...base, character: null, history: [...earlier, { role: "user", content: cue }] });
       const last = r.turns.at(-1)!.content;
       expect(last).not.toContain("Ash's turn]");
@@ -41,6 +41,23 @@ describe("following the player's lead", () => {
     expect(endsWithPlayerTurn([{ role: "user", content: "Hi." }])).toBe(true);
     expect(endsWithPlayerTurn([{ role: "assistant", content: "Hi." }])).toBe(false);
     expect(endsWithPlayerTurn([{ role: "user", content: CONTINUE_ADVANCE_CUE }])).toBe(false);
+    expect(endsWithPlayerTurn([{ role: "user", content: travelCue(null, "Saltmarrow Village") }])).toBe(false);
     expect(endsWithPlayerTurn([])).toBe(false);
+  });
+});
+
+describe("travel cue", () => {
+  it("names where from and where to, and fills in the player's name", () => {
+    const r = buildPrompt({ ...base, character: null, history: [...earlier, { role: "user", content: travelCue("the camp", "Saltmarrow Village", "A fishing village.") }] });
+    const last = r.turns.at(-1)!.content;
+    expect(last).toContain("Ash goes from the camp to Saltmarrow Village now.");
+    expect(last).toContain("About Saltmarrow Village: A fishing village.");
+  });
+
+  it("leaves out the starting point when there is none and keeps the description short", () => {
+    const cue = travelCue(null, "The Keep", "word ".repeat(300));
+    expect(cue).toContain("goes to The Keep now.");
+    expect(cue.length).toBeLessThan(900);
+    expect(cue.endsWith("…]")).toBe(true);
   });
 });

@@ -4,16 +4,17 @@ Features still to build, to revisit in later builds. Everything already built is
 
 ## Chat and story
 
-- **Branching chats.** Fork a story from any message and switch between branches. Messages already store a parent, so no migration is needed.
+- **Branching chats follow-ups.** Branching chats are built. Still to come:
+  - **Branch overview.** A map of the story's branches to jump to any of them, with names for branches.
+  - **Edit as a new branch.** Editing an earlier player message could keep the original and start a branch from the edited one.
+  - **Export every branch.** The JSON backup holds only the branch on show.
 - **Group chat follow-ups.** A story can already hold several Main characters with no lead, plus side characters. Still to come:
   - **Turn order.** Let the player choose who answers next, or have the Mains take turns in separate replies instead of one shared reply.
   - **Narrator alongside characters.** Let the built-in Narrator join a story that has Main characters, to describe the world and voice passing people, while the character cards speak for themselves. Today adding a Main to a Narrator story replaces the Narrator.
 - **Recursive lore triggers.** Let a fired card's text trigger further cards.
+- **Chronicle follow-ups.** A full rewrite of the recap from every entry (today it's extended from the previous one), a catch-up pass when swiping to an older reply version the chronicle never read, and re-reading the reply after an edited player message.
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
-- **Confirm location changes from the dropdown.** When the player picks a new location in the location dropdown, ask first: "Do you want to move to Saltmarrow Village?" with Yes and No.
-  - **Yes:** the model immediately sends a message of its own that carries the story from the current location to the new one (for example, describing how the player's character runs off to the target location), and the scene then switches.
-  - **No:** the dropdown switches back to the previous location, so the current location in the story and the location shown in the UI never disagree.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
 - **Create sequel.** Start a new story that continues a current one, so a long story doesn't run into an overflowing chronicle. The sequel starts fresh but keeps access to the prequel's essential plot points and, more importantly, what changed along the way: character development (aging, new scars or skills, shifted goals), altered relationships, and world changes such as destroyed or transformed locations and lore that moved on.
   - **Design the translation layer first.** Before building this, discuss and agree how the prequel is carried into the sequel. Open questions: what gets carried over and how it's condensed (plot summary, character and relationship changes, world changes), whether changes become new versions of the cards or sequel-only overrides so the prequel's cards stay intact (characters' side versions already work a little like this), how much the player reviews and edits before the sequel starts, and how it all fits the sequel's context budget.
@@ -28,7 +29,7 @@ Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These 
 - **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently. The summarizers exist already (`src/core/persona.ts` for the character you play, `src/core/side.ts` for side versions); generalize them to any field and limit.
 - **Export as CharX.** Write the zip format too, for apps that prefer it over PNG.
 - **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
-- **Forms follow-ups.** Forms (`src/core/forms.ts`) work on every character, including the one you play and side characters. Not yet: letting your own messages switch your Form (for example an action like `*puts on the disguise*`, or an opt-in Auto for your character so the story can transform you), carrying Forms in exported cards (a `laisee_forms` extension on V3, like `laisee_also`), and a "who knows" list that updates itself when a character learns the secret in the story.
+- **Forms follow-ups.** Forms (`src/core/forms.ts`) work on every character, including the one you play and side characters. Your own messages can switch Forms with `[Form]` brackets. Not yet: extra per-Form bracket words (only the Form's name and display name match now), an opt-in Auto for your character so the story can transform you, carrying Forms in exported cards (a `laisee_forms` extension on V3, like `laisee_also`), and a "who knows" list that updates itself when a character learns the secret in the story.
 
 ## Expressions
 
@@ -40,10 +41,10 @@ Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These 
 
 ## Visual Novel view
 
-The view itself, sprites, lighting, fades, framing, the stage-change pause, typewriter text and auto-advance are built. Still to come:
+The view itself, sprites, lighting, fades, framing, the stage-change pause, the last-three-speakers stage, typewriter text and auto-advance are built. Still to come:
 
-- **Who's on stage from the model.** Side characters step on stage when the latest reply names them. Let the model name who is present (like the expression tag), so someone who stays silent still stands there, and so a name mentioned in passing doesn't bring them on.
-- **Side character expressions on stage.** Side characters' sprites follow the mood the player set for them in the chat header, but the model's hidden tag only names the Main characters. Naming side characters in the tag too would let their sprites change on their own.
+- **Who's on stage: silent and departed characters.** The stage shows the last three characters who spoke, read off the hidden tag. Someone who stays silent in a scene doesn't step on, and someone who left stays until three others have spoken. A "present" list in the tag (who is in the scene, speaking or not) could fix both.
+- **Stage size.** Three places is fixed; a setting for two to four.
 - **Sprites in character cards.** Import and export sprites with V3 cards and CharX (SillyTavern keeps full-body art as expressions, so a "these are sprites" choice on import), and zipped sprite packs on the Sprites page (single images and zips already work).
 - **Sprite placement.** Per-sprite height and offset are covered by the framing preview; still to come are left/centre/right slots the player can set.
 - **Per-story view.** The view is one app-wide setting today; remember it per story.
@@ -64,7 +65,8 @@ Dynamic Shots are built: keyword cut-ins on any card in the Visual Novel and RPG
 
 - **Shots from the model.** Let the model name a shot (like the expression tag) instead of relying on keywords alone.
 - **More placement.** A per-shot side (left or right) and mirrored triangle, so two shots in a row can alternate, and a zoom alongside the focus point.
-- **Shots in character cards.** Carry Dynamic Shots in exported V3 cards and CharX.
+- **Shots in character cards.** Carry Dynamic Shots (and each Form's own shots) in exported V3 cards and CharX.
+- **Mixing a Form's shots with the default's.** A Form with shots of its own fires only those now. An option to also borrow some of the default form's shots (all, or picked ones) would suit Forms that only change clothes.
 
 ## Platform
 

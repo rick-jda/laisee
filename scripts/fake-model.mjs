@@ -2,6 +2,7 @@
 // It speaks the OpenAI-style API and Ollama's own /api/chat, and streams a canned reply.
 // Usage: node scripts/fake-model.mjs [port]   (default 11434, Ollama's port)
 // Set FAKE_MODEL_LOG=path to save each request's body there, to check what LAISEE sent.
+// Travel cues from the location dropdown get a short travel reply naming the destination.
 // It also answers LAISEE's background requests (chronicle notes, <<term>> cards and character's thoughts)
 // the Draw Things look tags, and the Quick Campaign Creator's chat with plausible canned answers, so those features can be tried too.
 // Characters with expressions get a <laisee-face> tag on each reply, cycling through their names.
@@ -111,8 +112,14 @@ function answerFor(body) {
   if (system.startsWith("You write prompts for an image generator")) {
     return "woman in her late thirties, wiry build, weathered skin, dark hair tied back, sleeves rolled up, rope-burned hands, grey wool sweater";
   }
-  const base = story[turn % story.length];
-  const text = process.env.FAKE_MODEL_LONG ? [base, base, base, base].join("\n\n") : base;
+  // A move picked from the Scene pane's location dropdown: a short reply that takes everyone there.
+  const lastTurn = req.messages?.at(-1)?.content ?? "";
+  const travel = /^\[Scene change: .*? goes (?:from .*? )?to (.+?) now\./.exec(lastTurn)?.[1];
+  const text = travel
+    ? `You shoulder your pack and step out into the drizzle. Mira grabs her coat and falls in beside you, and the lane winds down past the net sheds until the roofs of ${travel} rise out of the mist.`
+    : process.env.FAKE_MODEL_LONG
+      ? Array(4).fill(story[turn % story.length]).join("\n\n")
+      : story[turn % story.length];
   // With Character's Thoughts on, every other reply "forgets" the block, so the fallback gets tried too.
   const withThoughts = system.includes("## Inner thoughts") && turn % 2 === 0;
   // With expressions on the character, start with one of the listed names, taking turns.

@@ -1,7 +1,6 @@
-import type { Character, Expression, NarrativeCard, SpriteFrame } from "./cards/types";
+import type { Character, Expression, SpriteFrame } from "./cards/types";
 import { frameFor } from "./framing";
 import { actionText, expressionKeyword, faceFor, findExpression, NO_FACE, shownImage, stripFace, usableExpressions } from "./expressions";
-import { matchesKeywords } from "./keywords";
 import { isNarrator } from "./narrator";
 
 /**
@@ -60,9 +59,18 @@ export function spriteFor(character: HasLooks | null | undefined, raw: string | 
 
 /** As spriteFor, with the picture's framing: a variant's own, else the main sprite's. */
 export function spriteLook(character: (HasLooks & { name?: string }) | null | undefined, raw: string | null | undefined, playerMood = "", whole = true): SpriteLook {
+  const named = raw ? faceFor(stripFace(raw).face, character?.name, whole) : "";
+  return spriteLookByMood(character, named, playerMood);
+}
+
+/**
+ * As spriteLook, with the mood the reply's tag gave this character already
+ * picked out (see core/stage): the player's mood, then that one, then the
+ * main sprite. "none" shows the main sprite.
+ */
+export function spriteLookByMood(character: HasLooks | null | undefined, tagMood: string, playerMood = ""): SpriteLook {
   if (!character || isNarrator(character.id)) return { image: "", frame: null };
-  const named = raw ? faceFor(stripFace(raw).face, character.name, whole) : "";
-  const face = expressionKeyword(named) === NO_FACE ? "" : named;
+  const face = expressionKeyword(tagMood) === NO_FACE ? "" : tagMood;
   const hit = findSprite(character, playerMood) ?? findSprite(character, face);
   return lookOf(character, hit);
 }
@@ -97,33 +105,4 @@ export function faceNames(character: (Pick<Character, "id" | "expressions" | "sp
   const names = usableExpressions(character).map((e) => e.name);
   for (const s of usableExpressions({ id: character.id, expressions: character.sprites ?? [] })) if (!names.includes(s.name)) names.push(s.name);
   return names;
-}
-
-/** Most NPC sprites on stage at once, besides the main character and the player. */
-export const MAX_NPCS_ON_STAGE = 2;
-
-/**
- * The NPC cards that step onto the stage: attached, switched on, and named (by
- * title or keyword) in the message being shown. Earliest mention first, at
- * most MAX_NPCS_ON_STAGE.
- */
-export function npcsOnStage(cards: NarrativeCard[], text: string): NarrativeCard[] {
-  if (!text.trim()) return [];
-  const lower = text.toLowerCase();
-  return cards
-    .filter((c) => c.type === "npc" && c.activation !== "off")
-    .filter((c) => matchesKeywords(text, [c.title, ...c.keywords]))
-    .map((c) => ({ c, at: firstAt(lower, [c.title, ...c.keywords]) }))
-    .sort((a, b) => a.at - b.at)
-    .slice(0, MAX_NPCS_ON_STAGE)
-    .map((x) => x.c);
-}
-
-function firstAt(lower: string, words: string[]): number {
-  let best = Infinity;
-  for (const w of words) {
-    const i = w.trim() ? lower.indexOf(w.trim().toLowerCase()) : -1;
-    if (i >= 0 && i < best) best = i;
-  }
-  return best;
 }

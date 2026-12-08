@@ -4,6 +4,9 @@ import { NO_IMAGE, portraitFor } from "./expressions";
 import {
   DEFAULT_FORM,
   USER_KNOWS,
+  bracketSwitches,
+  isOwnName,
+  unbracketForms,
   formLines,
   formReminder,
   formTargetsFor,
@@ -189,6 +192,12 @@ describe("forms", () => {
     expect(parseForms('{"forms":[{"id":"default","name":"x"},{"name":"no id"}]}')).toEqual({});
   });
 
+  it("keeps a Form's own Dynamic Shots, dropping broken ones", () => {
+    const howl = { id: "howl", name: "Howl", image: "data:x", keywords: ["howls"] };
+    const json = JSON.stringify({ forms: [{ id: "w", name: "Werewolf", shots: [howl, { name: "no picture" }] }, { id: "n", name: "Nun", shots: [] }] });
+    expect(parseForms(json).forms).toEqual([{ id: "w", name: "Werewolf", shots: [howl] }, { id: "n", name: "Nun" }]);
+  });
+
   it("finds the story's character and linked NPCs with forms", () => {
     const npc: NarrativeCard = { id: "n1", type: "npc", title: "Lady E", content: "", activation: "keyword", keywords: [], priority: 0, link: { kind: "character", id: "el", basis: "" } };
     expect(formTargetsFor(plain, [npc], [plain, elinor], () => false).map((t) => t.id)).toEqual(["n1"]);
@@ -286,5 +295,68 @@ describe("forms for the character you play", () => {
     const system = buildPrompt({ ...input, persona, forms: { el: DEFAULT_FORM }, formPicks: {} }).turns[0]!.content;
     expect(system).toContain("Elinor, a noblewoman.");
     expect(system).toContain("Current form: Default, Elinor as herself (she/her).");
+  });
+});
+
+describe("[bracket] form switches in the player's message", () => {
+  const magician: Character = {
+    ...plain,
+    id: "you",
+    name: "Rick",
+    forms: [{ id: "mag", name: "Magician", displayName: "The Great Ricardo" }, { id: "wolf", name: "Werewolf" }],
+  };
+  const you: FormTarget = { id: "you", name: "Rick", character: magician, player: true };
+  const both = [...targets, you];
+
+  it("switches the Form named in brackets, compared like mood keywords", () => {
+    expect(bracketSwitches("I put on the Phantom [Magician] outfit", [you], {})).toEqual({ you: "mag" });
+    expect(bracketSwitches("I put on the [ MAGI-cian ] outfit", [you], {})).toEqual({ you: "mag" });
+    expect(bracketSwitches("I become [The Great Ricardo]!", [you], {})).toEqual({ you: "mag" });
+    expect(bracketSwitches("[disguise] she whispers", targets, {})).toEqual({ el: "f1" });
+  });
+
+  it("leaves other brackets alone", () => {
+    expect(bracketSwitches("I check the [map] and [OOC: brb]", both, {})).toEqual({});
+  });
+
+  it("the character's own name goes back to the default form, read in order", () => {
+    expect(bracketSwitches("I turned into a [werewolf]. Then [Rick] came back.", [you], {})).toEqual({ you: DEFAULT_FORM });
+    expect(bracketSwitches("[ rick ] takes off the outfit", [you], { you: "mag" })).toEqual({ you: DEFAULT_FORM });
+    // One word of a longer name counts too.
+    expect(isOwnName({ ...magician, name: "Rick Vance" }, "Rick")).toBe(true);
+    expect(isOwnName(magician, "Ricardo")).toBe(false);
+  });
+
+  it("the old shared return words no longer switch anyone", () => {
+    expect(bracketSwitches("[normal] [originalform] [return]", both, { you: "mag", el: "f1" })).toEqual({});
+  });
+
+  it("with more than one candidate, the player comes first, and a name settles it", () => {
+    // Elinor has a Werewolf form too.
+    const two: FormTarget[] = [...targets, you];
+    expect(bracketSwitches("I turn into a [werewolf]", two, {})).toEqual({ you: "wolf" });
+    expect(bracketSwitches("[Elinor: werewolf]", two, {})).toEqual({ el: "f2" });
+    // A name only returns that character, whoever else is changed.
+    expect(bracketSwitches("[Elinor]", two, { el: "f1", you: "mag" })).toEqual({ el: DEFAULT_FORM });
+    expect(bracketSwitches("[Rick]", two, { el: "f1", you: "mag" })).toEqual({ you: DEFAULT_FORM });
+  });
+
+  it("the reply that answers a [bracket] can't switch that character back", () => {
+    const raw = "<laisee-form>Elinor: Disguise</laisee-form>\nShe bows.";
+    expect(formsAfterReply(raw, { el: DEFAULT_FORM }, {}, targets)).toEqual({ el: "f1" });
+    expect(formsAfterReply(raw, { el: DEFAULT_FORM }, {}, targets, ["el"])).toEqual({ el: DEFAULT_FORM });
+  });
+
+  it("the model reads the word without its brackets", () => {
+    expect(unbracketForms("I turned into a [werewolf] and checked the [map]", [you])).toBe("I turned into a werewolf and checked the [map]");
+    expect(unbracketForms("[Elinor: Disguise] on", both)).toBe("Disguise on");
+  });
+
+  it("old saved return words are dropped", () => {
+    expect(parseForms(JSON.stringify({ returnWords: "human", forms: magician.forms }))).toEqual({ forms: magician.forms });
+  });
+
+  it("the model reads a returning name without its brackets", () => {
+    expect(unbracketForms("[Rick] takes off his outfit", [you])).toBe("Rick takes off his outfit");
   });
 });

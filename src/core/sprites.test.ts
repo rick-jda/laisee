@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NarrativeCard } from "./cards/types";
-import { faceNames, findSprite, npcsOnStage, personaSpriteFor, spriteFor } from "./sprites";
+import { faceNames, findSprite, personaSpriteFor, spriteFor, spriteLookByMood } from "./sprites";
 import { NARRATOR_ID } from "./narrator";
 
 const mira = {
@@ -50,11 +49,9 @@ describe("sprites", () => {
     expect(faceNames({ id: "x", sprites: [{ name: "Shy", image: "b" }] })).toEqual(["shy"]);
   });
 
-  it("puts NPCs named in the text on stage, earliest first, at most two", () => {
-    const npc = (id: string, title: string, keywords: string[] = []): NarrativeCard => ({ id, type: "npc", title, content: "", activation: "keyword", keywords, priority: 0 });
-    const cards = [npc("a", "Bram"), npc("b", "Old Tess", ["Tess"]), npc("c", "Kel"), { ...npc("d", "Off"), activation: "off" as const }];
-    expect(npcsOnStage(cards, "Tess waves while Bram scowls.").map((c) => c.id)).toEqual(["b", "a"]);
-    expect(npcsOnStage(cards, "Kel, Bram and Tess arrive.").map((c) => c.id)).toEqual(["c", "a"]);
-    expect(npcsOnStage(cards, "Nobody. Off.")).toEqual([]);
+  it("picks a sprite from a mood the stage already read off the tag", () => {
+    expect(spriteLookByMood(mira, "angry").image).toBe("body-angry");
+    expect(spriteLookByMood(mira, "none").image).toBe("body-main");
+    expect(spriteLookByMood(mira, "angry", "happy").image).toBe("body-happy");
   });
 });

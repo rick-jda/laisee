@@ -4,10 +4,10 @@ import { isLocalUrl } from "../core/backends";
 import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, GREETING, normalizeCampaignCard, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
 import { CARD_TYPE_INFO } from "../core/cards/types";
-import { extractionTurns, parseExtraction, type ChronicleEntry } from "../core/chronicle";
+import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
 import { asPlayer, castCards, moreMains, playerInForm, type CastEntry } from "../core/storyCast";
-import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff } from "../core/pacing";
+import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff, travelCue } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
 import { storyToJson, storyToMarkdown } from "../core/storyExport";
@@ -27,7 +27,10 @@ import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationIm
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
-import { formTargetsFor, formsAfterReply, formsNow, type FormMap, type FormTarget } from "../core/forms";
+import { activePath, branchKey, branchScenesKey, branchSpot, chronicleAlong, newestUnder, noteScene, parseBranchScenes, pruneScenes, sceneAlong } from "../core/branches";
+import { bracketSwitches, formTargetsFor, formsAfterReply, formsNow, looksInForm, unbracketForms, type FormMap, type FormTarget } from "../core/forms";
+import { faceNames, hasSprites } from "../core/sprites";
+import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
 
@@ -42,9 +45,11 @@ const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const HIDDEN_REROLL = "hiddenReroll";
+const NOTE_ONCE = "noteOnce";
 const CAMPAIGN_DRAFT = "campaignDraft";
 const GENRE_DRAFT = "genreChatDraft";
 const SCENE_PANE = "scenePaneOpen";
+const SCENE_FOLDED = "sceneFolded";
 const CARDS_LAYOUT = "cardsLayout";
 const TONE_MOOD_BAR = "toneMoodShown";
 const BACKDROP_ON = "backdropOn";
@@ -100,6 +105,16 @@ function readFraction(raw: string | null, fallback: number): number {
   const n = raw === null ? NaN : Number(raw);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback;
 }
+
+/** The Scene pane categories saved as folded: a JSON list of names, or none when missing or unreadable. */
+function readFolded(raw: string | null): string[] {
+  try {
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 const IMAGE_URL = "imageServerUrl";
 const IMAGE_STYLE = "imageStyle";
 
@@ -143,7 +158,7 @@ export type View =
   /** A character's sprites (full-body pictures for the Visual Novel view). form: one of the character's Forms. */
   | { name: "sprites"; id: string; form?: string }
   /** The Dynamic Shots of a character or narrative card (any type). back "chat": opened from the story. */
-  | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat" }
+  | { name: "shots"; id: string; kind: ShotOwnerKind; back?: "chat"; /** A Form of the character, for its own shots. */ form?: string }
   /**
    * id opens that card or character.
    * attachTo: a story id. Opens a new card that's added to that story when saved, then returns to its chat.
@@ -169,7 +184,15 @@ interface State {
   cast: CastEntry[];
   stories: Story[];
   activeStoryId: string | null;
+  /** The branch of the open story on show, oldest first. Everything worked out from the chat reads this. */
   messages: Message[];
+  /** Every message of the open story, on every branch, oldest first (see core/branches). */
+  allMessages: Message[];
+  /**
+   * After "Branch from here": the end of the branch the player was on, so they
+   * can go back to it before writing anything. null otherwise.
+   */
+  forkReturnId: string | null;
   storyCardIds: string[];
   /** The prompt sent for the latest reply in the open story, for the inspector. */
   lastPrompt: BuiltPrompt | null;
@@ -178,9 +201,18 @@ interface State {
   /** True while the Visual Novel stage pauses for a sprite change: the text box is hidden and the prompt box waits. */
   stagePaused: boolean;
   setStagePaused(on: boolean): void;
+  /** The open branch's chronicle entries. */
   chronicle: ChronicleEntry[];
+  /** Every chronicle entry of the open story, on every branch. */
+  allChronicle: ChronicleEntry[];
   /** Write chronicle entries after every Nth reply; 0 turns it off. */
   chronicleEvery: number;
+  /** Every recap of the open story, on every branch. */
+  allRecaps: Recap[];
+  /** The open branch's newest recap: older events condensed, sent every turn. */
+  recap: Recap | null;
+  /** Reply versions the chronicle has read (core/chronicle readKey). */
+  chronicleReads: string[];
   /** Background work in progress, shown quietly in the scene panel. */
   busy: string | null;
   /** Why the last chronicle pass was skipped, if it was. */
@@ -224,9 +256,19 @@ interface State {
   /** True while the thrown-away first pass of a hidden reroll is being written. */
   hiddenPass: boolean;
   setHiddenReroll(on: boolean): Promise<void>;
+  /**
+   * "Remove note after next message": the Author's note is cleared once the next
+   * reply has been written with it. On by default; off keeps it until it's changed.
+   */
+  noteOnce: boolean;
+  setNoteOnce(on: boolean): Promise<void>;
   /** Story layout: whether the Scene pane and the Tone/Mood switchers are shown. Both on by default. */
   scenePaneOpen: boolean;
   toneMoodShown: boolean;
+  /** Scene pane categories the player has folded shut (all open by default). */
+  sceneFolded: string[];
+  /** Folds a Scene pane category shut, or opens it again; remembered for next time. */
+  toggleSceneFold(id: string): Promise<void>;
   /** The current location's picture behind the chat (on by default), how strongly it shows, and how solid bubbles are over it. */
   backdropOn: boolean;
   backdropStrength: number;
@@ -335,12 +377,33 @@ interface State {
   regenerate(): Promise<void>;
   /** Extends the last reply. */
   continueReply(): Promise<void>;
+  /**
+   * Moves the open story to a location picked in the Scene pane. With a story
+   * under way the model first writes a short reply that takes everyone there,
+   * and the scene switches once it's written; nothing changes if no reply
+   * comes back. Returns whether the scene moved.
+   */
+  travelTo(locationId: string | null): Promise<boolean>;
   /** Moves between alternatives; past the last one on the latest reply, writes a new one. */
   swipe(messageId: string, direction: -1 | 1): Promise<void>;
   editMessage(messageId: string, text: string): Promise<void>;
   deleteMessage(messageId: string): Promise<void>;
+  /**
+   * Starts a new branch from a message: the chat goes back to it, and what
+   * comes next starts the branch. From a player's message a new reply is written
+   * at once; from a reply, the player's next message starts it.
+   */
+  branchFrom(messageId: string): Promise<void>;
+  /** Shows the next (1) or previous (-1) branch that splits off where a message does. */
+  switchBranch(messageId: string, direction: -1 | 1): Promise<void>;
+  /** Goes back to the branch the player was on before "Branch from here". */
+  cancelBranch(): Promise<void>;
   saveChronicleEntry(e: ChronicleEntry): Promise<void>;
   deleteChronicleEntry(id: string): Promise<void>;
+  /** Saves the player's own wording of the open branch's recap. */
+  saveRecapText(text: string): Promise<void>;
+  /** Folds what has scrolled out of view into the recap now, without waiting for enough to pile up. */
+  refreshRecap(): Promise<void>;
   stop(): void;
 
   /** Quick Campaign Creator: the chat and the cards written in it so far. Kept until the campaign is created. */
@@ -379,6 +442,11 @@ interface State {
 }
 
 let abort: AbortController | null = null;
+// A one-time Author's note, once spent: kept with the reply it was written for, so a
+// reroll or a Continue of that same reply is still written with it.
+let spentNote: { messageId: string; note: string } | null = null;
+// While a prompt is rebuilt for that reply, the spent note stands in for the empty one.
+let noteOverride: string | null = null;
 let campaignAbort: AbortController | null = null;
 let genreAbort: AbortController | null = null;
 let pictureAbort: AbortController | null = null;
@@ -393,7 +461,30 @@ function applyAppearance(theme: Theme, textSize: TextSize) {
   root.dataset.textSize = textSize;
 }
 
-export const useStore = create<State>((set, get) => {
+export const useStore = create<State>((rawSet, get) => {
+  /**
+   * Sets state. A change to the branch on show (messages) is copied into the
+   * whole story (allMessages): changed messages are updated and new ones added.
+   * Taking a message out of the story is done on both by whoever removes it.
+   */
+  const set = (patch: Partial<State>) => {
+    if (patch.messages && !patch.allMessages) {
+      const changed = new Map(patch.messages.map((m) => [m.id, m]));
+      const known = new Set(get().allMessages.map((m) => m.id));
+      patch = {
+        ...patch,
+        allMessages: [...get().allMessages.map((m) => changed.get(m.id) ?? m), ...patch.messages.filter((m) => !known.has(m.id))],
+      };
+    }
+    // The chronicle on show is the open branch's.
+    if ((patch.messages || patch.allChronicle) && !patch.chronicle) {
+      patch = { ...patch, chronicle: chronicleAlong(patch.allChronicle ?? get().allChronicle, patch.messages ?? get().messages) };
+    }
+    if ((patch.messages || patch.allRecaps) && !("recap" in patch)) {
+      patch = { ...patch, recap: recapAlong(patch.allRecaps ?? get().allRecaps, patch.messages ?? get().messages) };
+    }
+    rawSet(patch);
+  };
   const refresh = {
     async stories() {
       set({ stories: await (await getRepo()).listStories() });
@@ -431,6 +522,42 @@ export const useStore = create<State>((set, get) => {
 
   const activeStory = () => get().stories.find((s) => s.id === get().activeStoryId) ?? null;
 
+  /** Remembers which branch of the open story is on show: the one ending at its last message. */
+  async function saveLeaf() {
+    const id = get().activeStoryId;
+    if (!id) return;
+    if (get().forkReturnId) set({ forkReturnId: null });
+    await (await getRepo()).setSetting(branchKey(id), get().messages.at(-1)?.id ?? "");
+  }
+
+  /** Shows the branch of the open story that ends at a message, with the scene it had there. */
+  async function showBranch(leafId: string, forkReturnId: string | null = null) {
+    const story = activeStory();
+    if (!story) return;
+    const path = activePath(get().allMessages, leafId);
+    set({ messages: path, forkReturnId, lastPrompt: null, stagePaused: false });
+    await (await getRepo()).setSetting(branchKey(story.id), path.at(-1)?.id ?? "");
+    await followScene(story, path);
+  }
+
+  /**
+   * Puts the story where the scene was at the end of a branch. The location is
+   * stored with the story, not the messages, so each change is noted against the
+   * message the branch ended at (see core/branches).
+   */
+  async function followScene(story: Story, path: Message[]) {
+    const repo = await getRepo();
+    const along = sceneAlong(path, parseBranchScenes(await repo.getSetting(branchScenesKey(story.id))));
+    if (!along) return;
+    const locationId = along.locationId && get().cards.some((c) => c.id === along.locationId) ? along.locationId : null;
+    if (locationId === story.currentLocationId) return;
+    // Straight to the database: this isn't a new move to note.
+    await repo.updateStory(story.id, { currentLocationId: locationId });
+    const at = path.find((m) => m.id === along.atId)?.createdAt ?? 0;
+    await saveSceneLook(story.id, locationId ? { locationId, at, pick: "" } : null);
+    await refresh.stories();
+  }
+
   /**
    * Saves a campaign's other main characters and puts them in the story. With
    * no main character of its own yet (a Narrator story), the first of them
@@ -454,7 +581,7 @@ export const useStore = create<State>((set, get) => {
    * (swipe), or more text on the end (continue). Returns the finished text,
    * or null if nothing came back.
    */
-  async function generate(target: Message, mode: "new" | "swipe" | "continue", hiddenReroll = false): Promise<string | null> {
+  async function generate(target: Message, mode: "new" | "swipe" | "continue", hiddenReroll = false, ownCue?: string): Promise<string | null> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) {
       set({ error: "Connect a model first." });
@@ -478,11 +605,17 @@ export const useStore = create<State>((set, get) => {
     // follows another reply (Continue on a finished one) is asked to move the scene on.
     const all = get().messages;
     const prev = all[all.findIndex((m) => m.id === target.id) - 1];
-    const cue = prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined;
-    const prompt =
-      mode === "continue"
-        ? get().previewPrompt(CONTINUE_FINISH_CUE)!
-        : withoutMessage(target.id, () => get().previewPrompt(cue)!);
+    const cue = ownCue ?? (prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined);
+    noteOverride = mode !== "new" && spentNote?.messageId === target.id ? spentNote.note : null;
+    let prompt: BuiltPrompt;
+    try {
+      prompt =
+        mode === "continue"
+          ? get().previewPrompt(CONTINUE_FINISH_CUE)!
+          : withoutMessage(target.id, () => get().previewPrompt(cue)!);
+    } finally {
+      noteOverride = null;
+    }
 
     set({ streamingId: target.id, lastPrompt: prompt });
     abort = new AbortController();
@@ -529,7 +662,8 @@ export const useStore = create<State>((set, get) => {
       if (mode === "new") {
         // Nothing came back: drop the empty bubble rather than saving it.
         await repo.deleteMessage(target.id);
-        set({ messages: get().messages.filter((m) => m.id !== target.id), streamingId: null });
+        set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null });
+        await saveLeaf();
       } else {
         set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null });
       }
@@ -544,7 +678,10 @@ export const useStore = create<State>((set, get) => {
     const targets = story ? storyFormTargets(story) : [];
     const earlier = get().messages.slice(0, Math.max(0, get().messages.findIndex((m) => m.id === target.id)));
     const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
-    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets) : {};
+    // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
+    const asked = earlier.map((m) => m.role).lastIndexOf("user");
+    const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(rawMessageText(earlier[asked]!), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
+    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
     if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
     else if (mode === "continue") {
       finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
@@ -559,6 +696,19 @@ export const useStore = create<State>((set, get) => {
     const attached = new Set(storyCardIds);
     const player = story.personaId ? (characters.find((c) => c.id === story.personaId) ?? null) : null;
     return formTargetsFor(storyCharacter(story.characterId, characters), cards.filter((c) => attached.has(c.id)), characters, isNarrator, player);
+  }
+
+  /**
+   * A [bracketed] Form switch wins over a pick in the Form switcher: the pick is
+   * cleared, so the Form saved with the message is the one in effect (and for
+   * someone the model plays, it's on Auto again from there).
+   */
+  async function followBrackets(story: Story, switched: FormMap) {
+    const ids = Object.keys(switched).filter((id) => id in story.forms);
+    if (!ids.length) return;
+    const forms = { ...story.forms };
+    for (const id of ids) delete forms[id];
+    await get().updateStory({ forms });
   }
 
   /** The player's character as the prompt sends them: in the Form they're in now (see core/storyCast). */
@@ -581,6 +731,17 @@ export const useStore = create<State>((set, get) => {
   }
 
   /** Background work after each reply: chronicle entries, scene moves, and <<term>> cards. */
+  /**
+   * With "Remove note after next message" on, the Author's note a reply was just written
+   * with is cleared. A note changed while the reply was written is a new one and stays.
+   */
+  async function spendNote(messageId: string, note: string) {
+    const story = activeStory();
+    if (!get().noteOnce || !note.trim() || !story || story.authorNote !== note) return;
+    spentNote = { messageId, note };
+    await get().updateStory({ authorNote: "" });
+  }
+
   async function afterReply(playerText: string, reply: string | null, terms: string[]) {
     const storyId = get().activeStoryId;
     try {
@@ -590,7 +751,7 @@ export const useStore = create<State>((set, get) => {
       if (reply) {
         const replies = get().messages.filter((m) => m.role === "assistant").length;
         const every = get().chronicleEvery;
-        if (every > 0 && replies % every === 0) await updateChronicle(playerText, reply);
+        if (every > 0 && replies % every === 0) await updateChronicle();
       }
       for (const term of terms) await writeTermCard(term);
     } catch (err) {
@@ -702,42 +863,166 @@ export const useStore = create<State>((set, get) => {
     return out;
   }
 
-  async function updateChronicle(playerText: string, reply: string) {
+  /**
+   * Reads every reply on the branch the chronicle hasn't read yet (the newest
+   * few, in one call): replies skipped by an every-N setting, a failed pass, a
+   * cut-off reply that was finished, or an edited one. The pass sees the
+   * newest entries so it doesn't repeat them, and can mark one out of date.
+   */
+  async function updateChronicle() {
     const story = activeStory();
     if (!story) return;
+    const msgs = get().messages;
+    const reads = new Set(get().chronicleReads);
+    // The opening message sets the scene; nothing has happened yet.
+    const unread = msgs
+      .map((m, i) => ({ m, i }))
+      .filter(({ m, i }) => i > 0 && m.role === "assistant" && m.id !== get().streamingId && messageText(m).trim() && !reads.has(readKey(m.id, m.activeSwipe)));
+    if (!unread.length) return;
+    // The newest unread replies, within a size a small model can take in at once.
+    const batch: typeof unread = [];
+    let size = 0;
+    for (const x of unread.slice(-CATCH_UP_LIMIT).reverse()) {
+      const prev = msgs[x.i - 1];
+      const len = messageText(x.m).length + (prev?.role === "user" ? messageText(prev).length : 0);
+      if (batch.length && size + len > 9000) break;
+      size += len;
+      batch.unshift(x);
+    }
     set({ busy: "Updating the chronicle…" });
     const { cards, storyCardIds, characters, personas } = get();
     const attached = cards.filter((c) => storyCardIds.includes(c.id));
     const known = [...attached, ...cards.filter((c) => c.type === "location" && !storyCardIds.includes(c.id))];
+    const outdated = outdatedIds(get().chronicle);
+    const recent = get()
+      .chronicle.filter((e) => !outdated.has(e.id))
+      .slice(-12);
+    const refs = new Map(recent.map((e, i) => [`E${i + 1}`, e.id]));
     const ctx = {
       playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
       characterName: storyCharacter(story.characterId, characters)?.name ?? "The character",
       currentLocation: cards.find((c) => c.id === story.currentLocationId)?.title ?? null,
       cards: known.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
-      playerMessage: playerText,
-      reply,
+      exchanges: batch.map(({ m, i }) => {
+        const prev = msgs[i - 1];
+        return { player: prev?.role === "user" ? messageText(prev) : "", reply: messageText(m) };
+      }),
+      known: recent.map((e, i) => ({ ref: `E${i + 1}`, summary: e.summary })),
     };
-    // A failed chronicle pass is skipped and noted, never retried in a loop.
+    // A failed pass is skipped and noted, never retried in a loop: its replies stay
+    // unread, and the next pass picks them up.
     let parsed: ReturnType<typeof parseExtraction> = null;
     let problem = "";
     try {
-      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500, 0.2, true), ctx);
+      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1), 0.2, true), ctx);
       if (!parsed) problem = "the model's answer wasn't in the expected format";
     } catch (err) {
       problem = describe(err);
     }
     if (get().activeStoryId !== story.id) return;
-    set({ chronicleNote: parsed ? null : `Skipped the last reply: ${problem}.` });
+    set({ chronicleNote: parsed ? null : `Skipped ${batch.length > 1 ? `${batch.length} replies` : "the last reply"}: ${problem}.` });
     if (!parsed) return;
 
-    const turn = get().messages.length;
     const repo = await getRepo();
     for (const e of parsed.entries) {
-      const entry: ChronicleEntry = { ...e, id: newId(), storyId: story.id, turn, pinned: false };
+      const { at, updates, ...rest } = e;
+      const from = batch[at] ?? batch.at(-1)!;
+      const replaces = updates ? refs.get(updates) : undefined;
+      const entry: ChronicleEntry = {
+        ...rest,
+        id: newId(),
+        storyId: story.id,
+        turn: from.i + 1,
+        pinned: false,
+        messageId: from.m.id,
+        swipe: from.m.activeSwipe,
+        ...(replaces ? { replaces } : {}),
+      };
       await repo.saveChronicleEntry(entry);
-      set({ chronicle: [...get().chronicle, entry] });
+      set({ allChronicle: [...get().allChronicle, entry].sort((a, b) => a.turn - b.turn) });
     }
-    if (parsed.scene) await moveScene(parsed.scene);
+    for (const { m } of batch) await repo.setChronicleRead(story.id, m.id, m.activeSwipe, true);
+    set({ chronicleReads: [...new Set([...get().chronicleReads, ...batch.map(({ m }) => readKey(m.id, m.activeSwipe))])] });
+    // Where the scene is now only follows from the newest reply.
+    if (parsed.scene && batch.at(-1)!.m.id === get().messages.at(-1)?.id) await moveScene(parsed.scene);
+    await updateRecap();
+  }
+
+  /**
+   * Folds entries that have scrolled out of the model's view into the running
+   * recap, once enough have piled up (or now, when the player asks).
+   */
+  async function updateRecap(force = false) {
+    const story = activeStory();
+    if (!story) return;
+    const prompt = get().previewPrompt();
+    if (!prompt) return;
+    const firstVisibleTurn = prompt.historyIncluded ? prompt.firstIncludedIndex + 1 : Number.POSITIVE_INFINITY;
+    const recap = get().recap;
+    const fresh = entriesForRecap(get().chronicle, recap, firstVisibleTurn, force)?.slice(0, 40);
+    if (!fresh) {
+      if (force) set({ chronicleNote: "Nothing new has scrolled out of the model's view since the recap was written." });
+      return;
+    }
+    set({ busy: "Updating the story recap…" });
+    const { characters, personas } = get();
+    const names = {
+      playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
+      characterName: storyCharacter(story.characterId, characters)?.name ?? "The character",
+    };
+    let text = "";
+    try {
+      text = cleanRecap(await backgroundCall(recapTurns(recap?.text ?? "", fresh, names), 700, 0.3));
+    } catch (err) {
+      if (get().activeStoryId === story.id) set({ chronicleNote: `Couldn't update the recap: ${describe(err)}.` });
+      return;
+    }
+    if (get().activeStoryId !== story.id) return;
+    if (!text) {
+      set({ chronicleNote: "Couldn't update the recap: the model's answer was empty." });
+      return;
+    }
+    const last = fresh.at(-1)!;
+    const next: Recap = {
+      id: newId(),
+      storyId: story.id,
+      uptoTurn: last.turn,
+      text,
+      ...(last.messageId ? { messageId: last.messageId } : {}),
+      ...(last.swipe !== undefined ? { swipe: last.swipe } : {}),
+    };
+    await (await getRepo()).saveRecap(next);
+    set({ allRecaps: [...get().allRecaps, next], chronicleNote: null });
+  }
+
+  /** Runs a chronicle pass outside the usual after-reply work (an edit, a finished reply). */
+  async function chronicleNow() {
+    if (get().chronicleEvery <= 0) return;
+    const storyId = get().activeStoryId;
+    try {
+      await updateChronicle();
+    } catch (err) {
+      if (get().activeStoryId === storyId) set({ error: `Background update failed: ${describe(err)}` });
+    } finally {
+      set({ busy: null });
+    }
+  }
+
+  /**
+   * A reply version's entries no longer describe it (it was edited or added to):
+   * mark it unread so the next pass reads it again. `drop` also removes its
+   * entries the player hasn't pinned, for when what it says has changed.
+   */
+  async function rereadReply(m: Message, drop: boolean) {
+    const repo = await getRepo();
+    if (drop) {
+      const stale = get().allChronicle.filter((e) => e.messageId === m.id && !e.pinned && (e.swipe === undefined || e.swipe === m.activeSwipe));
+      for (const e of stale) await repo.deleteChronicleEntry(e.id);
+      set({ allChronicle: get().allChronicle.filter((e) => !stale.includes(e)) });
+    }
+    await repo.setChronicleRead(m.storyId, m.id, m.activeSwipe, false);
+    const key = readKey(m.id, m.activeSwipe);
+    set({ chronicleReads: get().chronicleReads.filter((k) => k !== key) });
   }
 
   /** When the player's latest message was written, or now when there is none. */
@@ -1037,6 +1322,8 @@ export const useStore = create<State>((set, get) => {
     stories: [],
     activeStoryId: null,
     messages: [],
+    allMessages: [],
+    forkReturnId: null,
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
@@ -1045,6 +1332,10 @@ export const useStore = create<State>((set, get) => {
       if (get().stagePaused !== on) set({ stagePaused: on });
     },
     chronicle: [],
+    allChronicle: [],
+    allRecaps: [],
+    recap: null,
+    chronicleReads: [],
     sceneLook: null,
     chronicleEvery: 1,
     theme: "system",
@@ -1052,10 +1343,12 @@ export const useStore = create<State>((set, get) => {
     thoughtsOn: false,
     thoughtsSpoiler: false,
     hiddenReroll: true,
+    noteOnce: true,
     hiddenPass: false,
     thoughtsPlace: "composer",
     scenePaneOpen: true,
     toneMoodShown: true,
+    sceneFolded: [],
     backdropOn: true,
     backdropStrength: DEFAULT_BACKDROP_STRENGTH,
     bubbleOpacity: DEFAULT_BUBBLE_OPACITY,
@@ -1087,7 +1380,7 @@ export const useStore = create<State>((set, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, vnTextSpeed, vnAuto, vnAutoWait] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1114,6 +1407,8 @@ export const useStore = create<State>((set, get) => {
           repo.getSetting(VN_FADE),
           repo.getSetting(SHOT_SHAPE),
           repo.getSetting(HIDDEN_REROLL),
+          repo.getSetting(SCENE_FOLDED),
+          repo.getSetting(NOTE_ONCE),
           repo.getSetting(VN_TEXT_SPEED),
           repo.getSetting(VN_AUTO),
           repo.getSetting(VN_AUTO_WAIT),
@@ -1125,11 +1420,13 @@ export const useStore = create<State>((set, get) => {
           thoughtsOn: thoughtsOn === "1",
           thoughtsSpoiler: thoughtsSpoiler === "1",
           hiddenReroll: hiddenReroll !== "0",
+          noteOnce: noteOnce !== "0",
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
           campaign: readCampaign(campaign),
           genreChat: readGenreDraft(genreDraft),
           scenePaneOpen: scenePane !== "0",
           toneMoodShown: toneMoodBar !== "0",
+          sceneFolded: readFolded(sceneFolded),
           backdropOn: backdropOn !== "0",
           backdropStrength: readFraction(backdropStrength, DEFAULT_BACKDROP_STRENGTH),
           bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
@@ -1277,6 +1574,11 @@ export const useStore = create<State>((set, get) => {
       });
     },
 
+    async setNoteOnce(on) {
+      await (await getRepo()).setSetting(NOTE_ONCE, on ? "1" : "0");
+      set({ noteOnce: on });
+    },
+
     async setHiddenReroll(on) {
       await (await getRepo()).setSetting(HIDDEN_REROLL, on ? "1" : "0");
       set({ hiddenReroll: on });
@@ -1342,6 +1644,13 @@ export const useStore = create<State>((set, get) => {
       pictureAbort = null;
     },
 
+    async toggleSceneFold(id) {
+      const folded = get().sceneFolded;
+      const next = folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id];
+      set({ sceneFolded: next });
+      await (await getRepo()).setSetting(SCENE_FOLDED, JSON.stringify(next));
+    },
+
     async setLayout(patch) {
       // Show the change at once; saving it is only so it sticks next time.
       set(patch);
@@ -1366,11 +1675,12 @@ export const useStore = create<State>((set, get) => {
       const story = activeStory();
       if (!story) return;
       try {
-        const { messages, chronicle, cards, storyCardIds, characters, personas } = get();
+        const { messages, chronicle, recap, cards, storyCardIds, characters, personas } = get();
         const input = {
           story,
           messages,
           chronicle,
+          recap: recap?.text ?? null,
           cards: cards.filter((c) => storyCardIds.includes(c.id)),
           character: storyCharacter(story.characterId, characters),
           persona: personas.find((p) => p.id === story.personaId) ?? null,
@@ -1555,24 +1865,48 @@ export const useStore = create<State>((set, get) => {
     async openStory(id) {
       if (get().streamingId) get().stop();
       const repo = await getRepo();
-      let [messages, storyCardIds, cast] = await Promise.all([repo.listMessages(id), repo.storyCardIds(id), repo.listCast(id)]);
+      let [allMessages, storyCardIds, cast] = await Promise.all([repo.listMessages(id), repo.storyCardIds(id), repo.listCast(id)]);
       // A reply cut off by a crash or force-quit leaves an empty message behind; tidy it away.
-      const empty = messages.filter((m) => m.role === "assistant" && !messageText(m).trim());
+      const empty = allMessages.filter((m) => m.role === "assistant" && !messageText(m).trim());
       for (const m of empty) await repo.deleteMessage(m.id);
-      if (empty.length) messages = messages.filter((m) => !empty.includes(m));
-      const chronicle = await repo.listChronicle(id);
+      if (empty.length) allMessages = await repo.listMessages(id);
+      // The branch the player was last on (see core/branches).
+      const messages = activePath(allMessages, (await repo.getSetting(branchKey(id))) || null);
+      const [allChronicle, allRecaps, chronicleReads] = await Promise.all([repo.listChronicle(id), repo.listRecaps(id), repo.listChronicleReads(id)]);
       const sceneLook = parseSceneLook(await repo.getSetting(sceneLookKey(id)));
       // The old story's side characters go before the new story's ids are in.
       syncCast({ activeStoryId: null, cast: [] });
-      syncCast({ activeStoryId: id, messages, storyCardIds, cast, chronicle, sceneLook, lastPrompt: null, view: { name: "chat" } });
+      syncCast({
+        activeStoryId: id,
+        messages,
+        allMessages,
+        forkReturnId: null,
+        storyCardIds,
+        cast,
+        allChronicle,
+        chronicle: chronicleAlong(allChronicle, messages),
+        allRecaps,
+        recap: recapAlong(allRecaps, messages),
+        chronicleReads,
+        sceneLook,
+        lastPrompt: null,
+        view: { name: "chat" },
+      });
     },
 
     async updateStory(fields) {
       const story = activeStory();
       if (!story) return;
-      await (await getRepo()).updateStory(story.id, fields);
-      // A new location starts on its main image; only what's said from now on picks a variant.
-      if (fields.currentLocationId !== undefined && fields.currentLocationId !== story.currentLocationId) await arriveAt(fields.currentLocationId, Date.now());
+      const repo = await getRepo();
+      await repo.updateStory(story.id, fields);
+      if (fields.currentLocationId !== undefined && fields.currentLocationId !== story.currentLocationId) {
+        // Noted against the end of the branch on show, so other branches keep their own scene.
+        const key = branchScenesKey(story.id);
+        const scenes = parseBranchScenes(await repo.getSetting(key));
+        await repo.setSetting(key, JSON.stringify(noteScene(scenes, get().messages.at(-1)?.id ?? null, story.currentLocationId, fields.currentLocationId)));
+        // A new location starts on its main image; only what's said from now on picks a variant.
+        await arriveAt(fields.currentLocationId, Date.now());
+      }
       await refresh.stories();
     },
 
@@ -1684,24 +2018,34 @@ export const useStore = create<State>((set, get) => {
       if (get().activeStoryId === id) {
         const next = get().stories[0];
         if (next) await get().openStory(next.id);
-        else syncCast({ activeStoryId: null, messages: [], storyCardIds: [], cast: [] });
+        else syncCast({ activeStoryId: null, messages: [], allMessages: [], allChronicle: [], allRecaps: [], chronicleReads: [], forkReturnId: null, storyCardIds: [], cast: [] });
       }
     },
 
     previewPrompt(extraUserText) {
-      const { profiles, activeProfileId, characters, cards, storyCardIds, messages, chronicle } = get();
+      const { profiles, activeProfileId, characters, cards, storyCardIds, messages, chronicle, recap } = get();
       const story = activeStory();
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (!story || !profile) return null;
       const attached = new Set(storyCardIds);
+      const formTargets = storyFormTargets(story);
+      // A [Form] the player wrote reaches the model as a plain word.
       const history = messages
         .filter((m) => m.id !== get().streamingId)
-        .map((m) => ({ role: m.role, content: rawMessageText(m) }));
+        .map((m) => ({ role: m.role, content: m.role === "user" ? unbracketForms(rawMessageText(m), formTargets) : rawMessageText(m) }));
       if (extraUserText) history.push({ role: "user", content: extraUserText });
-      const formTargets = storyFormTargets(story);
       const shown = messages.filter((m) => m.id !== get().streamingId);
       const formsNowMap = formsNow(shown.map(messageForms), story.forms, formTargets);
+      // Side characters with sprites, so the tag names them when they speak (see core/stage).
+      const sideFaces: Record<string, string[]> = {};
+      for (const c of cards) {
+        if (!attached.has(c.id) || c.type !== "npc" || c.castMain) continue;
+        const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
+        const looks = looksInForm(npcLooks(c, characters, get().personas), src, formsNowMap[c.id]);
+        if (hasSprites(looks)) sideFaces[c.id] = faceNames(looks);
+      }
       return buildPrompt({
+        sideFaces,
         formTargets,
         forms: formsNowMap,
         formPicks: story.forms,
@@ -1712,7 +2056,7 @@ export const useStore = create<State>((set, get) => {
         currentLocationId: story.currentLocationId,
         currentGenreId: story.currentGenreId,
         history,
-        authorNote: story.authorNote,
+        authorNote: noteOverride && !story.authorNote.trim() ? noteOverride : story.authorNote,
         tone: story.tone,
         moods: story.moods,
         thoughts: get().thoughtsOn,
@@ -1721,6 +2065,7 @@ export const useStore = create<State>((set, get) => {
         maxTokens: profile.maxTokens + extraReplyTokens(),
         choices: get().chatMode === "rpg",
         chronicle,
+        recap,
       });
     },
 
@@ -1742,10 +2087,15 @@ export const useStore = create<State>((set, get) => {
       const last = get().messages.at(-1) ?? null;
       // Your persona's mood is saved with your message, so its portrait stays as it was.
       const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
-      // So is the Form your character is in, so its portrait keeps that look too.
-      const player = storyFormTargets(story).find((t) => t.player);
-      const playerForm = player ? formsNow(get().messages.map(messageForms), story.forms, [player])[player.id] : undefined;
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, player && playerForm ? { [player.id]: playerForm } : undefined);
+      // So is the Form your character is in, so its portrait keeps that look too,
+      // and any Form you switched by writing its name in [brackets].
+      const formTargets = storyFormTargets(story);
+      const player = formTargets.find((t) => t.player);
+      const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
+      const switched = bracketSwitches(text, formTargets, formsBefore);
+      const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
+      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined);
+      await followBrackets(story, switched);
       set({ messages: [...get().messages, userMsg], error: null });
 
       // Name an untitled story after the player's first line.
@@ -1755,7 +2105,10 @@ export const useStore = create<State>((set, get) => {
 
       const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
       set({ messages: [...get().messages, reply] });
+      await saveLeaf();
+      const note = activeStory()?.authorNote ?? "";
       const written = await generate(reply, "new", get().hiddenReroll);
+      if (written) await spendNote(reply.id, note);
       await refresh.stories();
       if (written) await afterReply(text, written, terms);
       else if (terms.length) await afterReply(text, null, terms);
@@ -1765,11 +2118,22 @@ export const useStore = create<State>((set, get) => {
       const lastMsg = get().messages.at(-1);
       if (!lastMsg || lastMsg.role !== "assistant" || get().streamingId) return;
       const before = messageText(lastMsg);
+      const oldSwipe = lastMsg.activeSwipe;
       const written = await generate(lastMsg, "swipe");
       if (written && written !== before) {
+        // The old version's entries stay with that version, for when the player swipes back.
+        // Entries from before versions were noted are taken to be the old version's.
         const turn = get().messages.length;
-        await (await getRepo()).deleteChronicleFrom(lastMsg.storyId, turn);
-        set({ chronicle: get().chronicle.filter((e) => e.turn < turn) });
+        const repo = await getRepo();
+        const untied = get().chronicle.filter((e) => e.messageId === lastMsg.id && e.swipe === undefined);
+        for (const e of untied) await repo.saveChronicleEntry({ ...e, swipe: oldSwipe });
+        const stale = get().chronicle.filter((e) => !e.messageId && e.turn >= turn);
+        for (const e of stale) await repo.deleteChronicleEntry(e.id);
+        set({
+          allChronicle: get()
+            .allChronicle.filter((e) => !stale.includes(e))
+            .map((e) => (untied.includes(e) ? { ...e, swipe: oldSwipe } : e)),
+        });
         const userText = [...get().messages].reverse().find((m) => m.role === "user");
         await afterReply(userText ? messageText(userText) : "", written, []);
       }
@@ -1781,14 +2145,47 @@ export const useStore = create<State>((set, get) => {
       // A reply cut off mid-sentence gets finished; a finished one gets a new
       // reply that moves the scene forward.
       if (looksCutOff(splitReply(rawMessageText(lastMsg)).text)) {
-        await generate(lastMsg, "continue");
+        const written = await generate(lastMsg, "continue");
+        // The rest of the reply may hold events too; what was already noted stays and isn't repeated.
+        if (written) {
+          await rereadReply(lastMsg, false);
+          await chronicleNow();
+        }
         return;
       }
       const reply = await (await getRepo()).addMessage(lastMsg.storyId, "assistant", "", lastMsg.id);
       set({ messages: [...get().messages, reply], error: null });
+      await saveLeaf();
+      const note = activeStory()?.authorNote ?? "";
       const written = await generate(reply, "new");
+      if (written) await spendNote(reply.id, note);
       await refresh.stories();
       if (written) await afterReply("", written, []);
+    },
+
+    async travelTo(locationId) {
+      const story = activeStory();
+      if (!story || get().streamingId) return false;
+      if (locationId === story.currentLocationId) return true;
+      const { cards } = get();
+      const dest = locationId ? cards.find((c) => c.id === locationId) : undefined;
+      const last = get().messages.at(-1);
+      // Nothing to carry over yet, or nowhere in particular to go: just switch.
+      if (!dest || !last) {
+        await get().updateStory({ currentLocationId: locationId });
+        return true;
+      }
+      const from = cards.find((c) => c.id === story.currentLocationId)?.title ?? null;
+      const reply = await (await getRepo()).addMessage(story.id, "assistant", "", last.id);
+      set({ messages: [...get().messages, reply], error: null });
+      await saveLeaf();
+      const written = await generate(reply, "new", false, travelCue(from, dest.title, dest.content));
+      if (!written || get().activeStoryId !== story.id) return false;
+      await get().updateStory({ currentLocationId: dest.id });
+      // Landmarks the travel reply names already count toward the picture shown.
+      await arriveAt(dest.id, reply.createdAt);
+      await afterReply("", written, []);
+      return true;
     },
 
     async swipe(messageId, direction) {
@@ -1816,8 +2213,23 @@ export const useStore = create<State>((set, get) => {
       if (before?.face && !edited.face) next = withFace(next, before.face);
       // RPG choices stay too.
       if (before?.choices?.length && !edited.choices) next = withChoices(next, before.choices);
-      const updated = await (await getRepo()).setMessageText(m, next);
+      const changed = next !== rawMessageText(m);
+      // An edited message of yours is read again for [Form] switches.
+      const story = activeStory();
+      const formTargets = m.role === "user" && story ? storyFormTargets(story) : [];
+      const idx = get().messages.findIndex((x) => x.id === m.id);
+      const switched = formTargets.length ? bracketSwitches(next, formTargets, formsNow(get().messages.slice(0, idx).map(messageForms), story!.forms, formTargets)) : {};
+      const stamp = Object.keys(switched).length ? { ...messageForms(m), ...switched } : undefined;
+      const updated = await (await getRepo()).setMessageText(m, next, undefined, stamp);
+      // Only your latest message takes over from the switcher; an older one just changes its own stretch of the story.
+      const latestOwn = [...get().messages].reverse().find((x) => x.role === "user");
+      if (story && stamp && latestOwn?.id === m.id) await followBrackets(story, switched);
       set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
+      // An edited reply is read again, so the chronicle says what it says now.
+      if (changed && m.role === "assistant" && get().messages[0]?.id !== m.id) {
+        await rereadReply(updated, true);
+        await chronicleNow();
+      }
     },
 
     async deleteMessage(messageId) {
@@ -1827,23 +2239,94 @@ export const useStore = create<State>((set, get) => {
       const m = get().messages[idx]!;
       await repo.deleteMessage(m.id);
       // Entries written from this reply describe something that no longer happened.
-      const stale = get().chronicle.filter((e) => e.turn === idx + 1);
+      const stale = get().chronicle.filter((e) => (e.messageId ? e.messageId === m.id : e.turn === idx + 1));
       for (const e of stale) await repo.deleteChronicleEntry(e.id);
+      // What followed it, on any branch, now follows the message before it (see Repo.deleteMessage).
+      const parentId = get().allMessages.find((x) => x.id === m.id)?.parentId ?? null;
+      const allMessages = get().allMessages.filter((x) => x.id !== m.id).map((x) => (x.parentId === m.id ? { ...x, parentId } : x));
       set({
-        messages: get().messages.filter((x) => x.id !== m.id),
-        chronicle: get().chronicle.filter((e) => !stale.includes(e)),
+        allMessages,
+        messages: get().messages.filter((x) => x.id !== m.id).map((x) => (x.parentId === m.id ? { ...x, parentId } : x)),
+        allChronicle: get().allChronicle.filter((e) => !stale.includes(e)),
       });
+      await saveLeaf();
+      const key = branchScenesKey(m.storyId);
+      const scenes = parseBranchScenes(await repo.getSetting(key));
+      if (scenes[m.id] !== undefined) await repo.setSetting(key, JSON.stringify(pruneScenes(scenes, allMessages)));
+    },
+
+    async branchFrom(messageId) {
+      const story = activeStory();
+      const msgs = get().messages;
+      const m = msgs.find((x) => x.id === messageId);
+      const back = msgs.at(-1);
+      if (!story || !m || !back || get().streamingId) return;
+      // Already at the end of the branch, only a player's message still waiting for its reply gets one.
+      if (back.id !== m.id) await showBranch(m.id, back.id);
+      if (m.role !== "user") return;
+      // From the player's own message, the branch starts with a new reply to it.
+      const reply = await (await getRepo()).addMessage(story.id, "assistant", "", m.id);
+      set({ messages: [...get().messages, reply], error: null });
+      await saveLeaf();
+      const written = await generate(reply, "new", get().hiddenReroll);
+      await refresh.stories();
+      if (written) await afterReply(messageText(m), written, []);
+    },
+
+    async switchBranch(messageId, direction) {
+      if (get().streamingId) return;
+      const all = get().allMessages;
+      const spot = branchSpot(messageId, all);
+      const next = spot.siblings[spot.index + direction];
+      if (next) await showBranch(newestUnder(next, all));
+    },
+
+    async cancelBranch() {
+      const last = get().messages.at(-1);
+      if (!last || get().streamingId) return;
+      await showBranch(get().forkReturnId ?? newestUnder(last.id, get().allMessages));
     },
 
     async saveChronicleEntry(e) {
       await (await getRepo()).saveChronicleEntry(e);
-      const others = get().chronicle.filter((x) => x.id !== e.id);
-      set({ chronicle: [...others, e].sort((a, b) => a.turn - b.turn) });
+      const others = get().allChronicle.filter((x) => x.id !== e.id);
+      set({ allChronicle: [...others, e].sort((a, b) => a.turn - b.turn) });
+    },
+
+    async saveRecapText(text) {
+      const story = activeStory();
+      if (!story) return;
+      const recap = get().recap;
+      const trimmed = text.trim();
+      if (recap && trimmed === recap.text) return;
+      const repo = await getRepo();
+      if (recap && !trimmed) {
+        // Cleared: the branch goes back to the recap before it, if any.
+        await repo.deleteRecap(recap.id);
+        set({ allRecaps: get().allRecaps.filter((r) => r.id !== recap.id) });
+        return;
+      }
+      if (!trimmed) return;
+      const next: Recap = recap ? { ...recap, text: trimmed } : { id: newId(), storyId: story.id, uptoTurn: 0, text: trimmed };
+      await repo.saveRecap(next);
+      set({ allRecaps: [...get().allRecaps.filter((r) => r.id !== next.id), next] });
+    },
+
+    async refreshRecap() {
+      if (get().streamingId) return;
+      const storyId = get().activeStoryId;
+      try {
+        await updateRecap(true);
+      } catch (err) {
+        if (get().activeStoryId === storyId) set({ error: `Recap update failed: ${describe(err)}` });
+      } finally {
+        set({ busy: null });
+      }
     },
 
     async deleteChronicleEntry(id) {
       await (await getRepo()).deleteChronicleEntry(id);
-      set({ chronicle: get().chronicle.filter((e) => e.id !== id) });
+      set({ allChronicle: get().allChronicle.filter((e) => e.id !== id) });
     },
 
     stop() {
@@ -2037,4 +2520,13 @@ function keepKeys(fresh: ConnectionProfile[], known: ConnectionProfile[]): Conne
 export function describe(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
+}
+
+/** The newest recap that belongs to a branch (see core/branches chronicleAlong). */
+function recapAlong(recaps: Recap[], path: Message[]): Recap | null {
+  const along = chronicleAlong(
+    recaps.map((r) => ({ ...r, turn: r.uptoTurn })),
+    path,
+  );
+  return latestRecap(along.map(({ turn: _turn, ...r }) => r));
 }

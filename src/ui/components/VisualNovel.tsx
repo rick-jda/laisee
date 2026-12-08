@@ -116,7 +116,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [character, persona, cards, storyCardIds, characters, personas],
   );
-  // Someone in a Form with shots of its own fires only those; which Form is the one saved with each reply.
+  // Someone in a Form fires only that Form's own shots (none if it has none); which Form is the one saved with each reply.
   const firedShot = useMemo(
     () =>
       shots.length

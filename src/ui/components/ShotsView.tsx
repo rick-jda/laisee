@@ -1,11 +1,13 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { DynamicShot } from "../../core/cards/types";
 import { cleanKeywords, cooldownOf, DEFAULT_COOLDOWN, MAX_COOLDOWN, MAX_SHOTS, type ShotOwnerKind } from "../../core/dynamicShots";
+import { importNotice, importShots } from "../../core/formImport";
 import { namedForms } from "../../core/forms";
 import { keywordAt } from "../../core/keywords";
 import { newId } from "../../db/repo";
 import { imageFromFile, SPRITE_SIDE } from "../expressionFiles";
 import { useStore } from "../store";
+import { FormImportDialog, type ImportSource } from "./FormImport";
 import { ShotFocusPreview } from "./ShotCut";
 
 const SHAPE_WORD = { triangle: "a slanted triangle", circle: "a circle", square: "a square" } as const;
@@ -20,7 +22,9 @@ const nameFromFile = (file: string) => file.replace(/\.[^.]+$/, "").replace(/[_-
  * Every change saves at once.
  *
  * With `form`, the shots of one of a character's Forms: while the character is
- * in that Form only these fire, and with none the default form's fire instead.
+ * in that Form only these fire, and with none no shots fire (the default
+ * form's aren't inherited). "Import from another form" copies chosen shots
+ * from the default form or another Form.
  */
 export function ShotsView({ id, kind, form, backToChat = false }: { id: string; kind: ShotOwnerKind; form?: string; backToChat?: boolean }) {
   // Each selector returns a stored object as is, so the page only re-renders when that card changes.
@@ -40,6 +44,7 @@ export function ShotsView({ id, kind, form, backToChat = false }: { id: string; 
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [trial, setTrial] = useState("");
+  const [importing, setImporting] = useState(false);
   const addInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceId = useRef("");
@@ -57,6 +62,23 @@ export function ShotsView({ id, kind, form, backToChat = false }: { id: string; 
     );
   }
   const shots = owner.shots;
+  // The other forms of a character with Forms, to import shots from.
+  const importSources: ImportSource[] =
+    ownCharacter && namedForms(ownCharacter).length
+      ? [
+          ...(form ? [{ id: "", label: "Default form", shots: ownCharacter.shots ?? [] }] : []),
+          ...namedForms(ownCharacter)
+            .filter((f) => f.id !== form)
+            .map((f) => ({ id: f.id, label: f.name.trim(), shots: f.shots ?? [] })),
+        ].map((x) => ({ id: x.id, label: x.label, items: x.shots.map((s) => ({ key: s.id, label: s.name || s.keywords[0] || "Untitled", image: s.image, note: s.keywords.join(", ") })) }))
+      : [];
+  const importFrom = async (sourceId: string, keys: string[]) => {
+    const c = useStore.getState().characters.find((x) => x.id === id);
+    const pool = (sourceId ? c?.forms?.find((f) => f.id === sourceId)?.shots : c?.shots) ?? [];
+    const r = importShots(shots, pool.filter((s) => keys.includes(s.id)), newId);
+    if (r.added) await persist(r.next);
+    setNotice(importNotice(r, "shot"));
+  };
 
   /** Saves the card's shots, reading it fresh so nothing saved meanwhile is written back over. */
   const persist = async (next: DynamicShot[]) => {
@@ -143,6 +165,11 @@ export function ShotsView({ id, kind, form, backToChat = false }: { id: string; 
           ← {backToChat ? "Back to the story" : form ? (ownCharacter?.name ?? owner.name) : owner.name}
         </button>
         <div className="actions">
+          {importSources.length > 0 && (
+            <button onClick={() => setImporting(true)} disabled={shots.length >= MAX_SHOTS}>
+              Import from another form
+            </button>
+          )}
           <button className="primary" onClick={() => addInput.current?.click()} disabled={busy || shots.length >= MAX_SHOTS}>
             {busy ? "Adding…" : "Add shots"}
           </button>
@@ -170,6 +197,10 @@ export function ShotsView({ id, kind, form, backToChat = false }: { id: string; 
         }}
       />
 
+      {importing && (
+        <FormImportDialog title={`Import shots into ${form ? (ownForm?.name.trim() || "this form") : "the default form"}`} sources={importSources} onImport={importFrom} onClose={() => setImporting(false)} />
+      )}
+
       <div className="page-body">
         <h1 className="expressions-title">{owner.name}: Dynamic Shots</h1>
         <p className="muted expressions-intro">
@@ -182,12 +213,13 @@ export function ShotsView({ id, kind, form, backToChat = false }: { id: string; 
           <p className="muted expressions-intro">
             {shots.length
               ? `While ${ownCharacter.name} is in this form, only these shots fire. ${ownCharacter.name}'s other shots wait until they're back in a form that uses them.`
-              : `This form has no shots of its own, so ${ownCharacter.name}'s own shots${ownCharacter.shots?.length ? ` (${ownCharacter.shots.length})` : ""} fire in it. Add one and only this form's shots fire while ${ownCharacter.name} is in it.`}
+              : `While ${ownCharacter.name} is in this form, only its own shots fire, and it has none yet, so no shots fire. Add pictures here, or use Import from another form to copy some of ${ownCharacter.name}'s default shots${ownCharacter.shots?.length ? ` (${ownCharacter.shots.length})` : ""} or another form's.`}
           </p>
         )}
         {!form && ownCharacter && namedForms(ownCharacter).length > 0 && (
           <p className="muted expressions-intro">
-            These are the default form's shots. A form with shots of its own (add them from the form, under Forms) fires only those; any other form uses these.
+            These are the default form's shots, and they fire only in the default form. Each Form has its own shots (open them from the form, under Forms), and a
+            Form with none fires none. Import from another form copies shots between them.
           </p>
         )}
 

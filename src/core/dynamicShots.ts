@@ -20,8 +20,10 @@ import { visibleText } from "./thoughts";
  *   wins; only one shot shows at a time.
  *
  * A character with Forms can give each Form shots of its own. While someone is
- * in a Form that has shots, only that Form's shots fire for them; a Form with
- * none uses the default form's. Which Form counts is the one saved with the
+ * in a Form, only that Form's own shots fire for them; a Form with none fires
+ * none (the default form's aren't inherited, unlike sprites and expressions;
+ * the Form's Dynamic Shots page can import copies of them, or of another
+ * Form's). Which Form counts is the one saved with the
  * reply (see core/forms), so an older reply keeps the shot it fired.
  *
  * It's worked out from the chat each time, like location pictures, so editing,
@@ -180,15 +182,14 @@ export function currentShot(messages: ShotMessage[], shots: ShotEntry[], streami
 /**
  * Everyone's shots for someone with Forms, each with the forms it can fire in:
  * a Form's own shots in that Form only, and the default form's in the default
- * form and every Form with no shots of its own. Empty for a character with no
- * Forms (their shots are listed as anyone's are).
+ * form only (a Form with no shots of its own fires none). Empty for a
+ * character with no Forms (their shots are listed as anyone's are).
  */
 export function formShots(c: Pick<Character, "forms" | "shots">, who: string): { shots: DynamicShot[]; forms: { who: string; in: string[] } }[] {
   const forms = namedForms(c);
   if (!forms.length) return [];
-  const borrowers = forms.filter((f) => !f.shots?.length).map((f) => f.id);
   return [
-    { shots: c.shots ?? [], forms: { who, in: [DEFAULT_FORM, ...borrowers] } },
+    { shots: c.shots ?? [], forms: { who, in: [DEFAULT_FORM] } },
     ...forms.filter((f) => f.shots?.length).map((f) => ({ shots: f.shots!, forms: { who, in: [f.id] } })),
   ];
 }

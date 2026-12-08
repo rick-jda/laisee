@@ -67,7 +67,6 @@ Dynamic Shots are built: keyword cut-ins on any card in the Visual Novel and RPG
 - **Shots from the model.** Let the model name a shot (like the expression tag) instead of relying on keywords alone.
 - **More placement.** A per-shot side (left or right) and mirrored triangle, so two shots in a row can alternate, and a zoom alongside the focus point.
 - **Shots in character cards.** Carry Dynamic Shots (and each Form's own shots) in exported V3 cards and CharX.
-- **Mixing a Form's shots with the default's.** A Form with shots of its own fires only those now. An option to also borrow some of the default form's shots (all, or picked ones) would suit Forms that only change clothes.
 
 ## Platform
 

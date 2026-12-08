@@ -1278,3 +1278,14 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .form.samplers-form label.wide { grid-column: span 3; }
 .form.samplers-form label.off { opacity: 0.5; }
 .form.samplers-form textarea { font-family: inherit; resize: vertical; }
+
+/* Import from another form */
+.form-import-dialog { width: min(620px, 100%); }
+.form-import-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.form-import-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+.form-import-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.form-import-item input { width: auto; margin: 0; }
+.form-import-item img, .form-import-none { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: var(--bg); }
+.form-import-none { display: grid; place-items: center; font-size: 10px; color: var(--muted); text-align: center; }
+.form-import-label { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.form-import-actions { justify-content: flex-end; }

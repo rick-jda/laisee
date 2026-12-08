@@ -122,7 +122,7 @@ describe("Dynamic Shots", () => {
     };
 
     it("lists each Form's own shots with the forms they fire in", () => {
-      expect(list.map((e) => `${e.shot.id}:${e.forms?.in.join("+")}`)).toEqual(["smile:default+nun", "sword:default+nun", "howl:wolf", "wolf-smile:wolf"]);
+      expect(list.map((e) => `${e.shot.id}:${e.forms?.in.join("+")}`)).toEqual(["smile:default", "sword:default", "howl:wolf", "wolf-smile:wolf"]);
     });
 
     it("fires only the Form's own shots while in a Form that has some", () => {
@@ -130,11 +130,10 @@ describe("Dynamic Shots", () => {
       expect(currentShot(msgs, list, null, at)?.shot.id).toBe("wolf-smile");
     });
 
-    it("uses the default form's shots in the default form and in a Form with none", () => {
-      for (const form of ["default", "nun"]) {
-        const { msgs, at } = chat(form);
-        expect(currentShot(msgs, list, null, at)?.shot.id).toBe("smile");
-      }
+    it("uses the default form's shots in the default form only; a Form with none fires none", () => {
+      expect(currentShot(chat("default").msgs, list, null, chat("default").at)?.shot.id).toBe("smile");
+      const nun = chat("nun");
+      expect(currentShot(nun.msgs, list, null, nun.at)).toBeNull();
       expect(currentShot([u("Hi"), a("She howls.")], list, null, () => "default")).toBeNull();
     });
 

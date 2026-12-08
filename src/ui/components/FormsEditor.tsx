@@ -76,7 +76,8 @@ export function FormsEditor({
           <p className="field-note">
             The form {name} is in goes to the model with every reply. Switch it in the chat header next to Tone, or leave it on Auto and the model switches
             it when the story calls for it. You can also switch it in your own message by writing a form's name in brackets, as in “I turn into a [werewolf]”,
-            and bring {name} back to the default form by writing their name in brackets, as in “[{c.name.trim() || "Name"}] takes off the outfit”.
+            and bring {name} back to the default form by writing their name in brackets, as in “[{c.name.trim() || "Name"}] takes off the outfit”. Brackets in the Author's note work the same way on
+            your next send.
           </p>
         </>
       )}

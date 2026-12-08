@@ -42,6 +42,9 @@ describe("sprites", () => {
   it("reads the player's actions for their sprite", () => {
     expect(personaSpriteFor(mira, "*waving* Over here!")).toBe("body-waving");
     expect(personaSpriteFor(mira, "I'm not angry.")).toBe("body-main");
+    // Then the Author's note it was sent with; the message's own action comes first.
+    expect(personaSpriteFor(mira, "Over here!", "", "*waving*")).toBe("body-waving");
+    expect(personaSpriteFor(mira, "*angry* Over here!", "", "*waving*")).toBe("body-angry");
   });
 
   it("asks the model for sprite keywords that have no expression", () => {

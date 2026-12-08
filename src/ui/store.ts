@@ -24,7 +24,7 @@ import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } f
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
-import { faceTag, withFace } from "../core/expressions";
+import { actionText, faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
@@ -459,6 +459,20 @@ interface State {
 
 let abort: AbortController | null = null;
 let impersonateAbort: AbortController | null = null;
+/**
+ * The Author's note kept with a message of yours: only when it holds *mood*
+ * actions or [bracketed] words, which then work as if typed in the message.
+ */
+function noteCues(note: string): string {
+  const t = note.trim();
+  return t && (actionText(t) || /\[[^\]\n]+\]/.test(t)) ? t : "";
+}
+
+/** The message with its note's cues before it, so the message's own [Form] brackets win. */
+function withNote(text: string, note: string | undefined): string {
+  return note ? `${note}\n${text}` : text;
+}
+
 // A one-time Author's note, once spent: kept with the reply it was written for, so a
 // reroll or a Continue of that same reply is still written with it.
 let spentNote: { messageId: string; note: string } | null = null;
@@ -697,7 +711,7 @@ export const useStore = create<State>((rawSet, get) => {
     const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
     // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
     const asked = earlier.map((m) => m.role).lastIndexOf("user");
-    const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(rawMessageText(earlier[asked]!), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
+    const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(withNote(rawMessageText(earlier[asked]!), earlier[asked]!.note), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
     const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
     if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
     else if (mode === "continue") {
@@ -2093,7 +2107,8 @@ export const useStore = create<State>((rawSet, get) => {
         currentLocationId: story.currentLocationId,
         currentGenreId: story.currentGenreId,
         history,
-        authorNote: noteOverride && !story.authorNote.trim() ? noteOverride : story.authorNote,
+        // As in messages, a [Form] in the note reaches the model as a plain word.
+        authorNote: unbracketForms(noteOverride && !story.authorNote.trim() ? noteOverride : story.authorNote, formTargets),
         tone: story.tone,
         moods: story.moods,
         thoughts: get().thoughtsOn,
@@ -2176,9 +2191,11 @@ export const useStore = create<State>((rawSet, get) => {
       const formTargets = storyFormTargets(story);
       const player = formTargets.find((t) => t.player);
       const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
-      const switched = bracketSwitches(text, formTargets, formsBefore);
+      // *Moods* and [Forms] in the Author's note count as if typed in the message, which wins where they differ.
+      const cues = noteCues(story.authorNote);
+      const switched = bracketSwitches(withNote(text, cues), formTargets, formsBefore);
       const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined);
+      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues);
       await followBrackets(story, switched);
       set({ messages: [...get().messages, userMsg], error: null });
 
@@ -2302,7 +2319,7 @@ export const useStore = create<State>((rawSet, get) => {
       const story = activeStory();
       const formTargets = m.role === "user" && story ? storyFormTargets(story) : [];
       const idx = get().messages.findIndex((x) => x.id === m.id);
-      const switched = formTargets.length ? bracketSwitches(next, formTargets, formsNow(get().messages.slice(0, idx).map(messageForms), story!.forms, formTargets)) : {};
+      const switched = formTargets.length ? bracketSwitches(withNote(next, m.note), formTargets, formsNow(get().messages.slice(0, idx).map(messageForms), story!.forms, formTargets)) : {};
       const stamp = Object.keys(switched).length ? { ...messageForms(m), ...switched } : undefined;
       const updated = await (await getRepo()).setMessageText(m, next, undefined, stamp);
       // Only your latest message takes over from the switcher; an older one just changes its own stretch of the story.

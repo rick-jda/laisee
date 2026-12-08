@@ -890,7 +890,7 @@ export function ExpressionsView({
             ) : (
             <ol>
               <li>
-                The same mood that picks {persona ? "your" : `${character.name}'s`} portrait: {persona ? "the mood you set in the chat header, then an action between asterisks" : "the mood you set or type in the chat header, then the expression the model names with each reply"}.
+                The same mood that picks {persona ? "your" : `${character.name}'s`} portrait: {persona ? "the mood you set in the chat header, then an action between asterisks in your message, then one in the Author's note it was sent with" : "the mood you set or type in the chat header, then the expression the model names with each reply"}.
                 A sprite whose keyword or "also matches" word is in that mood wins.
               </li>
               <li>Otherwise, the sprite with the same keyword as the expression that mood shows, so an expression's "also matches" words work for its sprite too.</li>
@@ -927,6 +927,7 @@ export function ExpressionsView({
                 works too (<code>*very angry</code> or <code>very angry*</code>), up to the nearest comma or full stop. Words with no asterisk don't count,
                 so "I'm not angry" doesn't show <code>angry</code>.
               </li>
+              <li>Otherwise, a keyword in the asterisk actions of the Author's note the message was sent with.</li>
               <li>Otherwise, the main portrait.</li>
             </ol>
           ) : (

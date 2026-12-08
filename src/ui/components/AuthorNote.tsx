@@ -73,7 +73,7 @@ export function AuthorNoteField(props: { state: AuthorNoteState; rows?: number; 
         autoFocus={autoFocus}
         // A green border while a saved note goes into the prompt; plain when empty.
         className={live ? "in-effect" : undefined}
-        title={live ? (noteOnce ? "In effect: sent with the next reply, then removed" : "In effect: sent with every reply") : undefined}
+        title={`${live ? (noteOnce ? "In effect: sent with the next reply, then removed. " : "In effect: sent with every reply. ") : ""}*moods* and [forms] here work as if typed in your message.`}
         value={state.note}
         maxLength={LIMITS.authorNote}
         placeholder="Author's note: a nudge for the next reply"

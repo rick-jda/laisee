@@ -91,7 +91,7 @@ export function ToneMoodBar() {
     <MoodReadout
       target={t}
       mood={story.moods[t.id] ?? ""}
-      detected={detectedMood(t, thought, persona, lastUserText)}
+      detected={detectedMood(t, thought, persona, lastUserText, lastUser?.note ?? "")}
     />
   );
 
@@ -148,7 +148,9 @@ export function ToneMoodBar() {
               {readout(self)}
               <>
                 In Auto, {self.name}'s Mood can be switched in dialogue with an
-                asterisk before, after, or around a mood (e.g. *very angry*).
+                asterisk before, after, or around a mood (e.g. *very angry*). The
+                Author's note works too and applies on your next send; a mood in
+                your message wins over one in the note.
               </>
             </WithHelp>
           </>
@@ -197,13 +199,13 @@ function detectedMood(
   thought: Thought | null,
   persona: { id: string; expressions?: Expression[] } | undefined,
   lastUserText: string,
+  lastUserNote: string,
 ): string {
   if (target.kind === "persona") {
     if (!persona || persona.id !== target.id) return "";
-    const hit = findExpression(
-      { id: persona.id, expressions: persona.expressions ?? [] },
-      actionText(lastUserText),
-    );
+    // As typed in the message first, then in the Author's note it was sent with.
+    const owner = { id: persona.id, expressions: persona.expressions ?? [] };
+    const hit = findExpression(owner, actionText(lastUserText)) ?? findExpression(owner, actionText(lastUserNote));
     return hit ? capitalize(hit.name) : "";
   }
   if (!thought?.mood) return "";
@@ -374,7 +376,8 @@ function BracketHelp({ target }: { target: FormTarget }) {
     <>
       {`Write a form's name in [square brackets] in your message to switch to it, as in “${who} on the [${form}] outfit”. `}
       {`Write ${whose} name in brackets to go back to the default form, as in “[${name}] takes off the outfit”; only that character changes back. `}
-      {`When two characters share a form's name, [${name}: ${form}] says who.`}
+      {`When two characters share a form's name, [${name}: ${form}] says who. `}
+      {"Brackets in the Author's note work the same way on your next send; where your message says otherwise, the message wins."}
     </>
   );
 }

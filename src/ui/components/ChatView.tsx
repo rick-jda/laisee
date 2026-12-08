@@ -214,7 +214,7 @@ export function ChatView() {
               // The opening message's alternatives are greetings; later ones are rerolls.
               const altLabel = i === 0 && !isUser ? "greetings" : "versions";
               const portrait = isUser
-                ? personaPortraitFor(youAt(i), messageText(m), m.id === lastUser?.id ? personaMood : messageMood(m))
+                ? personaPortraitFor(youAt(i), messageText(m), m.id === lastUser?.id ? personaMood : messageMood(m), m.note)
                 : portraitFor(inForm(i), rawMessageText(m), m.id === lastReply?.id ? playerMood : messageMood(m));
               const big = isUser ? bigRight && !!portrait : bigLeft && !!portrait;
               const small = !big && (isUser ? !!persona : !!character);

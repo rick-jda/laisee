@@ -63,6 +63,11 @@ export interface Message {
    * card id (same order as swipes). Only characters with Forms are in it.
    */
   forms?: FormMap[];
+  /**
+   * The Author's note a message of yours was sent with, kept only when it holds
+   * *mood* or [Form] cues, so they keep working for that message as if typed in it.
+   */
+  note?: string;
 }
 
 /** The mood saved with the message's active version, or "". */
@@ -77,10 +82,11 @@ export function messageForms(m: Message): FormMap | undefined {
 }
 
 /** The meta column for a message: only what's set. */
-function metaJson(moods: string[] | undefined, forms?: FormMap[]): string {
-  const meta: { moods?: string[]; forms?: FormMap[] } = {};
+function metaJson(moods: string[] | undefined, forms?: FormMap[], note?: string): string {
+  const meta: { moods?: string[]; forms?: FormMap[]; note?: string } = {};
   if (moods?.some((x) => x)) meta.moods = moods;
   if (forms?.some((f) => f && Object.keys(f).length)) meta.forms = forms;
+  if (note) meta.note = note;
   return JSON.stringify(meta);
 }
 
@@ -271,7 +277,7 @@ export class Repo {
     return rows.map(toMessage);
   }
 
-  async addMessage(storyId: string, role: Role, text: string, parentId: string | null, mood = "", forms?: FormMap): Promise<Message> {
+  async addMessage(storyId: string, role: Role, text: string, parentId: string | null, mood = "", forms?: FormMap, note = ""): Promise<Message> {
     const message: Message = {
       id: newId(),
       storyId,
@@ -282,11 +288,12 @@ export class Repo {
       createdAt: this.now(),
       ...(mood ? { moods: [mood] } : {}),
       ...(forms && Object.keys(forms).length ? { forms: [forms] } : {}),
+      ...(note ? { note } : {}),
     };
     await this.db.execute(
       `INSERT INTO messages (id, story_id, parent_id, role, swipes, active_swipe, created_at, meta)
        VALUES ($1, $2, $3, $4, $5, 0, $6, $7)`,
-      [message.id, storyId, parentId, role, JSON.stringify(message.swipes), message.createdAt, metaJson(message.moods, message.forms)],
+      [message.id, storyId, parentId, role, JSON.stringify(message.swipes), message.createdAt, metaJson(message.moods, message.forms, message.note)],
     );
     await this.db.execute("UPDATE stories SET updated_at = $2 WHERE id = $1", [storyId, message.createdAt]);
     return message;
@@ -306,7 +313,7 @@ export class Repo {
       savedForms = padForms(message.forms, swipes.length);
       savedForms[message.activeSwipe] = forms;
     }
-    await this.db.execute("UPDATE messages SET swipes = $2, meta = $3 WHERE id = $1", [message.id, JSON.stringify(swipes), metaJson(moods, savedForms)]);
+    await this.db.execute("UPDATE messages SET swipes = $2, meta = $3 WHERE id = $1", [message.id, JSON.stringify(swipes), metaJson(moods, savedForms, message.note)]);
     return { ...message, swipes, ...(moods ? { moods } : {}), ...(savedForms ? { forms: savedForms } : {}) };
   }
 
@@ -320,7 +327,7 @@ export class Repo {
       message.id,
       JSON.stringify(swipes),
       updated.activeSwipe,
-      metaJson(moods, savedForms),
+      metaJson(moods, savedForms, message.note),
     ]);
     return updated;
   }
@@ -350,7 +357,7 @@ export class Repo {
       message.id,
       JSON.stringify(swipes),
       activeSwipe,
-      metaJson(moods, forms),
+      metaJson(moods, forms, message.note),
     ]);
     return { ...message, swipes, activeSwipe, ...(moods ? { moods } : {}), ...(forms ? { forms } : {}) };
   }
@@ -918,6 +925,7 @@ function toMessage(r: MessageRow): Message {
     createdAt: Number(r.created_at),
     ...readMoods(r.meta, swipes.length),
     ...readForms(r.meta, swipes.length),
+    ...readNote(r.meta),
   };
 }
 
@@ -946,6 +954,17 @@ function parsePicks(json: string | undefined): FormPicks {
 function stringMap(v: unknown): Record<string, string> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return {};
   return Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === "string" && x)) as Record<string, string>;
+}
+
+/** The Author's note saved with a message of yours, if any. */
+function readNote(meta: string | null | undefined): { note?: string } {
+  try {
+    const v: unknown = JSON.parse(meta || "{}");
+    const note = v && typeof v === "object" ? (v as { note?: unknown }).note : undefined;
+    return typeof note === "string" && note ? { note } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The saved moods from a message's meta column, ignoring anything malformed. */

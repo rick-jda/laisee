@@ -7,6 +7,17 @@ import { newId } from "../../db/repo";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
 import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnAutoWait, type VnFade, type VnTextSpeed } from "../store";
 import type { ShotShape } from "../../core/dynamicShots";
+import {
+  BUILT_IN_PRESETS,
+  DEFAULT_SAMPLERS,
+  DEFAULT_TEMPERATURE,
+  parseStopText,
+  sameSettings,
+  stopText,
+  supports,
+  type SamplerKey,
+  type Samplers,
+} from "../../core/samplers";
 
 const blank = (): ConnectionProfile => ({
   id: newId(),
@@ -16,7 +27,9 @@ const blank = (): ConnectionProfile => ({
   model: "",
   contextSize: 8192,
   maxTokens: 400,
-  temperature: 0.8,
+  temperature: DEFAULT_TEMPERATURE,
+  samplers: DEFAULT_SAMPLERS,
+  presetId: "balanced",
 });
 
 type Status = { kind: "ok" | "err" | "busy"; text: string };
@@ -278,6 +291,8 @@ export function SettingsView() {
               </span>
             )}
           </div>
+
+          <SamplersSection editing={editing} update={update} />
 
           {status && <p className={`status ${status.kind}`}>{status.text}</p>}
 
@@ -646,4 +661,233 @@ function AppearanceCard() {
       </div>
     </div>
   );
+}
+
+interface SamplerField {
+  key: SamplerKey;
+  label: string;
+  min: number;
+  max?: number;
+  step: number;
+  placeholder: string;
+}
+
+const SAMPLER_GROUPS: { title: string; hint: string; fields: SamplerField[] }[] = [
+  {
+    title: "Word choice",
+    hint: "Min-p trims unlikely words relative to the likeliest one and suits most models. Top-p and Top-k are older cuts; leave them empty when using min-p.",
+    fields: [
+      { key: "minP", label: "Min-p", min: 0, max: 1, step: 0.01, placeholder: "Off" },
+      { key: "topP", label: "Top-p", min: 0, max: 1, step: 0.01, placeholder: "Off" },
+      { key: "topK", label: "Top-k", min: 0, step: 1, placeholder: "Off" },
+    ],
+  },
+  {
+    title: "Repetition",
+    hint: "DRY stops the model looping whole phrases without dulling common words. The classic penalty (1 is off) works on single words over the last Range tokens.",
+    fields: [
+      { key: "dryMultiplier", label: "DRY strength", min: 0, max: 5, step: 0.05, placeholder: "Off" },
+      { key: "dryBase", label: "DRY base", min: 1, max: 4, step: 0.05, placeholder: "1.75" },
+      { key: "dryAllowedLength", label: "DRY allowed length", min: 1, max: 20, step: 1, placeholder: "2" },
+      { key: "repPen", label: "Repetition penalty", min: 1, max: 2, step: 0.01, placeholder: "Off" },
+      { key: "repPenRange", label: "Penalty range (tokens)", min: 0, step: 64, placeholder: "Server's" },
+    ],
+  },
+  {
+    title: "Variety",
+    hint: "XTC sometimes skips the likeliest words for fresher prose, at some cost to sense. Chance 0 is off; 0.5 with threshold 0.1 is a common start.",
+    fields: [
+      { key: "xtcProbability", label: "XTC chance", min: 0, max: 1, step: 0.05, placeholder: "Off" },
+      { key: "xtcThreshold", label: "XTC threshold", min: 0, max: 0.5, step: 0.01, placeholder: "0.1" },
+    ],
+  },
+];
+
+const SAMPLER_NAMES: Record<keyof Samplers, string> = {
+  minP: "min-p",
+  topP: "top-p",
+  topK: "top-k",
+  repPen: "repetition penalty",
+  repPenRange: "penalty range",
+  dryMultiplier: "DRY",
+  dryBase: "DRY",
+  dryAllowedLength: "DRY",
+  xtcProbability: "XTC",
+  xtcThreshold: "XTC",
+  stop: "stop words",
+};
+
+/** Sampler settings and presets for the connection being edited. */
+function SamplersSection({
+  editing,
+  update,
+}: {
+  editing: ConnectionProfile;
+  update: (patch: Partial<ConnectionProfile>) => void;
+}) {
+  const userPresets = useStore((s) => s.samplerPresets);
+  const { saveSamplerPreset, deleteSamplerPreset } = useStore.getState();
+  const [open, setOpen] = useState(false);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [stopDraft, setStopDraft] = useState(() => stopText(editing.samplers?.stop));
+  useEffect(() => setStopDraft(stopText(editing.samplers?.stop)), [editing.id]);
+
+  const all = [...BUILT_IN_PRESETS, ...userPresets];
+  const picked = all.find((p) => p.id === editing.presetId);
+  const matches = picked && sameSettings(picked, editing);
+  const samplers = editing.samplers ?? {};
+  const setSampler = (key: keyof Samplers, value: Samplers[keyof Samplers]) => {
+    const next: Samplers = { ...samplers, [key]: value };
+    if (value === undefined) delete next[key];
+    update({ samplers: next });
+  };
+  const unsupported = [...new Set((Object.keys(SAMPLER_NAMES) as (keyof Samplers)[]).filter((k) => !supports(editing.kind, k)).map((k) => SAMPLER_NAMES[k]))];
+
+  const savePreset = async () => {
+    const name = naming?.trim();
+    if (!name) return;
+    const same = userPresets.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    const id = same?.id ?? newId();
+    await saveSamplerPreset({ id, name, temperature: editing.temperature, samplers: editing.samplers ?? {} });
+    update({ presetId: id });
+    setNaming(null);
+  };
+
+  return (
+    <div className="samplers">
+      <div className="samplers-title">
+        <h3>Samplers</h3>
+        <button type="button" className="link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? "Hide settings" : "Show settings"}
+        </button>
+      </div>
+      <div className="samplers-head">
+        <label className="preset-pick">
+          Preset
+          <select
+            value={matches ? picked!.id : ""}
+            onChange={(e) => {
+              const p = all.find((x) => x.id === e.target.value);
+              if (!p) return;
+              update({ presetId: p.id, temperature: p.temperature, samplers: { ...p.samplers } });
+              setStopDraft(stopText(p.samplers.stop));
+            }}
+          >
+            {!matches && <option value="">{picked ? `${picked.name} (changed)` : "Custom"}</option>}
+            <optgroup label="Built in">
+              {BUILT_IN_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </optgroup>
+            {userPresets.length > 0 && (
+              <optgroup label="Yours">
+                {userPresets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        {naming === null ? (
+          <button type="button" onClick={() => setNaming(picked && !picked.builtIn ? picked.name : "")}>
+            Save as preset
+          </button>
+        ) : (
+          <span className="row preset-name">
+            <input
+              autoFocus
+              value={naming}
+              placeholder="Preset name"
+              onChange={(e) => setNaming(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void savePreset();
+                if (e.key === "Escape") setNaming(null);
+              }}
+            />
+            <button type="button" className="primary" disabled={!naming.trim()} onClick={() => void savePreset()}>
+              Save
+            </button>
+            <button type="button" onClick={() => setNaming(null)}>
+              Cancel
+            </button>
+          </span>
+        )}
+        {picked && !picked.builtIn && naming === null && (
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              void deleteSamplerPreset(picked.id);
+              update({ presetId: undefined });
+            }}
+          >
+            Delete preset
+          </button>
+        )}
+      </div>
+      <p className="hint">
+        Presets set temperature and the samplers below, and each connection keeps its own pick. An empty box isn't sent,
+        so the server uses its own value. Story passes like the chronicle always run without these.
+        {unsupported.length > 0 && ` ${backendLabel(editing.kind)} doesn't read ${listJoin(unsupported)}, so those are left out.`}
+      </p>
+      {open && (
+        <>
+          {SAMPLER_GROUPS.map((g) => (
+            <div key={g.title} className="sampler-group">
+              <h4>{g.title}</h4>
+              <p className="hint">{g.hint}</p>
+              <div className="form samplers-form">
+                {g.fields.map((f) => {
+                  const ok = supports(editing.kind, f.key);
+                  return (
+                    <label key={f.key} className={ok ? undefined : "off"} title={ok ? undefined : `${backendLabel(editing.kind)} doesn't read this`}>
+                      {f.label}
+                      <input
+                        type="number"
+                        min={f.min}
+                        max={f.max}
+                        step={f.step}
+                        disabled={!ok}
+                        placeholder={ok ? f.placeholder : "Not used"}
+                        value={samplers[f.key] ?? ""}
+                        onChange={(e) => setSampler(f.key, e.target.value === "" ? undefined : Number(e.target.value))}
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <div className="sampler-group">
+            <h4>Stop words</h4>
+            <div className="form samplers-form">
+              <label className="wide">
+                <textarea
+                  rows={3}
+                  value={stopDraft}
+                  disabled={!supports(editing.kind, "stop")}
+                  placeholder={"One per line, for example\nUser:\nWrite \\n for a line break."}
+                  onChange={(e) => {
+                    setStopDraft(e.target.value);
+                    const list = parseStopText(e.target.value);
+                    setSampler("stop", list.length ? list : undefined);
+                  }}
+                  spellCheck={false}
+                />
+                <span className="hint">The reply ends as soon as the model writes one of these. Useful when a model starts writing your turn.</span>
+              </label>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function listJoin(items: string[]): string {
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
 }

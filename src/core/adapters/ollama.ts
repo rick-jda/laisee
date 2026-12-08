@@ -1,4 +1,5 @@
 import { normalizeBaseUrl } from "../backends";
+import { ollamaSamplerOptions } from "../samplers";
 import { BackendError, type ChatTurn, type ConnectionProfile } from "../types";
 import { authHeaders, errorText, request, type StreamOptions } from "./openai";
 
@@ -21,7 +22,12 @@ export async function* streamOllamaChat(
       messages: turns,
       stream: true,
       ...(json ? { format: "json" } : {}),
-      options: { num_ctx: profile.contextSize, num_predict: profile.maxTokens, temperature: profile.temperature },
+      options: {
+        num_ctx: profile.contextSize,
+        num_predict: profile.maxTokens,
+        temperature: profile.temperature,
+        ...ollamaSamplerOptions(profile.samplers),
+      },
     }),
     signal,
   });

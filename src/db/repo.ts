@@ -11,6 +11,7 @@ import { parseCastActivation, type CastEntry } from "../core/storyCast";
 import { parseMoods, type MoodMap } from "../core/mood";
 import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRATOR_SYSTEM_PROMPTS } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
+import { DEFAULT_SAMPLERS, parseSamplers, serializeSamplers } from "../core/samplers";
 import { visibleText } from "../core/thoughts";
 import type { Db } from "./types";
 
@@ -123,12 +124,12 @@ export class Repo {
 
   async saveProfile(p: ConnectionProfile): Promise<void> {
     await this.db.execute(
-      `INSERT INTO connection_profiles (id, name, kind, base_url, model, context_size, max_tokens, temperature, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      `INSERT INTO connection_profiles (id, name, kind, base_url, model, context_size, max_tokens, temperature, samplers, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind, base_url = excluded.base_url,
          model = excluded.model, context_size = excluded.context_size, max_tokens = excluded.max_tokens,
-         temperature = excluded.temperature`,
-      [p.id, p.name, p.kind, p.baseUrl, p.model, p.contextSize, p.maxTokens, p.temperature, this.now()],
+         temperature = excluded.temperature, samplers = excluded.samplers`,
+      [p.id, p.name, p.kind, p.baseUrl, p.model, p.contextSize, p.maxTokens, p.temperature, serializeSamplers(p.samplers, p.presetId), this.now()],
     );
   }
 
@@ -762,6 +763,7 @@ interface ProfileRow {
   context_size: number;
   max_tokens: number;
   temperature: number;
+  samplers?: string | null;
 }
 
 interface StoryRow {
@@ -872,6 +874,11 @@ const toProfile = (r: ProfileRow): ConnectionProfile => ({
   contextSize: Number(r.context_size),
   maxTokens: Number(r.max_tokens),
   temperature: Number(r.temperature),
+  // Connections saved before samplers existed start on the defaults.
+  ...(() => {
+    const saved = parseSamplers(r.samplers);
+    return saved ? { samplers: saved.samplers, ...(saved.preset ? { presetId: saved.preset } : {}) } : { samplers: DEFAULT_SAMPLERS, presetId: "balanced" };
+  })(),
 });
 
 const toStory = (r: StoryRow): Story => ({

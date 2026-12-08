@@ -45,6 +45,17 @@ describe("Ollama native chat", () => {
     expect(sent).toMatchObject({ model: "llama3.2", stream: true, options: { num_ctx: 16384, num_predict: 300, temperature: 0.7 } });
   });
 
+  it("puts samplers in the native options, without DRY", async () => {
+    let sent: { options: Record<string, unknown> } | null = null;
+    const srv = await startServer((_req, body, res) => {
+      sent = JSON.parse(body);
+      res.end('{"message":{"content":"ok"},"done":true}\n');
+    });
+    close = srv.close;
+    await collect(streamChat({ ...profile(srv.url), samplers: { minP: 0.05, repPen: 1.1, dryMultiplier: 0.8 } }, [], { fetch }));
+    expect(sent!.options).toEqual({ num_ctx: 16384, num_predict: 300, temperature: 0.7, min_p: 0.05, repeat_penalty: 1.1 });
+  });
+
   it("sends the API key to a proxied Ollama", async () => {
     let auth: string | undefined;
     const srv = await startServer((req, _body, res) => {

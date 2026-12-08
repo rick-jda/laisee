@@ -1257,3 +1257,18 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
    Transparent rather than hidden, so the browser still reports where each letter sits. */
 .vn-typed .tw-rest { color: transparent; text-shadow: none; -webkit-user-select: none; user-select: none; }
 .vn-typed.tw-behind .caret { visibility: hidden; }
+
+/* Samplers in the connection editor */
+.samplers { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.samplers-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.samplers-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.samplers-title h3 { margin: 0; font-size: 15px; }
+.samplers-head .preset-pick { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.samplers-head .preset-pick select { color: var(--text); min-width: 180px; }
+.samplers-head .preset-name input { min-width: 160px; }
+.samplers > .hint, .sampler-group .hint { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.sampler-group h4 { margin: 12px 0 2px; font-size: 13px; }
+.form.samplers-form label { grid-column: auto; }
+.form.samplers-form label.wide { grid-column: span 3; }
+.form.samplers-form label.off { opacity: 0.5; }
+.form.samplers-form textarea { font-family: inherit; resize: vertical; }

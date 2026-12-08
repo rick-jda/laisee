@@ -19,12 +19,23 @@ describe("Repo", () => {
       contextSize: 8192,
       maxTokens: 300,
       temperature: 0.8,
+      samplers: { minP: 0.05, stop: ["User:"] },
+      presetId: "mine",
     };
     await repo.saveProfile(p);
     await repo.saveProfile({ ...p, model: "mistral" });
     expect(await repo.listProfiles()).toEqual([{ ...p, model: "mistral" }]);
     await repo.deleteProfile("p1");
     expect(await repo.listProfiles()).toEqual([]);
+  });
+
+  it("reads connections saved before samplers existed as the defaults", async () => {
+    const db = memoryDb();
+    const repo = new Repo(db, () => 1);
+    await repo.saveProfile({ id: "p", name: "K", kind: "koboldcpp", baseUrl: "http://127.0.0.1:5001/v1", model: "m", contextSize: 8192, maxTokens: 300, temperature: 0.8 });
+    await db.execute("UPDATE connection_profiles SET samplers = NULL", []);
+    const [p] = await repo.listProfiles();
+    expect(p).toMatchObject({ samplers: { minP: 0.05, dryMultiplier: 0.8 }, presetId: "balanced" });
   });
 
   it("stores settings", async () => {

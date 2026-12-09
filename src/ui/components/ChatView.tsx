@@ -16,7 +16,7 @@ import { Avatar } from "./Avatar";
 import { DeleteButton } from "./DeleteButton";
 import { VisualNovel } from "./VisualNovel";
 import { ChatRail, ContextMeter } from "./ChatRail";
-import { ChevronIcon, MoreIcon, SlidersIcon } from "./Icons";
+import { ChevronIcon, MoreIcon, QuillIcon, SendIcon, SlidersIcon, StopIcon } from "./Icons";
 import { PromptInspector } from "./PromptInspector";
 import { RichText } from "./RichText";
 import { ScenePanel } from "./ScenePanel";
@@ -367,21 +367,36 @@ export function ChatView() {
                 rows={3}
                 aria-label="Your message"
               />
-              <AttachPictureButton state={pictures} className="icon-btn composer-attach" />
+              {/* Bottom-right corner of the box: picture, Impersonate, then Send (or Stop). */}
+              <div className="composer-corner">
+                <AttachPictureButton state={pictures} className="icon-btn composer-icon" />
+                <button
+                  className="icon-btn composer-icon"
+                  onClick={() => void impersonate.run()}
+                  disabled={!!streamingId || stagePaused || impersonate.running}
+                  title={`Impersonate: ${impersonate.title}`}
+                  aria-label="Impersonate"
+                >
+                  <QuillIcon />
+                </button>
+                {streamingId || impersonate.running ? (
+                  <button className="icon-btn composer-icon composer-send" onClick={stop} title="Stop" aria-label="Stop">
+                    <StopIcon />
+                  </button>
+                ) : (
+                  <button
+                    className="icon-btn composer-icon composer-send"
+                    onClick={submit}
+                    disabled={(!draft.trim() && !pictures.pictures.length) || stagePaused}
+                    title="Send (Enter)"
+                    aria-label="Send"
+                  >
+                    <SendIcon />
+                  </button>
+                )}
+              </div>
             </div>
             <AuthorNoteField state={authorNote} rows={2} className="composer-note" />
-          </div>
-          <div className="composer-actions">
-            <button className="ghost" onClick={() => void impersonate.run()} disabled={!!streamingId || stagePaused || impersonate.running} title={impersonate.title}>
-              Impersonate
-            </button>
-            {streamingId || impersonate.running ? (
-              <button onClick={stop}>Stop</button>
-            ) : (
-              <button className="primary" onClick={submit} disabled={(!draft.trim() && !pictures.pictures.length) || stagePaused}>
-                Send
-              </button>
-            )}
           </div>
         </footer>
         )}

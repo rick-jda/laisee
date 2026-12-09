@@ -91,3 +91,31 @@ export function PictureIcon({ size }: IconProps) {
     </Svg>
   );
 }
+
+/** A pen writing a line: "write my turn for me" (Impersonate). */
+export function QuillIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M10.5 2.5 13.5 5.5 6 13H3v-3z" />
+      <path d="M9 4l3 3" />
+    </Svg>
+  );
+}
+
+/** An arrow pointing up: send. */
+export function SendIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <path d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" strokeWidth="1.9" />
+    </Svg>
+  );
+}
+
+/** A filled square: stop. */
+export function StopIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <rect x="4.5" y="4.5" width="7" height="7" rx="1.2" fill="currentColor" stroke="none" />
+    </Svg>
+  );
+}

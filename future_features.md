@@ -16,6 +16,14 @@ Features still to build, to revisit in later builds. Everything already built is
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
 - **Story import and restore.** Stories export as Markdown or a full JSON backup, but nothing reads the backup back in. Add "Import story" to restore a backup, with its reply versions, chronicle and attached cards.
 - **Lorebook depth.** Per-card settings SillyTavern players expect: insertion depth (how far back in the chat the card's text goes), a chance to fire, scan depth (how many recent messages are searched for its keywords), and groups where only one card of the group is used when several match.
+- **Random Event cards.** A new card type holding a short description of a setpiece, scene or other event that can happen during the campaign. Attaching one lets the player seed a campaign with special interactions or events they want to happen at a random chance, instead of steering the model toward them deterministically. Settings on the card:
+  - **Probability of occurrence.** Default 30%.
+  - **Location limits.** Only fire in the chosen locations (for example only in Moongrim Forest and Goblin Cave). Default: anywhere.
+  - **Characters involved.** Chosen from the card list.
+  - **Repeatable.** Yes or no. Default: no.
+  - Because the card is only a short prompt fed to the model, the player can describe a repeatable event loosely so repeats are unlikely to play out exactly the same (a bandit attack could vary in the number of enemies, how prepared they are, or what they're after).
+  - Internally, a short instruction could be sent with the event telling the model to adapt it to whatever context it triggers in, so the interruption still makes sense in the scene.
+  - Open question: what the probability is measured per (each reply, each scene, or each arrival at a location), and whether a cooldown keeps two events from landing back to back.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
 - **Create sequel.** Start a new story that continues a current one, so a long story doesn't run into an overflowing chronicle. The sequel starts fresh but keeps access to the prequel's essential plot points and, more importantly, what changed along the way: character development (aging, new scars or skills, shifted goals), altered relationships, and world changes such as destroyed or transformed locations and lore that moved on.

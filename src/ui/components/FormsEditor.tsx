@@ -1,5 +1,5 @@
 import { SideField } from "./SideField";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Character, CharacterForm, Expression } from "../../core/cards/types";
 import { NO_IMAGE, shownImage } from "../../core/expressions";
 import { MAX_FORMS, USER_KNOWS, newForm } from "../../core/forms";
@@ -26,6 +26,20 @@ export function FormsEditor({
 }) {
   const forms = c.forms ?? [];
   const [open, setOpen] = useState<string | null>(null);
+  // Where the clicked Form's header sat on screen, so it stays put while the
+  // Form above it closes and this one opens.
+  const anchor = useRef<{ el: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    if (!a || !a.el.isConnected) return;
+    const shift = a.el.getBoundingClientRect().top - a.top;
+    if (Math.abs(shift) >= 1) scrollParent(a.el).scrollBy({ top: shift, behavior: "instant" as ScrollBehavior });
+  }, [open]);
+  const toggle = (id: string, v: boolean, el: HTMLElement) => {
+    anchor.current = { el, top: el.getBoundingClientRect().top };
+    setOpen(v ? id : null);
+  };
   const setForm = (id: string, patch: Partial<CharacterForm>) => update({ forms: forms.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
   const name = c.name.trim() || "this character";
 
@@ -67,7 +81,7 @@ export function FormsEditor({
               index={i}
               owner={c}
               open={open === f.id || !f.name.trim()}
-              onToggle={(v) => setOpen(v ? f.id : null)}
+              onToggle={(v, el) => toggle(f.id, v, el)}
               onChange={(patch) => setForm(f.id, patch)}
               onRemove={() => update({ forms: forms.filter((x) => x.id !== f.id) })}
               openPictures={(which) => openPictures(f.id, which)}
@@ -90,7 +104,7 @@ function FormCard(props: {
   index: number;
   owner: Character;
   open: boolean;
-  onToggle: (open: boolean) => void;
+  onToggle: (open: boolean, header: HTMLElement) => void;
   onChange: (patch: Partial<CharacterForm>) => void;
   onRemove: () => void;
   openPictures: (which: FormPictures) => void;
@@ -114,8 +128,16 @@ function FormCard(props: {
   const title = f.name.trim() || `Form ${props.index + 1}`;
 
   return (
-    <details className="form-card" open={props.open} onToggle={(e) => props.onToggle((e.target as HTMLDetailsElement).open)}>
-      <summary>
+    <details className="form-card" open={props.open}>
+      <summary
+        onClick={(e) => {
+          // React decides which Form is open. Letting <details> toggle itself
+          // as well made the Form that closed report back late and shut the
+          // one just clicked, so it took two clicks to open a Form.
+          e.preventDefault();
+          props.onToggle(!props.open, e.currentTarget);
+        }}
+      >
         {picture ? <img src={picture} alt="" /> : <span className="form-dot" aria-hidden />}
         <strong>{title}</strong>
         {f.displayName?.trim() && <span className="muted small">as {f.displayName.trim()}</span>}
@@ -242,6 +264,15 @@ function FormCard(props: {
       </div>
     </details>
   );
+}
+
+/** The nearest ancestor that scrolls, or the page. */
+function scrollParent(el: HTMLElement): Element | Window {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return window;
 }
 
 function clip(s: string): string {

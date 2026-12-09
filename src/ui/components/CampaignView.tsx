@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { CAMPAIGN_KINDS, CHARACTER_ROLES, KIND_INFO, ROLE_LABELS, SEEDS, SINGLE, campaignPlan, cardLabel, roleOf, switchRole, type CharacterRole, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
+import { CAMPAIGN_KINDS, CHARACTER_ROLES, KIND_INFO, ROLE_LABELS, SEEDS, SINGLE, campaignPlan, draftCampaignId, cardLabel, roleOf, switchRole, type CharacterRole, missingParts, sameCard, splitCampaignReply, type CampaignCard, type CampaignKind } from "../../core/campaign";
 import { joinNames } from "../../core/storyCast";
+import { campaignIdProblem, normalizeCampaignId } from "../../core/campaignDetails";
+import { isNarrator } from "../../core/narrator";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
@@ -207,8 +209,15 @@ function CardChip({ kind, title, onOpen }: { kind: CampaignKind; title: string; 
 /** Every card written so far, editable in place, and the button that makes the story. */
 function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId: (id: string | null) => void }) {
   const cards = useStore((s) => s.campaign.cards);
+  const typedId = useStore((s) => s.campaign.campaignId ?? "");
+  const stories = useStore((s) => s.stories);
+  const characters = useStore((s) => s.characters);
   const streaming = useStore((s) => s.campaignStreaming);
-  const { createCampaign, saveCampaignCard, setError } = useStore.getState();
+  const { createCampaign, saveCampaignCard, setError, campaignAddCharacter, setCampaignDraftId } = useStore.getState();
+  const autoId = draftCampaignId({ cards }, stories.map((s) => s.campaignId));
+  const idProblem = typedId.trim() ? campaignIdProblem(typedId, null, stories) : null;
+  // Library characters not in the campaign yet.
+  const fromLibrary = characters.filter((c) => !isNarrator(c.id) && !cards.some((x) => x.libraryId === c.id));
   const [creating, setCreating] = useState(false);
   const plan = campaignPlan(cards);
   // Everyone the model plays: "Wren", or "Wren and Ash" with several main characters.
@@ -236,13 +245,31 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   return (
     <aside className="scene campaign-pane" aria-label="Campaign cards">
       <div>
-        <button className="primary wide-btn" disabled={!ready || creating || streaming} onClick={() => void create()}>
+        <button className="primary wide-btn" disabled={!ready || creating || streaming || !!idProblem} onClick={() => void create()}>
           {creating ? "Creating…" : plan.character ? `Start talking to ${mainNames}` : "Create campaign"}
         </button>
         <p className="muted small">
           {ready
             ? `Starts "${plan.title}", ${plan.character ? `with ${mainNames} played by the model` : "told by the Narrator"}${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}${plan.player ? `, and you play ${plan.player.name}` : ""}. To play one of the characters yourself, set their role to "${ROLE_LABELS.player}".`
             : "Cards you agree on in the chat appear here."}
+        </p>
+      </div>
+
+      <div className="campaign-draft-id">
+        <label className="stack">
+          Campaign ID
+          <input
+            value={typedId}
+            placeholder={autoId}
+            className={idProblem ? "invalid" : undefined}
+            onChange={(e) => void setCampaignDraftId(e.target.value)}
+          />
+        </label>
+        <p className={`field-note${idProblem ? " warn-text" : ""}`}>
+          {idProblem ??
+            (typedId.trim()
+              ? `Saved as ${normalizeCampaignId(typedId)}. Characters' Campaign-Specific Details that name it are sent in this story.`
+              : `Left empty, it's ${autoId}. Characters' Campaign-Specific Details that name it are sent in this story.`)}
         </p>
       </div>
 
@@ -257,6 +284,22 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
               </option>
             ))}
           </select>
+          {fromLibrary.length > 0 && (
+            <select
+              className="small-select"
+              aria-label="Add one of your characters"
+              value=""
+              disabled={streaming}
+              onChange={(e) => e.target.value && void campaignAddCharacter(e.target.value)}
+            >
+              <option value="">From your characters…</option>
+              {fromLibrary.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {ordered.length === 0 ? (
           <p className="muted small">None yet.</p>
@@ -277,7 +320,10 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
                 {openId === c.id ? (
                   <CampaignCardEditor key={c.id} card={c} onClose={() => setOpenId(null)} />
                 ) : (
-                  <p className="muted small clamp preview">{c.content || "Empty"}</p>
+                  <>
+                    <p className="muted small clamp preview">{c.content || "Empty"}</p>
+                    {roleOf(c) && <DetailsSummary card={c} />}
+                  </>
                 )}
               </li>
             ))}
@@ -331,6 +377,7 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
     if (JSON.stringify(next) !== JSON.stringify(card)) void saveCampaignCard(next);
   };
   const info = KIND_INFO[c.kind];
+  const lib = !!c.libraryId;
 
   return (
     <div className="campaign-editor" onBlur={() => commit()}>
@@ -361,24 +408,29 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
           </span>
         </label>
       )}
+      {lib && (
+        <p className="field-note">
+          From your characters: their card is used as it is. Anything different about them in this campaign goes in their Campaign-Specific Details below.
+        </p>
+      )}
       {c.kind !== "opening" && (
         <label className="stack">
           {role ? "Name" : "Title"}
-          <input value={c.title} onChange={(e) => setC({ ...c, title: e.target.value })} />
+          <input value={c.title} readOnly={lib} onChange={(e) => setC({ ...c, title: e.target.value })} />
         </label>
       )}
-      {c.kind === "character" && (
+      {c.kind === "character" && !lib && (
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => setC({ ...c, personality: v })} />
       )}
-      <LimitedField
+      {!lib && <LimitedField
         label={role ? "Description" : c.kind === "opening" ? "First message" : "Content"}
         limit={info.limit}
         rows={c.kind === "opening" ? 9 : 6}
         value={c.content}
         hint={info.hint}
         onChange={(v) => setC({ ...c, content: v })}
-      />
-      {role && (
+      />}
+      {role && !lib && (
         <LimitedField
           label="Side Character Mode (optional)"
           limit="character.side"
@@ -395,6 +447,7 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
           note={cutNote ? <p className="field-note warn-text">No model answered, so this is the description cut at a sentence. Edit it, or rewrite it once a model is connected.</p> : null}
         />
       )}
+      {role && <CardDetailsEditor c={c} setC={setC} save={(next) => void saveCampaignCard(next)} />}
       {(HAS_KEYWORDS.includes(c.kind) || role === "side") && (
         <label className="stack">
           Keywords <span className="muted small">(comma separated)</span>
@@ -406,6 +459,60 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
           Done
         </button>
       </div>
+    </div>
+  );
+}
+
+/** A character's Campaign-Specific Details for the new campaign, under their card in the list. */
+function DetailsSummary({ card }: { card: CampaignCard }) {
+  const reused = card.reuse?.length ?? 0;
+  const parts = [card.libraryId && "From your characters", card.details?.trim() && "campaign details written", reused > 0 && `${reused} existing detail${reused === 1 ? "" : "s"} reused`].filter(Boolean);
+  return parts.length ? <p className="muted small">{parts.join(" · ")}</p> : null;
+}
+
+/**
+ * Campaign-Specific Details in a campaign card: the library character's
+ * existing entries to reuse for this campaign, and new details for it alone.
+ */
+function CardDetailsEditor({ c, setC, save }: { c: CampaignCard; setC: (c: CampaignCard) => void; save: (c: CampaignCard) => void }) {
+  const entries = useStore((s) => (c.libraryId ? (s.characters.find((x) => x.id === c.libraryId)?.campaignDetails ?? []) : []));
+  return (
+    <div className="field campaign-details">
+      <div className="field-head">
+        <span>Campaign-Specific Details</span>
+      </div>
+      {entries.length > 0 && (
+        <>
+          <p className="field-note">Their details from other campaigns. Tick any that should also apply here; this campaign's ID is added to them.</p>
+          {entries.map((e) => (
+            <label key={e.id} className="check detail-reuse">
+              <input
+                type="checkbox"
+                checked={!!c.reuse?.includes(e.id)}
+                onChange={(ev) => {
+                  const reuse = ev.target.checked ? [...(c.reuse ?? []), e.id] : (c.reuse ?? []).filter((x) => x !== e.id);
+                  const { reuse: _r, ...rest } = c;
+                  const next = reuse.length ? { ...rest, reuse } : rest;
+                  setC(next);
+                  save(next);
+                }}
+              />
+              <span>
+                <code>{e.campaigns.join(", ") || "no campaign"}</code> <span className="muted small clamp">{e.text}</span>
+              </span>
+            </label>
+          ))}
+        </>
+      )}
+      <LimitedField
+        label="New details for this campaign"
+        limit="character.campaignDetails"
+        rows={3}
+        value={c.details ?? ""}
+        placeholder="In this campaign, {{char}} is…"
+        onChange={(v) => setC({ ...c, details: v })}
+        hint="Saved on the character with this campaign's ID, and sent after their own text in this story only."
+      />
     </div>
   );
 }

@@ -379,3 +379,28 @@ describe("Side Character Mode in the prompt", () => {
     expect(off).toContain("## Elinor\nElinor, a court mage.");
   });
 });
+
+describe("Campaign-Specific Details", () => {
+  const system = (over: Partial<PromptInput>) => buildPrompt(base(over)).turns[0]!.content;
+
+  it("follow a main character's text, with {{char}} as their name", () => {
+    const text = system({ campaignDetails: { c: ["In this campaign {{char}} owes {{user}} a favour."] } });
+    expect(text).toContain("Campaign-specific details (true in this story");
+    expect(text).toContain("In this campaign Mira owes Ash a favour.");
+  });
+
+  it("follow the player's character, written as them", () => {
+    const text = system({ campaignDetails: { p: ["{{char}} is a deserter here."] } });
+    expect(text).toMatch(/## Ash\nA courier with a debt\.\nCampaign-specific details[^\n]*\nAsh is a deserter here\./);
+  });
+
+  it("follow a side character's card, by the character it stands for", () => {
+    const side = card({ id: "s1", type: "npc", title: "Old Hobb", content: "The ferryman.", activation: "always", link: { kind: "character", id: "s1", basis: "" }, cast: true });
+    const text = system({ cards: [side], campaignDetails: { s1: ["{{char}} is the smugglers' king."] } });
+    expect(text).toMatch(/## Old Hobb\nThe ferryman\.\nCampaign-specific details[^\n]*\nOld Hobb is the smugglers' king\./);
+  });
+
+  it("add nothing when none apply", () => {
+    expect(system({})).not.toContain("Campaign-specific details");
+  });
+});

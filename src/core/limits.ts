@@ -13,6 +13,8 @@ const DESKTOP_LIMITS = {
   "character.postHistoryInstructions": 800,
   // Side Character Mode: the short version sent when the character is a side character.
   "character.side": 1500,
+  // Campaign-Specific Details: one entry, sent only in the campaigns it names.
+  "character.campaignDetails": 1500,
   persona: 1500,
   premise: 2000,
   // Sent with every reply while it is the story's genre, so kept short.

@@ -6,6 +6,7 @@ import { parseShots } from "../core/dynamicShots";
 import { parseLighting } from "../core/lighting";
 import { frameJson, parseFrame, type SpriteFrame } from "../core/framing";
 import { coreField, parseCoreSprites, coreJson } from "../core/coreSprites";
+import { campaignDetailsJson, campaignIdFrom, normalizeCampaignId, parseCampaignDetails, renameCampaign, uniqueCampaignId } from "../core/campaignDetails";
 import { formsJson, parseForms, type FormMap, type FormPicks } from "../core/forms";
 import { npcKeywords, parseLink } from "../core/npcLink";
 import { parseCastActivation, type CastEntry } from "../core/storyCast";
@@ -35,6 +36,12 @@ export interface Story {
   thoughtsFocus: string;
   /** The Form the player picked, by character or NPC card id; missing is Auto. */
   forms: FormPicks;
+  /**
+   * The story's campaign ID: short, readable and unique across stories. A
+   * character's Campaign-Specific Details that name it are sent in this story
+   * (see core/campaignDetails).
+   */
+  campaignId: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -43,6 +50,8 @@ export interface NewStoryOptions {
   characterId?: string | null;
   /** The character the player plays. */
   personaId?: string | null;
+  /** The campaign ID to use; missing or taken, one is made from the title (made unique). */
+  campaignId?: string;
 }
 
 export interface Message {
@@ -187,13 +196,14 @@ export class Repo {
       moods: {},
       thoughtsFocus: "",
       forms: {},
+      campaignId: uniqueCampaignId(normalizeCampaignId(options.campaignId ?? "") || campaignIdFrom(title), await this.campaignIds()),
       createdAt: t,
       updatedAt: t,
     };
     await this.db.execute(
-      `INSERT INTO stories (id, title, system_prompt, character_id, player_id, created_at, updated_at)
-       VALUES ($1, $2, '', $3, $4, $5, $5)`,
-      [story.id, story.title, story.characterId, story.personaId, t],
+      `INSERT INTO stories (id, title, system_prompt, character_id, player_id, campaign_id, created_at, updated_at)
+       VALUES ($1, $2, '', $3, $4, $6, $5, $5)`,
+      [story.id, story.title, story.characterId, story.personaId, t, story.campaignId],
     );
     if (story.characterId) {
       await this.db.execute(
@@ -259,6 +269,49 @@ export class Repo {
     params.push(this.now());
     sets.push(`updated_at = $${params.length}`);
     await this.db.execute(`UPDATE stories SET ${sets.join(", ")} WHERE id = $1`, params);
+  }
+
+  /** Every story's campaign ID. */
+  async campaignIds(): Promise<string[]> {
+    const rows = await this.db.select<{ campaign_id: string }[]>("SELECT campaign_id FROM stories WHERE campaign_id <> ''");
+    return rows.map((r) => r.campaign_id);
+  }
+
+  /** Gives every story without a campaign ID one made from its title, oldest first. Returns how many got one. */
+  async ensureCampaignIds(): Promise<number> {
+    const rows = await this.db.select<{ id: string; title: string }[]>("SELECT id, title FROM stories WHERE campaign_id = '' ORDER BY created_at");
+    if (!rows.length) return 0;
+    const taken = await this.campaignIds();
+    for (const r of rows) {
+      const id = uniqueCampaignId(campaignIdFrom(r.title), taken);
+      taken.push(id);
+      await this.db.execute("UPDATE stories SET campaign_id = $2 WHERE id = $1", [r.id, id]);
+    }
+    return rows.length;
+  }
+
+  /**
+   * Changes a story's campaign ID. Characters' Campaign-Specific Details that
+   * named the old ID name the new one, so they keep applying. Returns the ID
+   * as saved, or null when it's empty or another story has it.
+   */
+  async setCampaignId(storyId: string, raw: string): Promise<string | null> {
+    const id = normalizeCampaignId(raw);
+    if (!id) return null;
+    const [row] = await this.db.select<{ campaign_id: string }[]>("SELECT campaign_id FROM stories WHERE id = $1", [storyId]);
+    if (!row) return null;
+    if (row.campaign_id === id) return id;
+    const [clash] = await this.db.select<{ id: string }[]>("SELECT id FROM stories WHERE campaign_id = $1 AND id <> $2", [id, storyId]);
+    if (clash) return null;
+    await this.db.execute("UPDATE stories SET campaign_id = $2, updated_at = $3 WHERE id = $1", [storyId, id, this.now()]);
+    if (row.campaign_id) {
+      const chars = await this.db.select<{ id: string; campaign_details: string }[]>("SELECT id, campaign_details FROM characters WHERE campaign_details <> ''");
+      for (const c of chars) {
+        const renamed = renameCampaign(parseCampaignDetails(c.campaign_details), row.campaign_id, id);
+        if (renamed) await this.db.execute("UPDATE characters SET campaign_details = $2 WHERE id = $1", [c.id, campaignDetailsJson(renamed)]);
+      }
+    }
+    return id;
   }
 
   async deleteStory(id: string): Promise<void> {
@@ -391,8 +444,8 @@ export class Repo {
       `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
          example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
          tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites, forms, sprite_frame, shots,
-         side_description, side_basis, core_sprites)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+         side_description, side_basis, core_sprites, campaign_details)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
          personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
          alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
@@ -402,7 +455,8 @@ export class Repo {
          expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at,
          sprite = excluded.sprite, sprites = excluded.sprites, forms = excluded.forms,
          sprite_frame = excluded.sprite_frame, shots = excluded.shots,
-         side_description = excluded.side_description, side_basis = excluded.side_basis, core_sprites = excluded.core_sprites`,
+         side_description = excluded.side_description, side_basis = excluded.side_basis, core_sprites = excluded.core_sprites,
+         campaign_details = excluded.campaign_details`,
       [
         c.id,
         c.name,
@@ -430,6 +484,7 @@ export class Repo {
         c.side?.trim() ? c.side : "",
         c.side?.trim() ? (c.sideBasis ?? "") : "",
         coreJson(c.coreSprites),
+        campaignDetailsJson(c.campaignDetails),
       ],
     );
   }
@@ -793,6 +848,7 @@ interface StoryRow {
   moods: string;
   thoughts_focus?: string;
   forms?: string;
+  campaign_id?: string;
   created_at: number;
   updated_at: number;
 }
@@ -821,6 +877,7 @@ interface CharacterRow {
   sprite_frame?: string;
   shots?: string;
   core_sprites?: string;
+  campaign_details?: string;
   side_description?: string;
   side_basis?: string;
 }
@@ -908,6 +965,7 @@ const toStory = (r: StoryRow): Story => ({
   moods: parseMoods(r.moods),
   thoughtsFocus: r.thoughts_focus ?? "",
   forms: parsePicks(r.forms),
+  campaignId: r.campaign_id ?? "",
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });
@@ -1023,6 +1081,10 @@ const toCharacter = (r: CharacterRow): Character => ({
   ...parseForms(r.forms),
   ...(r.side_description ? { side: r.side_description } : {}),
   ...(r.side_basis ? { sideBasis: r.side_basis } : {}),
+  ...(() => {
+    const campaignDetails = parseCampaignDetails(r.campaign_details);
+    return campaignDetails.length ? { campaignDetails } : {};
+  })(),
   sourceData: jsonObject(r.source_data),
 });
 

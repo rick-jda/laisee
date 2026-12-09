@@ -13,7 +13,9 @@ import { DEFAULT_SYSTEM_PROMPT, SEVERAL_MAINS_PROMPT } from "./prompt";
 import { joinNames } from "./storyCast";
 import { NO_REPEAT_REMINDER, STYLE_INSTRUCTION } from "./style";
 import { castNames, castSection } from "./cast";
+import { campaignDetailLines } from "./campaignDetails";
 import { ownName } from "./npcLink";
+import { asUser } from "./persona";
 import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL } from "./lead";
 import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
@@ -86,6 +88,12 @@ export interface PromptInput {
    * for a character's reply are left out.
    */
   impersonate?: string;
+  /**
+   * Campaign-Specific Details that apply in this story, by character id (see
+   * core/campaignDetails). Each follows that character's text, whatever their
+   * role: main, the player's, or a side character's NPC card.
+   */
+  campaignDetails?: Record<string, string[]>;
   countTokens?: (text: string) => number;
 }
 
@@ -163,8 +171,16 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     const own = t ? formById(t.character, forms[t.id])?.side?.trim() : "";
     return own ? ownName({ kind: "character", id: t!.character.id, name: c.title.trim() || t!.character.name, description: "" }, own) : c.content;
   };
+  const details = input.campaignDetails ?? {};
+  /** A side character's campaign details: their NPC card's id is theirs, or it links to them. */
+  const npcDetails = (c: NarrativeCard) => {
+    if (c.type !== "npc") return [];
+    const id = c.link?.kind === "character" ? c.link.id : c.id;
+    const src = { kind: "character" as const, id, name: c.title.trim(), description: "" };
+    return campaignDetailLines(details[id]).map((l) => ownName(src, l));
+  };
   const cardText = (c: NarrativeCard) => {
-    const extra = [...npcForm(c), npcMood(c)].filter(Boolean);
+    const extra = [...npcDetails(c), ...npcForm(c), npcMood(c)].filter(Boolean);
     return `## ${c.title}\n${npcBody(c)}${extra.length ? `\n${extra.join("\n")}` : ""}`;
   };
   const sections: PromptSection[] = [];
@@ -215,6 +231,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
         shaped.personality && `Personality: ${own(m, shaped.personality)}`,
         m.scenario && `Scenario: ${own(m, m.scenario)}`,
         several && !imp && m.systemPrompt.trim() && `How to play ${m.name}: ${own(m, m.systemPrompt)}`,
+        ...campaignDetailLines(details[m.id]).map((l) => own(m, l)),
         ...formText,
         mood,
       ]
@@ -230,7 +247,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     const mood = moodLine(input.persona.name, moods[input.persona.id] ?? "");
     if (mood) overrides.push(fill(mood));
     const formText = playerTarget ? formLines(playerTarget.character, forms[playerTarget.id], input.persona.name, true) : [];
-    add("Persona", [`## ${input.persona.name}`, input.persona.description, ...formText, mood].filter(Boolean).join("\n"));
+    // In the player's own card {{char}} is them, so it becomes {{user}} like the rest of their text.
+    const own = campaignDetailLines(details[input.persona.id]).map(asUser);
+    add("Persona", [`## ${input.persona.name}`, input.persona.description, ...own, ...formText, mood].filter(Boolean).join("\n"));
   }
   // 6. Current location
   const location = cards.find((c) => c.id === input.currentLocationId && c.activation === "current");

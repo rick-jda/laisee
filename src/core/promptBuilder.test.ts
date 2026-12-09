@@ -205,7 +205,7 @@ describe("buildPrompt", () => {
     const r = buildPrompt(
       base({
         history,
-        contextSize: 2500,
+        contextSize: 2800,
         chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"]), entry(4, "It rained.", ["rain"])],
         cards: [card({ title: "Lantern", content: "A cursed lamp.", keywords: ["lantern"] })],
       }),
@@ -232,7 +232,7 @@ describe("chronicle recap", () => {
     const r = buildPrompt(
       base({
         history,
-        contextSize: 2500,
+        contextSize: 2800,
         chronicle: [entry(2, "Ash hid the lantern under the floorboards.", ["lantern"])],
         recap: { text: "Ash and Mira fled the city together.", uptoTurn: 2 },
       }),

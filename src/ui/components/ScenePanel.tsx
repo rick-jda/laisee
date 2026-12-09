@@ -12,6 +12,7 @@ import { isNarrator } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
 import { hasSprites } from "../../core/sprites";
 import { storyCharacter } from "../../core/narrator";
+import { effectiveMainPov, MAIN_POV_LABELS, USER_POV_LABELS, userPov, type MainPov } from "../../core/pov";
 import { Avatar } from "./Avatar";
 import { CampaignIdRow } from "./CampaignDetails";
 import { ChevronIcon } from "./Icons";
@@ -58,6 +59,9 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const mainRows = [...(firstMain ? [firstMain] : []), ...cast.flatMap((e) => (e.role === "main" ? characters.filter((c) => c.id === e.characterId) : []))];
   const sideRows = cast.filter((e) => e.role !== "main");
   // Who can join as a main character: anyone not a main already (a side character moves up).
+  // Point of view: only a story with exactly one Main can pick first person for them.
+  const povLocked = mainRows.length !== 1;
+  const povLockedWhy = mainRows.length ? "Locked to third person with several Main characters." : "Locked to third person while the Narrator tells the story.";
   const mainAddable = characters.filter((c) => !isNarrator(c.id) && !mainRows.some((m) => m.id === c.id));
   const roleSelect = (c: { id: string; name: string }, role: "main" | "side") => (
     <select
@@ -199,6 +203,39 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
           )}
           {player && <p className="muted small">Sent with every reply as {player.side?.trim() ? "their Side Character Mode text" : "their description cut short (give them a side version on their card)"}.</p>}
           {player && hasForms(player) && <p className="muted small">They have Forms: pick the one you play them in with Form in the Tone and Mood bar. A Form's own side version is sent in its place.</p>}
+          <div className="pov" role="group" aria-label="Point of view">
+            <div className="pov-row">
+              <span className="pov-label" id="pov-main-label">Refers to Main character as</span>
+              {povLocked ? (
+                <span className="pov-fixed" aria-labelledby="pov-main-label" title={povLockedWhy}>
+                  {MAIN_POV_LABELS.third}
+                </span>
+              ) : (
+                <select
+                  className="small-select"
+                  aria-labelledby="pov-main-label"
+                  value={effectiveMainPov(story.mainPov, false)}
+                  onChange={(e) => void updateStory({ mainPov: e.target.value as MainPov })}
+                >
+                  {(["first", "third"] as const).map((v) => (
+                    <option key={v} value={v}>
+                      {MAIN_POV_LABELS[v]}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="pov-row">
+              <span className="pov-label" id="pov-user-label">Refers to you as</span>
+              <span className="pov-fixed" aria-labelledby="pov-user-label">
+                {USER_POV_LABELS[userPov(Boolean(player))]}
+              </span>
+            </div>
+            <p className="muted small">
+              {povLocked ? `${povLockedWhy} ` : ""}
+              {player ? "You're \"you\" while you play someone; playing as no one, you're in third person." : "Playing as no one, the story is told in third person; play someone to be \"you\"."}
+            </p>
+          </div>
         </div>
 
         <div className="sub">

@@ -83,6 +83,10 @@ describe("characters and cards", () => {
     expect((await r.listStories())[0]!.thoughtsFocus).toBe("Odile");
     await r.updateStory(story.id, { thoughtsFocus: "" });
     expect((await r.listStories())[0]!.thoughtsFocus).toBe("");
+    expect(story.mainPov).toBe("third");
+    expect((await r.listStories())[0]!.mainPov).toBe("third");
+    await r.updateStory(story.id, { mainPov: "first" });
+    expect((await r.listStories())[0]!.mainPov).toBe("first");
   });
 
   it("keeps Forms: the character's, the story's picks, and each reply's", async () => {

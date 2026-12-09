@@ -4,7 +4,7 @@ import { impersonateCue, IMPERSONATE_OVERRIDE_THIRD, IMPERSONATE_SYSTEM, IMPERSO
 import { fillMacros } from "./macros";
 import { narratorCharacter } from "./narrator";
 import { buildPrompt, type PromptInput } from "./promptBuilder";
-import { effectiveMainPov, EVERYONE_THIRD, MAIN_FIRST, MAIN_THIRD, mainPovLocked, povSection, USER_SECOND, USER_THIRD, userPov } from "./pov";
+import { effectiveMainPov, EVERYONE_THIRD, MAIN_FIRST, MAIN_THIRD, mainPovLocked, POV_WINS, povSection, USER_SECOND, USER_THIRD, userPov } from "./pov";
 
 const char = (id: string, name: string): Character => ({
   id,
@@ -56,8 +56,8 @@ describe("point of view rules", () => {
     expect(userPov(false)).toBe("third");
   });
   it("names both in one short section", () => {
-    expect(povSection({ main: "first", locked: false, user: "second" })).toBe(`## Point of view\n${MAIN_FIRST}\n${USER_SECOND}`);
-    expect(povSection({ main: "first", locked: true, user: "third" })).toBe(`## Point of view\n${EVERYONE_THIRD}\n${USER_THIRD}`);
+    expect(povSection({ main: "first", locked: false, user: "second" })).toBe(`## Point of view\n${MAIN_FIRST}\n${USER_SECOND}\n${POV_WINS}`);
+    expect(povSection({ main: "first", locked: true, user: "third" })).toBe(`## Point of view\n${EVERYONE_THIRD}\n${USER_THIRD}\n${POV_WINS}`);
   });
 });
 

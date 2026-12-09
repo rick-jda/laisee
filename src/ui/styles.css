@@ -521,7 +521,8 @@ button.cat-toggle:focus-visible { outline: 2px solid var(--accent); outline-offs
 .pov-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .pov-label { color: var(--muted); }
 .pov-fixed { padding: 2px 4px; font-size: 12px; white-space: nowrap; }
-.pov .small-select { max-width: 13em; }
+.pov-label { flex: 1; }
+.pov .small-select { flex: none; }
 .pov p { margin: 0; }
 .chronicle { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
 .chronicle li { border-left: 2px solid var(--border); padding-left: 8px; }

@@ -53,6 +53,12 @@ The view itself, sprites, lighting, fades, framing, the stage-change pause, the 
 - **More sprite lighting.** A soft fade when the lighting changes (a relit sprite switches at once today), lighting from a side (a gradient across the sprite for a fire on the left), and letting the model or a time-of-day setting nudge it ("dusk" warms and darkens every location).
 - **Background removal.** Draw Things draws sprites on a plain background; cut it out automatically so sprites stand in the scene without a box behind them.
 
+### Location travel and title cards
+
+- **Travel transition fix.** Moving to a new location is still buggy: the location's picture pops up mid-reply, behind the character sprites. Instead, when the move starts, briefly fade out every character sprite while the travel reply describes the move. The new location's picture fades in slowly and pans with a Ken Burns effect while the typewriter text fills in. Only after the text finishes and the player can send again do the sprites fade back in, with the new location's lighting already applied. (Builds on the "Move to X?" travel reply, the stage-change pause, sprite fades, per-location lighting and typewriter text.)
+- **Location title cards.** While the sprites are faded out during a move, show a title card announcing the new location, either just before the travel reply starts or just after it ends. A setting on each location card, off by default, also shows the location's description in a small font with the title card.
+- **Title card styles.** Several font and look choices for title cards, at least a minimalist modern style and an old fantasy style.
+
 ## RPG mode
 
 The RPG view, model-offered choices, the write-in and the shared stage controls are built. Still to come:

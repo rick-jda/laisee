@@ -196,6 +196,7 @@ export function CampaignIdRow() {
           </button>
         </div>
       )}
+      <SagaLinks storyId={story.id} prequelId={story.prequelId} />
       {editing !== null && (live || problem) ? (
         <p className="field-note warn-text">{live || problem}</p>
       ) : editing !== null && normalizeCampaignId(editing) !== editing.trim() && normalizeCampaignId(editing) ? (
@@ -208,5 +209,36 @@ export function CampaignIdRow() {
         </p>
       )}
     </div>
+  );
+}
+
+/** "Sequel to …" and "Continued in …" under the campaign ID, each opening that story. */
+function SagaLinks({ storyId, prequelId }: { storyId: string; prequelId: string | null }) {
+  const stories = useStore((s) => s.stories);
+  const prequel = prequelId ? stories.find((s) => s.id === prequelId) : undefined;
+  const sequels = stories.filter((s) => s.prequelId === storyId).sort((a, b) => a.createdAt - b.createdAt);
+  if (!prequel && !sequels.length) return null;
+  const open = (id: string) => void useStore.getState().openStory(id);
+  return (
+    <>
+      {prequel && (
+        <div className="campaign-saga">
+          <span className="muted">Sequel to</span>
+          <button className="small-btn" title={`Open "${prequel.title}" (${prequel.campaignId})`} onClick={() => open(prequel.id)}>
+            {prequel.title || "Untitled"}
+          </button>
+        </div>
+      )}
+      {sequels.length > 0 && (
+        <div className="campaign-saga">
+          <span className="muted">Continued in</span>
+          {sequels.map((s) => (
+            <button key={s.id} className="small-btn" title={`Open "${s.title}" (${s.campaignId})`} onClick={() => open(s.id)}>
+              {s.title || "Untitled"}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

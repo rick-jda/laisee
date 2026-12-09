@@ -15,6 +15,7 @@
 import { addCampaignTo, detailsFor, normalizeCampaignId, type CampaignDetail } from "./campaignDetails";
 import { outdatedIds, type ChronicleEntry } from "./chronicle";
 import { matchesKeywords } from "./keywords";
+import { fillMacros } from "./macros";
 import type { CardType } from "./cards/types";
 import type { ChatTurn } from "./types";
 
@@ -52,6 +53,8 @@ export interface SequelSource {
   /** The original's campaign ID. */
   campaignId: string;
   playerName: string;
+  /** The story's main character, whom {{char}} means in a card's text. */
+  mainName?: string;
   /** The running recap of the branch the sequel follows, or empty. */
   recap: string;
   /** Chronicle entries along that branch, oldest first. */
@@ -143,14 +146,16 @@ export function sequelDetailTurns(s: SequelSubject, src: SequelSource, sequelTit
     `If nothing in the story involved or changed it, reply with the single word ${NOTHING_CHANGED}.`,
     "Reply with the details only.",
   ].join("\n");
-  const own = detailsFor(s.campaignDetails, src.campaignId);
+  // {{char}} in a character's own text is them; on a card it's the story's main character.
+  const fill = (t: string) => fillMacros(t, { char: s.kind === "character" ? s.name : src.mainName || "the main character", user: src.playerName || "the player" });
+  const own = detailsFor(s.campaignDetails, src.campaignId).map(fill);
   const ending = endingOf(src.messages);
   const user = [
     `${s.kind === "character" ? "Character" : "Card"}: ${s.name}`,
     `Player character: ${src.playerName || "the player"}`,
     "",
     "Its description:",
-    s.text.trim() || "(none)",
+    fill(s.text).trim() || "(none)",
     ...(own.length ? ["", `Already true of it in "${src.title}":`, ...own] : []),
     "",
     "Story recap:",
@@ -218,4 +223,42 @@ export function sequelTitle(title: string): string {
   const n = t.match(/^(.*\S)\s+(\d+)$/);
   if (n) return `${n[1]} ${Number(n[2]) + 1}`;
   return `${t} II`;
+}
+
+/**
+ * Everyone and everything the sequel carries over, in the order the player
+ * reviews them: main characters, the player's character, side characters,
+ * then the attached cards by type. The Narrator and side characters' cast
+ * cards (which stand for characters already listed) are left out.
+ */
+export function sequelSubjects(input: {
+  mainId: string | null;
+  playerId: string | null;
+  cast: { characterId: string; role?: "main" }[];
+  characters: { id: string; name: string; description: string; side?: string; campaignDetails?: CampaignDetail[] }[];
+  /** The original's attached cards. */
+  cards: { id: string; type: CardType; title: string; content: string; keywords: string[]; cast?: boolean; campaignDetails?: CampaignDetail[] }[];
+  isNarrator: (id: string) => boolean;
+}): SequelSubject[] {
+  const out: SequelSubject[] = [];
+  const seen = new Set<string>();
+  const person = (id: string | null, role: SequelRole) => {
+    if (!id || seen.has(id) || input.isNarrator(id)) return;
+    const c = input.characters.find((x) => x.id === id);
+    if (!c) return;
+    seen.add(id);
+    out.push({ id, kind: "character", name: c.name, text: c.description.trim() || c.side?.trim() || "", role, ...(c.campaignDetails?.length ? { campaignDetails: c.campaignDetails } : {}) });
+  };
+  person(input.mainId, "main");
+  for (const e of input.cast) if (e.role === "main") person(e.characterId, "main");
+  person(input.playerId, "player");
+  for (const e of input.cast) if (e.role !== "main") person(e.characterId, "side");
+  const order: CardType[] = ["premise", "location", "lore", "item", "custom", "rule", "genre"];
+  const cards = input.cards.filter((c) => !c.cast && c.type !== "npc" && !seen.has(c.id));
+  for (const type of order)
+    for (const c of cards.filter((x) => x.type === type)) {
+      seen.add(c.id);
+      out.push({ id: c.id, kind: c.type, name: c.title, text: c.content, keywords: c.keywords, ...(c.campaignDetails?.length ? { campaignDetails: c.campaignDetails } : {}) });
+    }
+  return out;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChronicleEntry } from "./chronicle";
-import { alwaysFilled, cleanSequelDetail, endingOf, entriesAbout, needsSequelDetail, NOTHING_CHANGED, SEQUEL_DETAIL_LIMIT, SEQUEL_ENDING_CHARS, sequelDetailTurns, sequelTitle, withSequelDetail, type SequelSource, type SequelSubject } from "./sequel";
+import { alwaysFilled, sequelSubjects, cleanSequelDetail, endingOf, entriesAbout, needsSequelDetail, NOTHING_CHANGED, SEQUEL_DETAIL_LIMIT, SEQUEL_ENDING_CHARS, sequelDetailTurns, sequelTitle, withSequelDetail, type SequelSource, type SequelSubject } from "./sequel";
 
 const entry = (id: string, summary: string, more: Partial<ChronicleEntry> = {}): ChronicleEntry => ({
   id,
@@ -77,6 +77,12 @@ describe("sequelDetailTurns", () => {
     expect(user!.content).toContain("How the story ended:\nAsh: We did it.\n\nMira Vale: The bell rings again.");
   });
 
+  it("writes {{char}} and {{user}} out: the character itself, or on a card the main character", () => {
+    const user = (x: SequelSubject) => sequelDetailTurns(x, src({ mainName: "Wren" }), "")[1]!.content;
+    expect(user({ ...mira, text: "{{char}} owes {{user}}." })).toContain("Mira Vale owes Ash.");
+    expect(user({ ...guild, text: "{{char}} once ran it." })).toContain("Wren once ran it.");
+  });
+
   it("names a character's role", () => {
     expect(sequelDetailTurns({ ...mira, role: "player" }, src(), "")[0]!.content).toContain("the character the player plays");
     expect(sequelDetailTurns({ ...mira, role: "side" }, src(), "")[0]!.content).toContain("a side character");
@@ -123,5 +129,28 @@ describe("sequelTitle", () => {
     expect(sequelTitle("The Drowned Bell II")).toBe("The Drowned Bell III");
     expect(sequelTitle("Salvage Run 2")).toBe("Salvage Run 3");
     expect(sequelTitle("")).toBe("Untitled II");
+  });
+});
+
+describe("sequelSubjects", () => {
+  it("lists mains, the player, side characters, then cards by type, without the Narrator or cast cards", () => {
+    const ch = (id: string, name: string) => ({ id, name, description: `${name}.` });
+    const card = (id: string, type: "lore" | "location" | "premise" | "npc", cast = false) => ({ id, type, title: id, content: "", keywords: [], ...(cast ? { cast } : {}) });
+    const out = sequelSubjects({
+      mainId: "narr",
+      playerId: "p",
+      cast: [{ characterId: "s" }, { characterId: "m2", role: "main" }],
+      characters: [ch("narr", "Narrator"), ch("p", "Ash"), ch("s", "Hobb"), ch("m2", "Mira")],
+      cards: [card("lore1", "lore"), card("loc1", "location"), card("s", "npc", true), card("pr", "premise")],
+      isNarrator: (id) => id === "narr",
+    });
+    expect(out.map((s) => [s.id, s.kind, s.role ?? ""])).toEqual([
+      ["m2", "character", "main"],
+      ["p", "character", "player"],
+      ["s", "character", "side"],
+      ["pr", "premise", ""],
+      ["loc1", "location", ""],
+      ["lore1", "lore", ""],
+    ]);
   });
 });

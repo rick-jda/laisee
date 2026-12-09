@@ -415,7 +415,7 @@ export function ChatView() {
   );
 }
 
-/** The "⋮" menu: less-used story actions (inspecting the prompt, exporting). */
+/** The "⋮" menu: less-used story actions (inspecting the prompt, creating a sequel, exporting). */
 function MoreMenu({ onInspect }: { onInspect: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -447,7 +447,7 @@ function MoreMenu({ onInspect }: { onInspect: () => void }) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="More actions"
-        title={open ? undefined : "More: inspect prompt, export"}
+        title={open ? undefined : "More: inspect prompt, create sequel, export"}
       >
         <MoreIcon />
       </button>
@@ -456,6 +456,20 @@ function MoreMenu({ onInspect }: { onInspect: () => void }) {
           <button role="menuitem" onClick={() => run(onInspect)}>
             Inspect prompt
             <span className="muted">Exactly what the model is sent</span>
+          </button>
+          <button
+            role="menuitem"
+            onClick={() =>
+              run(() => {
+                const st = useStore.getState();
+                // A sequel already being prepared from this story is reopened, not started again.
+                if (st.sequel && st.sequel.originalId === st.activeStoryId) st.setView({ name: "sequel" });
+                else void st.startSequel();
+              })
+            }
+          >
+            Create sequel…
+            <span className="muted">A new story that continues this one</span>
           </button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" onClick={() => run(() => void exportStory("md"))}>

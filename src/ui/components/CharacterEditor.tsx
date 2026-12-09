@@ -1,3 +1,4 @@
+import { CORE_POSES, hasCoreSprites } from "../../core/coreSprites";
 import { useRef, useState } from "react";
 import { exportCharacterPng, toCardJson } from "../../core/cards/characterCard";
 import { bytesToDataUrl } from "../../core/cards/png";
@@ -191,12 +192,16 @@ export function CharacterEditor({ id }: { id: string | null }) {
                   if (await save()) setView({ name: "sprites", id: c.id });
                 }}
               >
-                {c.sprite || c.sprites?.length ? "Edit sprites" : "Add sprites"}
+                {c.sprite || c.sprites?.length || hasCoreSprites(c.coreSprites) ? "Edit sprites" : "Add sprites"}
               </button>
             </div>
-            {c.sprite || c.sprites?.length ? (
+            {c.sprite || c.sprites?.length || hasCoreSprites(c.coreSprites) ? (
               <div className="expressions-strip sprites-strip">
-                {[...(c.sprite ? [{ name: "main", image: c.sprite }] : []), ...(c.sprites ?? [])].slice(0, 12).map((e, i) => (
+                {[
+                  ...(c.sprite ? [{ name: "neutral", image: c.sprite }] : []),
+                  ...CORE_POSES.flatMap((p) => (c.coreSprites?.[p] ? [{ name: p, image: c.coreSprites[p]!.image }] : [])),
+                  ...(c.sprites ?? []),
+                ].slice(0, 12).map((e, i) => (
                   <span key={i} className="expressions-chip" title={e.name}>
                     <img src={e.image} alt="" />
                     <code>{e.name}</code>
@@ -204,7 +209,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
                 ))}
               </div>
             ) : (
-              <p className="field-note">Full-body pictures for the Visual Novel view, picked by the same keywords as expressions.</p>
+              <p className="field-note">Full-body pictures for the Visual Novel view: Core Sprites (Neutral and fixed poses such as Attack) and mood sprites picked by the same keywords as expressions.</p>
             )}
           </div>
         )}

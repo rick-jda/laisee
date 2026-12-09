@@ -1,3 +1,4 @@
+import { hasCoreSprites, parseCoreSprites } from "../../core/coreSprites";
 import { SideField } from "./SideField";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Character, CharacterForm, Expression } from "../../core/cards/types";
@@ -200,7 +201,7 @@ function FormCard(props: {
             Expressions{own(f.expressions) || f.avatar ? ` (${own(f.expressions) + (f.avatar ? 1 : 0)} own)` : ""}
           </button>
           <button className="small-btn" onClick={() => props.openPictures("sprites")}>
-            Sprites{own(f.sprites) || f.sprite ? ` (${own(f.sprites) + (f.sprite ? 1 : 0)} own)` : ""}
+            Sprites{own(f.sprites) || f.sprite || hasCoreSprites(f.coreSprites) ? ` (${own(f.sprites) + (f.sprite ? 1 : 0) + Object.keys(parseCoreSprites(f.coreSprites)).length} own)` : ""}
           </button>
           <button
             className="small-btn"

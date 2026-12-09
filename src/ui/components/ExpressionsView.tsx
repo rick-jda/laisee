@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import type { CharacterForm, Expression } from "../../core/cards/types";
+import type { CharacterForm, CoreSprite, CoreSprites, Expression } from "../../core/cards/types";
+import { CORE_POSE_INFO, CORE_POSES, formCore, isCorePose, parseCoreSprites, withPose, type CorePose } from "../../core/coreSprites";
 import { cleanAlso, EXPRESSION_NAME_LIMIT, expressionKeyword, findExpression, MAX_EXPRESSIONS, NO_IMAGE, shownImage } from "../../core/expressions";
 import { importNotice, importPictures } from "../../core/formImport";
 import { formLooks, namedForms, standsAlone } from "../../core/forms";
@@ -59,7 +60,7 @@ export function ExpressionsView({
   // A persona or a location works like a character here: a name, a main picture and keyword pictures.
   const owner =
     ownCharacter ??
-    (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [], sprite: ownPersona.sprite, sprites: ownPersona.sprites, spriteFrame: ownPersona.spriteFrame }) ??
+    (ownPersona && { id: ownPersona.id, name: ownPersona.name, avatar: ownPersona.avatar ?? "", expressions: ownPersona.expressions ?? [], sprite: ownPersona.sprite, sprites: ownPersona.sprites, spriteFrame: ownPersona.spriteFrame, coreSprites: ownPersona.coreSprites }) ??
     (ownCard && { id: ownCard.id, name: ownCard.title, avatar: ownCard.avatar ?? "", expressions: ownCard.expressions ?? [], sprite: ownCard.sprite, sprites: ownCard.sprites, spriteFrame: ownCard.spriteFrame });
   // On the Sprites page the main picture is the main sprite and the list is the sprite variants.
   const base = owner && (sprites ? { id: owner.id, name: owner.name, avatar: owner.sprite ?? "", expressions: owner.sprites ?? [] } : owner);
@@ -78,7 +79,10 @@ export function ExpressionsView({
   // Location pictures are scenery shown wide in the Scene pane, so they're kept larger than portraits.
   const side = location ? PLACE_SIDE : sprites ? SPRITE_SIDE : undefined;
   const itemWord = location ? "variant" : sprites ? "sprite" : "expression";
-  const mainTitle = location ? "Main image" : sprites ? "Main sprite" : "Main portrait";
+  // On the Sprites page the main sprite is the Neutral core sprite.
+  // NPC cards (from before NPCs were Characters) keep a plain main sprite and no core poses.
+  const coreOn = sprites && !npc;
+  const mainTitle = location ? "Main image" : coreOn ? "Neutral sprite" : sprites ? "Main sprite" : "Main portrait";
   const mainLabel = mainTitle.toLowerCase();
   const [list, setList] = useState<Expression[]>(() => character?.expressions ?? []);
   // Keywords as typed, until the field loses focus and the engine tidies them.
@@ -92,6 +96,8 @@ export function ExpressionsView({
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceAt = useRef<number>(-1);
   const portraitInput = useRef<HTMLInputElement>(null);
+  const poseInput = useRef<HTMLInputElement>(null);
+  const poseAt = useRef<CorePose | null>(null);
   const [portraitOver, setPortraitOver] = useState(false);
   const [redraw, setRedraw] = useState<{ target: PictureTarget; n: number } | null>(null);
   // The sprite whose framing preview is open: "main" or "v<index>".
@@ -160,6 +166,19 @@ export function ExpressionsView({
     setBusy(true);
     try {
       const r = await addImageFiles(list, files, character.name, side);
+      // On the Sprites page a file named after a core pose ("attack.png") fills that pose, not a mood.
+      const known = new Set(list.map((e) => expressionKeyword(e.name)));
+      const poses = coreOn ? r.next.filter((e) => !known.has(expressionKeyword(e.name)) && (isCorePose(expressionKeyword(e.name)) || expressionKeyword(e.name) === "neutral")) : [];
+      if (poses.length) {
+        r.next = r.next.filter((e) => !poses.includes(e));
+        r.added -= poses.length;
+        for (const e of poses) {
+          const k = expressionKeyword(e.name);
+          if (k === "neutral") await setPortrait(e.image);
+          else if (isCorePose(k)) await savePose(k, { image: e.image });
+        }
+        setNotice(`Set the ${poses.map((e) => CORE_POSE_INFO[expressionKeyword(e.name) as CorePose | "neutral"].label).join(", ")} core sprite${poses.length === 1 ? "" : "s"}.`);
+      }
       if (r.added || r.replaced.length) {
         await persist(r.next);
         const parts = [r.added ? `Added ${r.added} ${itemWord}${r.added === 1 ? "" : "s"}` : "", r.replaced.length ? `replaced ${r.replaced.join(", ")}` : ""].filter(Boolean);
@@ -211,6 +230,39 @@ export function ExpressionsView({
     if (ownPersona) await savePersona({ ...ownPersona, avatar });
     else if (ownCard) await saveCard({ ...ownCard, avatar: avatar || undefined });
     else if (ownCharacter) await saveCharacter({ ...ownCharacter, avatar });
+  };
+
+  /** The core poses saved for what this page edits (a Form's own only), read fresh. */
+  const freshCore = (): CoreSprites => {
+    const st = useStore.getState();
+    if (formId) return parseCoreSprites(st.characters.find((c) => c.id === id)?.forms?.find((f) => f.id === formId)?.coreSprites);
+    if (ownPersona) return parseCoreSprites(st.personas.find((x) => x.id === id)?.coreSprites);
+    return parseCoreSprites(st.characters.find((x) => x.id === id)?.coreSprites);
+  };
+  /** Saves the whole core set. */
+  const saveCore = async (core: CoreSprites) => {
+    if (formId) {
+      await saveForm({ coreSprites: core });
+      return;
+    }
+    const st = useStore.getState();
+    const p = ownPersona && st.personas.find((x) => x.id === id);
+    const c = ownCharacter && st.characters.find((x) => x.id === id);
+    if (p) await savePersona({ ...p, coreSprites: core });
+    else if (c) await saveCharacter({ ...c, coreSprites: core });
+  };
+  /** Sets (or with null, clears) one core pose, keeping its framing unless a new one is given. */
+  const savePose = async (pose: CorePose, sprite: CoreSprite | null) => saveCore(withPose(freshCore(), pose, sprite));
+  const replacePose = async (pose: CorePose, file: File | undefined) => {
+    if (!file) return;
+    try {
+      const image = await imageFromFile(file, side);
+      const was = freshCore()[pose];
+      await savePose(pose, { ...(was ?? {}), image });
+      setNotice(`${CORE_POSE_INFO[pose].label} sprite ${was ? "changed" : "set"}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const replacePortrait = async (file: File | undefined) => {
@@ -297,6 +349,11 @@ export function ExpressionsView({
       : parseFrame(ownPersona ? ownPersona.spriteFrame : ownCard ? ownCard.spriteFrame : ownCharacter?.spriteFrame);
   const frameNote = (key: string): string => {
     if (key === "main") return describeFrame(mainFrameNow);
+    if (key.startsWith("c:")) {
+      const own = parseOwnFrame(ownCore[key.slice(2) as CorePose]?.frame);
+      if (own) return describeFrame(own);
+      return mainFrameNow ? `Like Neutral: ${describeFrame(mainFrameNow)}` : describeFrame(null);
+    }
     const own = parseOwnFrame(list[Number(key.slice(1))]?.frame);
     if (own) return describeFrame(own);
     return mainFrameNow ? `Like the main sprite: ${describeFrame(mainFrameNow)}` : describeFrame(null);
@@ -304,16 +361,22 @@ export function ExpressionsView({
   /** Saves a sprite's framing. For a variant, null drops its own so it follows the main sprite again. */
   const saveFrame = async (key: string, frame: SpriteFrame | null) => {
     await saveFrameQuiet(key, frame);
-    setNotice(frame ? "Framing saved." : key === "main" ? "Framing removed." : "Now framed like the main sprite.");
+    setNotice(frame ? "Framing saved." : key === "main" ? "Framing removed." : `Now framed like the ${mainLabel}.`);
   };
   /** One framing for the main sprite and every variant: the variants drop their own and follow the main sprite. */
   const saveFrameAll = async (frame: SpriteFrame) => {
     await persist(list.map((e) => ({ ...e, frame: undefined })));
+    const core = freshCore();
+    if (CORE_POSES.some((p) => core[p]?.frame)) await saveCore(Object.fromEntries(Object.entries(core).map(([p, c]) => [p, { image: c.image }])));
     await saveFrameQuiet("main", frame);
     setNotice(`Framing saved for all ${character.name}'s sprites.`);
   };
   const saveFrameQuiet = async (key: string, frame: SpriteFrame | null) => {
-    if (key !== "main") {
+    if (key.startsWith("c:")) {
+      const pose = key.slice(2) as CorePose;
+      const was = freshCore()[pose];
+      if (was) await savePose(pose, { image: was.image, ...(frame ? { frame } : {}) });
+    } else if (key !== "main") {
       const at = Number(key.slice(1));
       await persist(list.map((e, i) => (i === at ? { ...e, frame: frame ?? undefined } : e)));
     } else if (formId) await saveForm({ spriteFrame: parseFrame(frame) ?? undefined });
@@ -348,7 +411,17 @@ export function ExpressionsView({
         next.push(found ? { ...e, frame: autoFrame(found.box, found.aspect) } : e);
       }
       if (list.length) await persist(next);
-      const done = (mainImage ? 1 : 0) + list.filter((e) => shownImage(e.image)).length - missed.length;
+      const core = freshCore();
+      const framedCore: CoreSprites = {};
+      for (const pose of CORE_POSES) {
+        const c = core[pose];
+        if (!c) continue;
+        const found = await findFigure(c.image);
+        if (!found) missed.push(CORE_POSE_INFO[pose].label);
+        framedCore[pose] = found ? { image: c.image, frame: autoFrame(found.box, found.aspect) } : c;
+      }
+      if (Object.keys(core).length) await saveCore(framedCore);
+      const done = (mainImage ? 1 : 0) + list.filter((e) => shownImage(e.image)).length + Object.keys(core).length - missed.length;
       setNotice(
         `Auto-framed ${done} sprite${done === 1 ? "" : "s"}.` +
           (missed.length ? ` ${missed.join(", ")} ${missed.length === 1 ? "has" : "have"} no see-through background, so frame ${missed.length === 1 ? "it" : "them"} by hand.` : ""),
@@ -375,6 +448,9 @@ export function ExpressionsView({
   // On a Form's page: the default card's pictures this Form doesn't have its own of. A Form with a
   // main picture of its own borrows none: its missing moods show that main picture (see formLooks).
   const ownMain = formId && standsAlone(character.avatar);
+  // Core poses: this page's own, and (a Form without its own Neutral) the default form's it borrows.
+  const ownCore: CoreSprites = coreOn ? parseCoreSprites(formId ? ownForm?.coreSprites : (ownCharacter ?? ownPersona)?.coreSprites) : {};
+  const shownCore: CoreSprites = coreOn && formId ? formCore(ownForm?.coreSprites, ownForm?.sprite, ownCharacter?.coreSprites) : ownCore;
   const borrows = !!formId && !ownMain;
   const ownKeys = new Set(list.map((e) => expressionKeyword(e.name)));
   const inheritedKeys = new Set((borrows ? (base?.expressions ?? []) : []).map((e) => expressionKeyword(e.name)).filter(Boolean));
@@ -387,13 +463,14 @@ export function ExpressionsView({
 
   /** The framing preview for the sprite picked with its Frame button. */
   const framingDialog = () => {
-    const at = framing === "main" ? -1 : Number(framing!.slice(1));
-    const item = at >= 0 ? list[at] : undefined;
+    const pose = framing!.startsWith("c:") ? (framing!.slice(2) as CorePose) : null;
+    const at = framing === "main" || pose ? -1 : Number(framing!.slice(1));
+    const item = pose ? ownCore[pose] && { name: pose, image: ownCore[pose]!.image, frame: ownCore[pose]!.frame } : at >= 0 ? list[at] : undefined;
     const mainImage = shownImage(character.avatar) || (formId ? shownImage(base?.avatar) : "");
     const image = item ? shownImage(item.image) : shownImage(character.avatar);
     if (!image) return null;
     const compares: FrameCompare[] = [
-      ...(item && mainImage ? [{ key: "main", label: `${character.name}'s main sprite`, image: mainImage, frame: mainFrameNow }] : []),
+      ...(item && mainImage ? [{ key: "main", label: `${character.name}'s Neutral sprite`, image: mainImage, frame: mainFrameNow }] : []),
       ...(allCharacters ?? [])
         .filter((c) => c.id !== id && shownImage(c.sprite))
         .map((c) => ({ key: `c:${c.id}`, label: c.name, image: c.sprite!, frame: parseFrame(c.spriteFrame) })),
@@ -407,23 +484,24 @@ export function ExpressionsView({
       <SpriteFraming
         key={framing}
         name={character.name}
-        label={item ? `“${expressionKeyword(item.name) || "sprite"}” sprite` : "main sprite"}
+        label={pose ? `${CORE_POSE_INFO[pose].label} sprite` : item ? `“${expressionKeyword(item.name) || "sprite"}” sprite` : "Neutral sprite"}
         image={image}
         value={item ? frameFor({ spriteFrame: mainFrameNow ?? undefined }, item) : mainFrameNow}
         follows={item ? !parseOwnFrame(item.frame) : undefined}
         compares={compares}
         onSave={(f) => void saveFrame(framing!, f)}
-        onSaveAll={list.some((e) => shownImage(e.image)) ? (f) => void saveFrameAll(f) : undefined}
+        onSaveAll={list.some((e) => shownImage(e.image)) || Object.keys(ownCore).length ? (f) => void saveFrameAll(f) : undefined}
         onClose={() => setFraming(null)}
       />
     );
   };
 
   // "Import from another form": a character with Forms can copy pictures between its default form and its Forms.
-  const formPictures = (f: { avatar?: string; expressions?: Expression[]; sprite?: string; sprites?: Expression[]; spriteFrame?: SpriteFrame }) => ({
+  const formPictures = (f: { avatar?: string; expressions?: Expression[]; sprite?: string; sprites?: Expression[]; spriteFrame?: SpriteFrame; coreSprites?: CoreSprites }) => ({
     main: (sprites ? f.sprite : f.avatar) ?? "",
     list: (sprites ? f.sprites : f.expressions) ?? [],
     frame: f.spriteFrame,
+    core: sprites ? parseCoreSprites(f.coreSprites) : {},
   });
   const importSources: ImportSource[] =
     ownCharacter && namedForms(ownCharacter).length
@@ -436,7 +514,8 @@ export function ExpressionsView({
           id: x.id,
           label: x.label,
           items: [
-            ...(x.main ? [{ key: "main", label: mainTitle, image: shownImage(x.main), note: `replaces this form's ${mainLabel}` }] : []),
+            ...(x.main ? [{ key: "main", label: sprites ? "Neutral (core)" : mainTitle, image: shownImage(x.main), note: `replaces this form's ${mainLabel}` }] : []),
+            ...CORE_POSES.filter((p) => x.core[p]).map((p) => ({ key: `c:${p}`, label: `${CORE_POSE_INFO[p].label} (core)`, image: x.core[p]!.image, note: ownCore[p] ? "replaces this form's" : undefined })),
             ...x.list.filter((e) => e.image).map((e, i) => ({ key: `v${i}`, label: expressionKeyword(e.name) || itemWord, image: shownImage(e.image), note: ownKeys.has(expressionKeyword(e.name)) ? "replaces this form's" : undefined })),
           ],
         }))
@@ -449,6 +528,12 @@ export function ExpressionsView({
     const picked = from.list.filter((e, i) => e.image && keys.includes(`v${i}`));
     const r = importPictures(list, picked);
     if (r.added || r.replaced) await persist(r.next);
+    const poses = CORE_POSES.filter((p) => from.core[p] && keys.includes(`c:${p}`));
+    if (poses.length) {
+      const core = freshCore();
+      for (const p of poses) core[p] = from.core[p]!;
+      await saveCore(core);
+    }
     const withMain = keys.includes("main") && !!from.main;
     if (withMain) {
       // The main picture, with its framing on the Sprites page. Read fresh, so the pictures just saved stay.
@@ -459,7 +544,8 @@ export function ExpressionsView({
         if (c) await saveCharacter({ ...c, ...patch });
       }
     }
-    setNotice(importNotice(r, itemWord, withMain ? `set the ${mainLabel}` : undefined));
+    const extra = [withMain ? `set the ${mainLabel}` : "", poses.length ? `set ${poses.length} core sprite${poses.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    setNotice(importNotice(r, itemWord, extra || undefined));
   };
 
   const onDrop = (e: DragEvent) => {
@@ -475,6 +561,253 @@ export function ExpressionsView({
       : sprites
         ? findSprite({ id: character.id, sprites: formId ? formLooks(list, character.avatar, base?.expressions) : list, expressions: formId ? formLooks(ownForm?.expressions, ownForm?.avatar, owner?.expressions) : (owner?.expressions ?? []) }, trial)
         : findExpression({ ...character, expressions: formId ? formLooks(list, character.avatar, base?.expressions) : list }, trial);
+
+  const mainCard = (
+    <li
+      className={`expression-card main ${portraitOver ? "over" : ""}`}
+      data-light-key="main"
+      onDragOver={(ev) => {
+        ev.preventDefault();
+        if (!portraitOver) setPortraitOver(true);
+      }}
+      onDragLeave={(ev) => {
+        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPortraitOver(false);
+      }}
+      onDrop={(ev) => {
+        // One image dropped here becomes the main portrait; anything else goes to the page.
+        setPortraitOver(false);
+        const files = Array.from(ev.dataTransfer.files);
+        if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        setDragging(false);
+        void replacePortrait(files[0]);
+      }}
+    >
+      <button
+        className="expression-img"
+        title={`${character.avatar ? "Replace" : "Choose"} the ${mainLabel} (or drop an image on it)`}
+        onClick={() => portraitInput.current?.click()}
+      >
+        {character.avatar === NO_IMAGE ? (
+          <span className="expression-empty">No image</span>
+        ) : character.avatar ? (
+          <img src={character.avatar} alt={mainTitle} />
+        ) : formId && shownImage(base?.avatar) ? (
+          <img className="inherited" src={base!.avatar} alt={`${mainTitle} (default)`} />
+        ) : (
+          <span className="expression-empty">+ Add {location ? "image" : sprites ? "sprite" : "portrait"}</span>
+        )}
+      </button>
+      <div className="expression-info">
+        <strong>
+                {coreOn ? "Neutral" : mainTitle}
+          {formId && !character.avatar ? <span className="pill">Default</span> : formId && character.avatar === NO_IMAGE ? <span className="pill">No image</span> : null}
+        </strong>
+        <span className="field-note">
+          {formId
+            ? !character.avatar
+              ? `Uses ${base?.name}'s ${mainLabel}. Click it or drop an image to give this form its own, or choose No image.`
+              : character.avatar === NO_IMAGE
+                ? `This form shows no ${mainLabel}${sprites ? "" : " (just the letter)"}, even though ${base?.name} has one.`
+                : `This form's own ${mainLabel}. Click the picture or drop an image on it to change it.`
+            : `${location ? "Shows when the scene arrives here and no variant is in view." : sprites ? "The everyday sprite: shows when no mood sprite matches, and for any pose with no picture." : "Shows when no keyword matches."} Click the picture or drop an image on it to change it.`}
+        </span>
+        <span className="expression-buttons">
+          {formId && character.avatar !== NO_IMAGE && (
+            <button className="ghost small-btn" onClick={() => void setPortrait(NO_IMAGE)} title={`Show no ${mainLabel} in this form, instead of ${base?.name}'s`}>
+              No image
+            </button>
+          )}
+          {character.avatar ? (
+            <button className={`ghost small-btn${formId ? "" : " remove"}`} onClick={() => void setPortrait("")} aria-label={formId ? `Use ${base?.name}'s ${mainLabel}` : `Remove the ${mainLabel}`}>
+              {formId ? "Use default" : "Remove"}
+            </button>
+          ) : null}
+          {frameButton("main", "the main sprite", !shownImage(character.avatar))}
+        </span>
+        {sprites && shownImage(character.avatar) && <span className="field-note frame-note">{frameNote("main")}</span>}
+        {lightSliders("main", "the main image")}
+      </div>
+    </li>
+  );
+  const variantCards = list.map((e, i) => {
+      const typed = keywordAt(i);
+      const key = expressionKeyword(typed);
+      const problem = !key ? "Needs a keyword" : (counts.get(key) ?? 0) > 1 ? "Used twice: the first one wins" : "";
+      return (
+        <li
+          key={i}
+          className="expression-card"
+          data-light-key={`v${i}`}
+          onDragOver={(ev) => ev.preventDefault()}
+          onDrop={(ev) => {
+            // One image dropped on a card replaces its picture; anything else goes to the page.
+            const files = Array.from(ev.dataTransfer.files);
+            if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            setDragging(false);
+            void replaceImage(i, files[0]);
+          }}
+        >
+          <div className="expression-main">
+            <button
+              className="expression-img"
+              title="Replace this picture (or drop an image on it)"
+              onClick={() => {
+                replaceAt.current = i;
+                replaceInput.current?.click();
+              }}
+            >
+              {e.image === NO_IMAGE && ownMain ? (
+                <img className="inherited" src={character.avatar} alt={`${key || itemWord}: the ${mainLabel}`} title={`Shows this form's ${mainLabel}`} />
+              ) : e.image === NO_IMAGE ? (
+                <span className="expression-empty">No image</span>
+              ) : (
+                <img src={e.image} alt={key || itemWord} />
+              )}
+            </button>
+            <div className="expression-info">
+              <label className="stack">
+                <span className="small muted">Keyword</span>
+                <input
+                  value={typed}
+                  maxLength={EXPRESSION_NAME_LIMIT * 2}
+                  placeholder={location ? "greattree" : "angry"}
+                  className={problem ? "invalid" : ""}
+                  onChange={(ev) => setDrafts({ ...drafts, [i]: ev.target.value })}
+                  onBlur={() => commitKeyword(i)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+                  }}
+                />
+              </label>
+              {problem ? (
+                <span className="field-note warn">{problem}</span>
+              ) : (
+                <span className="field-note">
+                  {typed !== key ? (
+                    <>
+                      Saved as <code>{key}</code>.{" "}
+                    </>
+                  ) : null}
+                  File name <code>{key}.{extOf(e.image)}</code>
+                </span>
+              )}
+              <span className="expression-buttons">
+                <button
+                  className="ghost small-btn"
+                  disabled={!key}
+                  title={`Draw this ${itemWord} again with Draw Things`}
+                  onClick={() => setRedraw({ target: { kind: "expression", name: key }, n: (redraw?.n ?? 0) + 1 })}
+                >
+                  Redraw
+                </button>
+                {e.image !== NO_IMAGE && !ownMain && (
+                  <button
+                    className="ghost small-btn"
+                    title={`Show no picture for ${key || `this ${itemWord}`}${formId ? "" : `, rather than the ${mainLabel}`}`}
+                    onClick={() => void persist(list.map((x, j) => (j === i ? { ...x, image: NO_IMAGE } : x)))}
+                  >
+                    No image
+                  </button>
+                )}
+                <button
+                  className={`ghost small-btn${formId && inheritedKeys.has(key) ? "" : " remove"}`}
+                  onClick={() => void persist(list.filter((_, j) => j !== i))}
+                  aria-label={formId && inheritedKeys.has(key) ? `Use ${base?.name}'s ${key}` : `Remove ${key || itemWord}`}
+                >
+                  {formId && inheritedKeys.has(key) ? "Use default" : "Remove"}
+                </button>
+                {frameButton(`v${i}`, key || "this sprite", !shownImage(e.image))}
+              </span>
+              {sprites && shownImage(e.image) && <span className="field-note frame-note">{frameNote(`v${i}`)}</span>}
+            </div>
+          </div>
+          <label className="stack expression-also">
+            <span className="small muted">Also matches</span>
+            <input
+              value={alsoAt(i)}
+              placeholder={location ? "other names, e.g. old oak" : (ALSO_EXAMPLES[key] ?? "other words, comma separated")}
+              onChange={(ev) => setAlsoDrafts({ ...alsoDrafts, [i]: ev.target.value })}
+              onBlur={() => commitAlso(i)}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+              }}
+              aria-label={`Other words that show ${key || `this ${itemWord}`}`}
+            />
+          </label>
+          {lightSliders(`v${i}`, key || "this variant")}
+        </li>
+      );
+    });
+
+  /** One core pose's card: its own picture, else (a Form) the default form's, else Neutral, faded. */
+  const poseCard = (pose: CorePose) => {
+    const info = CORE_POSE_INFO[pose];
+    const own = ownCore[pose];
+    const shown = shownCore[pose];
+    const neutral = shownImage(character.avatar) || (formId && !character.avatar ? shownImage(base?.avatar) : "");
+    const fromDefault = !!formId && !ownMain && !!parseCoreSprites(ownCharacter?.coreSprites)[pose];
+    return (
+      <li
+        key={pose}
+        className={`expression-card main core-pose ${own ? "" : "unset"}`}
+        onDragOver={(ev) => ev.preventDefault()}
+        onDrop={(ev) => {
+          const files = Array.from(ev.dataTransfer.files);
+          if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          setDragging(false);
+          void replacePose(pose, files[0]);
+        }}
+      >
+        <button
+          className="expression-img"
+          title={`${own ? "Replace" : "Choose"} the ${info.label} sprite (or drop an image on it)`}
+          onClick={() => {
+            poseAt.current = pose;
+            poseInput.current?.click();
+          }}
+        >
+          {own ? (
+            <img src={own.image} alt={info.label} />
+          ) : shown ? (
+            <img className="inherited" src={shown.image} alt={`${info.label} (default)`} />
+          ) : neutral ? (
+            <img className="inherited" src={neutral} alt={`${info.label}: shows Neutral`} />
+          ) : (
+            <span className="expression-empty">+ Add sprite</span>
+          )}
+        </button>
+        <div className="expression-info">
+          <strong>
+            {info.label}
+            {!own && <span className="pill">{shown ? "Default" : "Neutral"}</span>}
+          </strong>
+          <span className="field-note">
+            {info.hint}{" "}
+            {own
+              ? ""
+              : shown
+                ? `Uses ${base?.name}'s until this form has its own.`
+                : "No picture yet, so it shows Neutral."}
+          </span>
+          <span className="expression-buttons">
+            {own && (
+              <button className={`ghost small-btn${fromDefault ? "" : " remove"}`} onClick={() => void savePose(pose, null)} aria-label={fromDefault ? `Use ${base?.name}'s ${info.label} sprite` : `Remove the ${info.label} sprite`}>
+                {fromDefault ? "Use default" : "Remove"}
+              </button>
+            )}
+            {own && frameButton(`c:${pose}`, `the ${info.label} sprite`)}
+          </span>
+          {own && <span className="field-note frame-note">{frameNote(`c:${pose}`)}</span>}
+        </div>
+      </li>
+    );
+  };
 
   return (
     <section
@@ -517,6 +850,16 @@ export function ExpressionsView({
         accept="image/png,image/jpeg,image/webp"
         onChange={(e) => {
           void replacePortrait(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={poseInput}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={(e) => {
+          if (poseAt.current) void replacePose(poseAt.current, e.target.files?.[0]);
           e.target.value = "";
         }}
       />
@@ -618,7 +961,7 @@ export function ExpressionsView({
           />
         )}
 
-        {sprites && (shownImage(character.avatar) || list.some((e) => shownImage(e.image))) && (
+        {sprites && (shownImage(character.avatar) || list.some((e) => shownImage(e.image)) || Object.keys(ownCore).length > 0) && (
           <div className="auto-frame-all">
             <button onClick={() => void autoFrameAll()} disabled={autoAll} title="Centre every sprite, heads at the same height, feet on the floor">
               {autoAll ? "Framing…" : "Auto-frame all sprites"}
@@ -630,186 +973,32 @@ export function ExpressionsView({
           </div>
         )}
 
-        <ul className="expressions-list" ref={listRef}>
-          <li
-            className={`expression-card main ${portraitOver ? "over" : ""}`}
-            data-light-key="main"
-            onDragOver={(ev) => {
-              ev.preventDefault();
-              if (!portraitOver) setPortraitOver(true);
-            }}
-            onDragLeave={(ev) => {
-              if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPortraitOver(false);
-            }}
-            onDrop={(ev) => {
-              // One image dropped here becomes the main portrait; anything else goes to the page.
-              setPortraitOver(false);
-              const files = Array.from(ev.dataTransfer.files);
-              if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
-              ev.preventDefault();
-              ev.stopPropagation();
-              setDragging(false);
-              void replacePortrait(files[0]);
-            }}
-          >
-            <button
-              className="expression-img"
-              title={`${character.avatar ? "Replace" : "Choose"} the ${mainLabel} (or drop an image on it)`}
-              onClick={() => portraitInput.current?.click()}
-            >
-              {character.avatar === NO_IMAGE ? (
-                <span className="expression-empty">No image</span>
-              ) : character.avatar ? (
-                <img src={character.avatar} alt={mainTitle} />
-              ) : formId && shownImage(base?.avatar) ? (
-                <img className="inherited" src={base!.avatar} alt={`${mainTitle} (default)`} />
-              ) : (
-                <span className="expression-empty">+ Add {location ? "image" : sprites ? "sprite" : "portrait"}</span>
-              )}
-            </button>
-            <div className="expression-info">
-              <strong>
-                {mainTitle}
-                {formId && !character.avatar ? <span className="pill">Default</span> : formId && character.avatar === NO_IMAGE ? <span className="pill">No image</span> : null}
-              </strong>
-              <span className="field-note">
-                {formId
-                  ? !character.avatar
-                    ? `Uses ${base?.name}'s ${mainLabel}. Click it or drop an image to give this form its own, or choose No image.`
-                    : character.avatar === NO_IMAGE
-                      ? `This form shows no ${mainLabel}${sprites ? "" : " (just the letter)"}, even though ${base?.name} has one.`
-                      : `This form's own ${mainLabel}. Click the picture or drop an image on it to change it.`
-                  : `${location ? "Shows when the scene arrives here and no variant is in view." : "Shows when no keyword matches."} Click the picture or drop an image on it to change it.`}
-              </span>
-              <span className="expression-buttons">
-                {formId && character.avatar !== NO_IMAGE && (
-                  <button className="ghost small-btn" onClick={() => void setPortrait(NO_IMAGE)} title={`Show no ${mainLabel} in this form, instead of ${base?.name}'s`}>
-                    No image
-                  </button>
-                )}
-                {character.avatar ? (
-                  <button className={`ghost small-btn${formId ? "" : " remove"}`} onClick={() => void setPortrait("")} aria-label={formId ? `Use ${base?.name}'s ${mainLabel}` : `Remove the ${mainLabel}`}>
-                    {formId ? "Use default" : "Remove"}
-                  </button>
-                ) : null}
-                {frameButton("main", "the main sprite", !shownImage(character.avatar))}
-              </span>
-              {sprites && shownImage(character.avatar) && <span className="field-note frame-note">{frameNote("main")}</span>}
-              {lightSliders("main", "the main image")}
-            </div>
-          </li>
-          {list.map((e, i) => {
-            const typed = keywordAt(i);
-            const key = expressionKeyword(typed);
-            const problem = !key ? "Needs a keyword" : (counts.get(key) ?? 0) > 1 ? "Used twice: the first one wins" : "";
-            return (
-              <li
-                key={i}
-                className="expression-card"
-                data-light-key={`v${i}`}
-                onDragOver={(ev) => ev.preventDefault()}
-                onDrop={(ev) => {
-                  // One image dropped on a card replaces its picture; anything else goes to the page.
-                  const files = Array.from(ev.dataTransfer.files);
-                  if (files.length !== 1 || /\.zip$/i.test(files[0]!.name)) return;
-                  ev.preventDefault();
-                  ev.stopPropagation();
-                  setDragging(false);
-                  void replaceImage(i, files[0]);
-                }}
-              >
-                <div className="expression-main">
-                  <button
-                    className="expression-img"
-                    title="Replace this picture (or drop an image on it)"
-                    onClick={() => {
-                      replaceAt.current = i;
-                      replaceInput.current?.click();
-                    }}
-                  >
-                    {e.image === NO_IMAGE && ownMain ? (
-                      <img className="inherited" src={character.avatar} alt={`${key || itemWord}: the ${mainLabel}`} title={`Shows this form's ${mainLabel}`} />
-                    ) : e.image === NO_IMAGE ? (
-                      <span className="expression-empty">No image</span>
-                    ) : (
-                      <img src={e.image} alt={key || itemWord} />
-                    )}
-                  </button>
-                  <div className="expression-info">
-                    <label className="stack">
-                      <span className="small muted">Keyword</span>
-                      <input
-                        value={typed}
-                        maxLength={EXPRESSION_NAME_LIMIT * 2}
-                        placeholder={location ? "greattree" : "angry"}
-                        className={problem ? "invalid" : ""}
-                        onChange={(ev) => setDrafts({ ...drafts, [i]: ev.target.value })}
-                        onBlur={() => commitKeyword(i)}
-                        onKeyDown={(ev) => {
-                          if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
-                        }}
-                      />
-                    </label>
-                    {problem ? (
-                      <span className="field-note warn">{problem}</span>
-                    ) : (
-                      <span className="field-note">
-                        {typed !== key ? (
-                          <>
-                            Saved as <code>{key}</code>.{" "}
-                          </>
-                        ) : null}
-                        File name <code>{key}.{extOf(e.image)}</code>
-                      </span>
-                    )}
-                    <span className="expression-buttons">
-                      <button
-                        className="ghost small-btn"
-                        disabled={!key}
-                        title={`Draw this ${itemWord} again with Draw Things`}
-                        onClick={() => setRedraw({ target: { kind: "expression", name: key }, n: (redraw?.n ?? 0) + 1 })}
-                      >
-                        Redraw
-                      </button>
-                      {e.image !== NO_IMAGE && !ownMain && (
-                        <button
-                          className="ghost small-btn"
-                          title={`Show no picture for ${key || `this ${itemWord}`}${formId ? "" : `, rather than the ${mainLabel}`}`}
-                          onClick={() => void persist(list.map((x, j) => (j === i ? { ...x, image: NO_IMAGE } : x)))}
-                        >
-                          No image
-                        </button>
-                      )}
-                      <button
-                        className={`ghost small-btn${formId && inheritedKeys.has(key) ? "" : " remove"}`}
-                        onClick={() => void persist(list.filter((_, j) => j !== i))}
-                        aria-label={formId && inheritedKeys.has(key) ? `Use ${base?.name}'s ${key}` : `Remove ${key || itemWord}`}
-                      >
-                        {formId && inheritedKeys.has(key) ? "Use default" : "Remove"}
-                      </button>
-                      {frameButton(`v${i}`, key || "this sprite", !shownImage(e.image))}
-                    </span>
-                    {sprites && shownImage(e.image) && <span className="field-note frame-note">{frameNote(`v${i}`)}</span>}
-                  </div>
-                </div>
-                <label className="stack expression-also">
-                  <span className="small muted">Also matches</span>
-                  <input
-                    value={alsoAt(i)}
-                    placeholder={location ? "other names, e.g. old oak" : (ALSO_EXAMPLES[key] ?? "other words, comma separated")}
-                    onChange={(ev) => setAlsoDrafts({ ...alsoDrafts, [i]: ev.target.value })}
-                    onBlur={() => commitAlso(i)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
-                    }}
-                    aria-label={`Other words that show ${key || `this ${itemWord}`}`}
-                  />
-                </label>
-                {lightSliders(`v${i}`, key || "this variant")}
-              </li>
-            );
-          })}
-        </ul>
+        {coreOn ? (
+          <>
+            <section className="core-sprites" aria-labelledby="core-sprites-title">
+              <div className="core-head">
+                <h2 id="core-sprites-title">Core Sprites</h2>
+                <span className="pill core">Fixed poses</span>
+              </div>
+              <p className="muted small">
+                Essential poses every character can have. Neutral is the everyday sprite. A pose with no picture shows Neutral. Unlike mood sprites they aren't
+                picked by mood, so game modes can call on them by name. Drop a file named after a pose (<code>attack.png</code>) to fill it.
+              </p>
+              <ul className="expressions-list core-list" ref={listRef}>
+                {mainCard}
+                {CORE_POSES.map(poseCard)}
+              </ul>
+            </section>
+            <h2 className="mood-sprites-title">Mood sprites</h2>
+            <p className="muted small">Free-named sprites for moods and expressions, picked by the mood each reply shows (see below).</p>
+            <ul className="expressions-list">{variantCards}</ul>
+          </>
+        ) : (
+          <ul className="expressions-list" ref={listRef}>
+            {mainCard}
+            {variantCards}
+          </ul>
+        )}
         {ownMain && (base?.expressions ?? []).length > 0 && (
           <p className="muted small form-own-main">
             This form has its own {mainLabel}, so a mood it has no {itemWord} for (or one set to No image) shows that {mainLabel}, not {base?.name}'s {itemWord} for the same
@@ -869,7 +1058,7 @@ export function ExpressionsView({
             {location
               ? `No variants yet. ${character.name} always shows the main image.`
               : sprites
-                ? `No sprite variants yet. ${character.name} always shows the main sprite.`
+                ? `No mood sprites yet. ${character.name} always shows the Neutral sprite (or a core pose, once something calls for one).`
                 : `No expressions yet. ${character.name} always shows the main portrait.`}
           </p>
         )}
@@ -885,7 +1074,7 @@ export function ExpressionsView({
                   The mood you set or type for {character.name} in the chat header (Mood, then pick {character.name}), if one of its words is a sprite's keyword or
                   "also matches" word. The model's hidden tag only describes the story's own character, so an NPC's sprite changes when you set its mood.
                 </li>
-                <li>Otherwise, a close word ("amused" shows <code>happy</code>), then the main sprite.</li>
+                <li>Otherwise, a close word ("amused" shows <code>happy</code>), then the Neutral sprite.</li>
               </ol>
             ) : (
             <ol>
@@ -894,7 +1083,7 @@ export function ExpressionsView({
                 A sprite whose keyword or "also matches" word is in that mood wins.
               </li>
               <li>Otherwise, the sprite with the same keyword as the expression that mood shows, so an expression's "also matches" words work for its sprite too.</li>
-              <li>Otherwise, a close word ("amused" shows <code>happy</code>), then the main sprite.</li>
+              <li>Otherwise, a close word ("amused" shows <code>happy</code>), then the Neutral sprite.</li>
             </ol>
             )
           ) : location ? (
@@ -939,6 +1128,12 @@ export function ExpressionsView({
               </li>
               <li>Otherwise, the main portrait.</li>
             </ol>
+          )}
+          {coreOn && (
+            <p className="muted small">
+              Core Sprites aren't picked by mood: they're kept for game modes that call on a pose by name, such as an attack in RPG mode. Until one does, the
+              story shows the Neutral and mood sprites as above.
+            </p>
           )}
           {!location && (
           <>

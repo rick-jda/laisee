@@ -53,6 +53,10 @@ The view itself, sprites, lighting, fades, framing, the stage-change pause, the 
 - **Sliding on stage.** When someone steps on or off, the others jump to their new places; let them slide there.
 - **More sprite lighting.** A soft fade when the lighting changes (a relit sprite switches at once today), lighting from a side (a gradient across the sprite for a fire on the left), and letting the model or a time-of-day setting nudge it ("dusk" warms and darkens every location).
 - **Background removal.** Draw Things draws sprites on a plain background; cut it out automatically so sprites stand in the scene without a box behind them.
+- **Core Sprites in play.** The Core Sprites (Neutral, Ready, Action, Attack, Defend, Injured, Defeated, Dying) are built as data and on the Sprites page, but nothing shows a pose other than Neutral yet. Still to come:
+  - **Engine triggers in RPG mode.** Deterministic actions call poses by name: a character who attacks shows Attack; the one attacked flashes Injured unless they were Defending (then Defend); Ready before a fight, Action mid-move, Defeated and Dying as a fight ends. Tied to the RPG systems below.
+  - **Genre reinterpretation.** The same fixed slots read differently per mode, such as a dating-sim mode where Attack is a flirty move (flaunting, showing off an outfit), Defend hides their face or modesty, and Injured is a blush or flustered pose. The poses keep their names; each mode says what they mean.
+  - **Poses from the model.** Possibly let the model name a pose in its hidden tag, like the expression tag, for stories without game mechanics.
 
 ## RPG mode
 

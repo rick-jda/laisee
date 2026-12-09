@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Character } from "./cards/types";
-import { coreJson, coreSpriteLook, formCore, parseCoreSprites, withPose } from "./coreSprites";
+import { coreJson, coreSpriteLook, formCore, keywordPoses, parseCoreSprites, withPose } from "./coreSprites";
+import { faceNames, findSprite, hasSprites, spriteLookByMood } from "./sprites";
 import { NO_IMAGE } from "./expressions";
 import { withForm } from "./forms";
 import { npcLooks } from "./npcLink";
@@ -67,5 +68,39 @@ describe("core sprites", () => {
     } satisfies Character;
     const card = castCard({ characterId: "c2", activation: "keyword", keywords: [], priority: 0 }, c);
     expect(npcLooks(card, [c], []).coreSprites).toEqual({ defend: { image: B } });
+  });
+
+  it("tidies pose keywords and keeps them through a round trip", () => {
+    const core = parseCoreSprites({ ready: { image: A, keywords: ["Ready", " Battle Stance ", 3, ""] } });
+    expect(core).toEqual({ ready: { image: A, keywords: ["ready", "battlestance"] } });
+    expect(parseCoreSprites(coreJson(core))).toEqual(core);
+  });
+
+  it("shows a pose with keywords in normal play, and keeps one without for mechanics", () => {
+    const c = { id: "c1", name: "Lacy", sprite: A, sprites: [{ name: "happy", image: B }], coreSprites: { ready: { image: C, keywords: ["ready", "braced"], frame: frame2 }, attack: { image: B } } };
+    expect(keywordPoses(c.coreSprites)).toEqual([{ name: "ready", also: ["braced"], image: C, frame: frame2, pose: "ready" }]);
+    expect(spriteLookByMood(c, "braced")).toEqual({ image: C, frame: frame2 });
+    expect(findSprite(c, "braced")?.pose).toBe("ready");
+    expect(spriteLookByMood(c, "", "ready to fight")).toEqual({ image: C, frame: frame2 });
+    expect(spriteLookByMood(c, "attack").image).toBe(A); // no keywords: Neutral
+    expect(spriteLookByMood(c, "happy").image).toBe(B);
+    expect(faceNames({ id: "c1", expressions: [], sprites: c.sprites, coreSprites: c.coreSprites })).toEqual(["happy", "ready"]);
+    expect(hasSprites({ id: "c2", coreSprites: { ready: { image: C, keywords: ["ready"] } } })).toBe(true);
+  });
+
+  it("lets a mood sprite win over a pose with the same keyword", () => {
+    const c = { id: "c1", sprite: A, sprites: [{ name: "ready", image: B }], coreSprites: { ready: { image: C, keywords: ["ready"] } } };
+    expect(spriteLookByMood(c, "ready").image).toBe(B);
+  });
+
+  it("gives a Form's poses their keywords too", () => {
+    const c = {
+      id: "c1", name: "Elinor", description: "", personality: "", scenario: "", firstMessage: "", alternateGreetings: [],
+      exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "", creator: "", characterVersion: "",
+      tags: [], avatar: "", sourceData: {}, sprite: A, coreSprites: { defend: { image: A, keywords: ["guarded"] } },
+      forms: [{ id: "cloak", name: "Cloak" }, { id: "wolf", name: "Wolf", sprite: B }],
+    } satisfies Character;
+    expect(spriteLookByMood(withForm(c, "cloak"), "guarded").image).toBe(A);
+    expect(spriteLookByMood(withForm(c, "wolf"), "guarded").image).toBe(B); // stands alone: its own Neutral
   });
 });

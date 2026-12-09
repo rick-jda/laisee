@@ -1,4 +1,5 @@
-import type { Character, Expression, SpriteFrame } from "./cards/types";
+import type { Character, CoreSprites, Expression, SpriteFrame } from "./cards/types";
+import { keywordPoses } from "./coreSprites";
 import { frameFor } from "./framing";
 import { actionText, expressionKeyword, faceFor, findExpression, NO_FACE, shownImage, stripFace, usableExpressions } from "./expressions";
 import { isNarrator } from "./narrator";
@@ -21,7 +22,7 @@ import { isNarrator } from "./narrator";
  * near-synonym (see moodFamilies.ts).
  */
 
-type HasSprites = { id: string; sprite?: string; sprites?: Expression[]; spriteFrame?: SpriteFrame };
+type HasSprites = { id: string; sprite?: string; sprites?: Expression[]; spriteFrame?: SpriteFrame; coreSprites?: CoreSprites };
 
 /** A sprite picture to show, and how it stands on the stage (see core/framing). */
 export interface SpriteLook {
@@ -30,8 +31,12 @@ export interface SpriteLook {
 }
 type HasLooks = HasSprites & { expressions?: Expression[] };
 
-/** The sprite variants as an expression list, so the expression engine can pick from them. */
-const asOwner = (o: HasSprites) => ({ id: o.id, expressions: o.sprites ?? [] });
+/**
+ * The sprite variants as an expression list, so the expression engine can pick
+ * from them: the mood sprites, then the core poses that have keywords (see
+ * keywordPoses), so a mood sprite wins a tie.
+ */
+const asOwner = (o: HasSprites) => ({ id: o.id, expressions: [...(o.sprites ?? []), ...keywordPoses(o.coreSprites)] });
 
 /** The sprite variant a mood picks, or null. */
 export function findSprite(owner: HasLooks | null | undefined, mood: string): Expression | null {
@@ -96,16 +101,17 @@ function lookOf(owner: HasSprites, hit: Expression | null): SpriteLook {
 }
 
 /** True when there's any sprite to show. */
-export const hasSprites = (o: HasSprites | null | undefined) => !!o && (!!shownImage(o.sprite) || (o.sprites ?? []).some((s) => shownImage(s.image)));
+export const hasSprites = (o: HasSprites | null | undefined) =>
+  !!o && (!!shownImage(o.sprite) || (o.sprites ?? []).some((s) => shownImage(s.image)) || keywordPoses(o.coreSprites).length > 0);
 
 /**
  * The keywords the model may name in its hidden expression tag: the
  * character's expressions, plus any sprite keyword that has no expression of
  * its own, so a character with only sprites still gets them picked.
  */
-export function faceNames(character: (Pick<Character, "id" | "expressions" | "sprites">) | null | undefined): string[] {
+export function faceNames(character: (Pick<Character, "id" | "expressions" | "sprites" | "coreSprites">) | null | undefined): string[] {
   if (!character) return [];
   const names = usableExpressions(character).map((e) => e.name);
-  for (const s of usableExpressions({ id: character.id, expressions: character.sprites ?? [] })) if (!names.includes(s.name)) names.push(s.name);
+  for (const s of usableExpressions(asOwner(character))) if (!names.includes(s.name)) names.push(s.name);
   return names;
 }

@@ -151,7 +151,8 @@ export function withForm<C extends Character>(c: C, id: string | undefined): C {
     sprite: f.sprite || c.sprite || "",
     sprites: formLooks(f.sprites, f.sprite, f.sprite ? withMainFrame(c.sprites, c.spriteFrame) : c.sprites),
     spriteFrame: f.sprite ? f.spriteFrame : c.spriteFrame,
-    ...coreField(formCore(f.coreSprites, f.sprite, c.coreSprites)),
+    // Set even when empty, so a Form standing alone doesn't keep the card's poses.
+    coreSprites: coreField(formCore(f.coreSprites, f.sprite, c.coreSprites)).coreSprites,
   };
 }
 

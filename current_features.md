@@ -1,6 +1,6 @@
 # Current features
 
-Everything LAISEE does today, as of PR #96 (5 December 2026). What's planned next is in `future_features.md`.
+Everything LAISEE does today, as of PR #118 (9 December 2026). What's planned next is in `future_features.md`.
 
 ## Models and connections
 

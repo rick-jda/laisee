@@ -166,6 +166,35 @@ describe("Campaign IDs", () => {
     expect((await repo.getCharacter("m"))?.campaignDetails).toEqual([{ id: "d", campaigns: ["the-bell", "x"], text: "A spy." }]);
   });
 
+  it("makes a sequel with the original's cast and cards, linked back, without its greeting or messages", async () => {
+    const repo = repoWithClock();
+    const base = { description: "", personality: "", scenario: "", alternateGreetings: [], exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "", creator: "", characterVersion: "", tags: [], avatar: "", sourceData: {} };
+    await repo.saveCharacter({ ...base, id: "m", name: "Mira", firstMessage: "Hello again." });
+    await repo.saveCharacter({ ...base, id: "p", name: "Ash", firstMessage: "" });
+    await repo.saveCharacter({ ...base, id: "s", name: "Hobb", firstMessage: "" });
+    await repo.saveCard({ id: "loc", type: "location", title: "Harbour", content: "Salt.", activation: "current", keywords: [], priority: 0 });
+    const a = await repo.createStory("The Drowned Bell", { characterId: "m", personaId: "p" });
+    await repo.setStoryCard(a.id, "loc", true);
+    await repo.saveCastEntry(a.id, { characterId: "s", activation: "always", keywords: ["ferry"], priority: 2 });
+    await repo.updateStory(a.id, { currentLocationId: "loc", systemPrompt: "Be terse." });
+    await repo.addMessage(a.id, "user", "We go.", null);
+
+    const b = (await repo.createSequelStory(a.id, { title: "The Drowned Bell II", campaignId: "drowned-bell", opening: "" }))!;
+    expect(b).toMatchObject({ title: "The Drowned Bell II", characterId: "m", personaId: "p", prequelId: a.id, currentLocationId: "loc", systemPrompt: "Be terse." });
+    expect(b.campaignId).toBe("drowned-bell-2");
+    expect(await repo.storyCardIds(b.id)).toEqual(["loc"]);
+    expect(await repo.listCast(b.id)).toEqual([{ characterId: "s", activation: "always", keywords: ["ferry"], priority: 2 }]);
+    expect(await repo.listMessages(b.id)).toEqual([]);
+    expect(await repo.sequelsOf(a.id)).toEqual([b.id]);
+
+    const c = (await repo.createSequelStory(b.id, { title: "", campaignId: "bell-3", opening: "Years later." }))!;
+    expect(c.title).toBe("The Drowned Bell II");
+    expect((await repo.listMessages(c.id)).map((m) => m.swipes)).toEqual([["Years later."]]);
+    await repo.deleteStory(b.id);
+    expect((await repo.listStories()).find((s) => s.id === c.id)?.prequelId).toBeNull();
+    expect(await repo.createSequelStory("gone", { title: "x", campaignId: "x", opening: "" })).toBeNull();
+  });
+
   it("keeps narrative cards' details, and they follow a story's new ID too", async () => {
     const repo = repoWithClock();
     const a = await repo.createStory("Drowned Bell");

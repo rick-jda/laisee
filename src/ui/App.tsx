@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { CampaignView } from "./components/CampaignView";
 import { GenreChatView } from "./components/GenreChatView";
+import { SequelView } from "./components/SequelView";
 import { CardsView } from "./components/CardsView";
 import { ExpressionsView } from "./components/ExpressionsView";
 import { CharacterEditor } from "./components/CharacterEditor";
@@ -98,6 +99,7 @@ export function App() {
         {view.name === "chat" && <ChatView />}
         {view.name === "campaign" && <CampaignView />}
         {view.name === "genreChat" && <GenreChatView />}
+        {view.name === "sequel" && <SequelView />}
       </main>
     </div>
   );

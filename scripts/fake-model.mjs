@@ -106,6 +106,12 @@ function answerFor(body) {
   if (system.startsWith("You are Lacy, LAISEE's genre assistant")) return genreAnswer(req);
   if (system.startsWith("You are Lacy")) return campaignAnswer(req);
   if (system.startsWith("You keep the chronicle")) return turn >= 2 ? chronicle : quiet;
+  // Create sequel: one subject's campaign-specific details for the sequel.
+  if (/^A roleplay story, ".*" has ended, and a sequel/.test(system)) {
+    const name = /^(?:Character|Card): (.*)$/m.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "It";
+    if (/\(nothing recorded\)/.test(req.messages?.[1]?.content ?? "") && !system.includes("main character") && !system.includes("the player plays")) return "NOTHING";
+    return `${name} came through the night at the harbour changed: dragged from the tavern by dockhands as the ship cast off, ${name} now owes the harbourmaster a favour and no longer trusts the bell's warnings. That debt is still unpaid.`;
+  }
   if (system.startsWith("You write reference cards")) {
     const term = /Term: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "it";
     return `${term} is a brass compass that points toward whatever its holder fears most. Mira keeps it behind the bar and won't say where she got it.`;

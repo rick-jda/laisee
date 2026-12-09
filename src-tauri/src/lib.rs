@@ -147,6 +147,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0023_card_campaign_details.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 24,
+            description: "sequels link back to their prequel",
+            sql: include_str!("../migrations/0024_sequels.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

@@ -219,3 +219,41 @@ export function sequelTitle(title: string): string {
   if (n) return `${n[1]} ${Number(n[2]) + 1}`;
   return `${t} II`;
 }
+
+/**
+ * Everyone and everything the sequel carries over, in the order the player
+ * reviews them: main characters, the player's character, side characters,
+ * then the attached cards by type. The Narrator and side characters' cast
+ * cards (which stand for characters already listed) are left out.
+ */
+export function sequelSubjects(input: {
+  mainId: string | null;
+  playerId: string | null;
+  cast: { characterId: string; role?: "main" }[];
+  characters: { id: string; name: string; description: string; side?: string; campaignDetails?: CampaignDetail[] }[];
+  /** The original's attached cards. */
+  cards: { id: string; type: CardType; title: string; content: string; keywords: string[]; cast?: boolean; campaignDetails?: CampaignDetail[] }[];
+  isNarrator: (id: string) => boolean;
+}): SequelSubject[] {
+  const out: SequelSubject[] = [];
+  const seen = new Set<string>();
+  const person = (id: string | null, role: SequelRole) => {
+    if (!id || seen.has(id) || input.isNarrator(id)) return;
+    const c = input.characters.find((x) => x.id === id);
+    if (!c) return;
+    seen.add(id);
+    out.push({ id, kind: "character", name: c.name, text: c.description.trim() || c.side?.trim() || "", role, ...(c.campaignDetails?.length ? { campaignDetails: c.campaignDetails } : {}) });
+  };
+  person(input.mainId, "main");
+  for (const e of input.cast) if (e.role === "main") person(e.characterId, "main");
+  person(input.playerId, "player");
+  for (const e of input.cast) if (e.role !== "main") person(e.characterId, "side");
+  const order: CardType[] = ["premise", "location", "lore", "item", "custom", "rule", "genre"];
+  const cards = input.cards.filter((c) => !c.cast && c.type !== "npc" && !seen.has(c.id));
+  for (const type of order)
+    for (const c of cards.filter((x) => x.type === type)) {
+      seen.add(c.id);
+      out.push({ id: c.id, kind: c.type, name: c.title, text: c.content, keywords: c.keywords, ...(c.campaignDetails?.length ? { campaignDetails: c.campaignDetails } : {}) });
+    }
+  return out;
+}

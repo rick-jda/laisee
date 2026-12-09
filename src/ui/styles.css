@@ -1352,3 +1352,13 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .campaign-draft-id .field-note { margin-top: 4px; }
 .campaign-pane .library-pick { width: 100%; margin: 4px 0 8px; }
 .campaign-pane .campaign-draft-id { margin-top: 6px; }
+
+/* Create sequel review */
+.sequel-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.sequel-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.sequel-item.dropped { opacity: 0.6; }
+.sequel-item-head { display: flex; align-items: center; gap: 10px; }
+.sequel-item-head .small-btn { margin-left: auto; }
+.sequel-keep { display: flex; align-items: center; gap: 8px; }
+.sequel-item textarea { resize: vertical; }
+.campaign-saga { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }

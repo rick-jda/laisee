@@ -42,6 +42,8 @@ export interface Story {
    * (see core/campaignDetails).
    */
   campaignId: string;
+  /** The story this one is a sequel to, or null (see core/sequel). */
+  prequelId: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -52,6 +54,21 @@ export interface NewStoryOptions {
   personaId?: string | null;
   /** The campaign ID to use; missing or taken, one is made from the title (made unique). */
   campaignId?: string;
+  /** The story this one continues. */
+  prequelId?: string | null;
+  /** The opening message in place of the main character's greetings; empty for none. */
+  opening?: string;
+}
+
+/** A sequel's own settings; the rest comes from the story it continues. */
+export interface SequelOptions {
+  title: string;
+  campaignId: string;
+  /** The opening message; empty starts the sequel with the player's first message. */
+  opening: string;
+  /** Where the sequel starts, and its genre; the original's when left out. */
+  currentLocationId?: string | null;
+  currentGenreId?: string | null;
 }
 
 export interface Message {
@@ -197,13 +214,14 @@ export class Repo {
       thoughtsFocus: "",
       forms: {},
       campaignId: uniqueCampaignId(normalizeCampaignId(options.campaignId ?? "") || campaignIdFrom(title), await this.campaignIds()),
+      prequelId: options.prequelId ?? null,
       createdAt: t,
       updatedAt: t,
     };
     await this.db.execute(
-      `INSERT INTO stories (id, title, system_prompt, character_id, player_id, campaign_id, created_at, updated_at)
-       VALUES ($1, $2, '', $3, $4, $6, $5, $5)`,
-      [story.id, story.title, story.characterId, story.personaId, t, story.campaignId],
+      `INSERT INTO stories (id, title, system_prompt, character_id, player_id, campaign_id, prequel_id, created_at, updated_at)
+       VALUES ($1, $2, '', $3, $4, $6, $7, $5, $5)`,
+      [story.id, story.title, story.characterId, story.personaId, t, story.campaignId, story.prequelId],
     );
     if (story.characterId) {
       await this.db.execute(
@@ -230,7 +248,7 @@ export class Repo {
         story.currentGenreId = genre.id;
         await this.db.execute("UPDATE stories SET current_genre_id = $2 WHERE id = $1", [story.id, genre.id]);
       }
-      const character = await this.getCharacter(story.characterId);
+      const character = options.opening === undefined ? await this.getCharacter(story.characterId) : null;
       const greetings = character ? [character.firstMessage, ...character.alternateGreetings].filter((g) => g.trim()) : [];
       if (greetings.length) {
         const first = await this.addMessage(story.id, "assistant", greetings[0]!, null);
@@ -239,7 +257,48 @@ export class Repo {
         }
       }
     }
+    if (options.opening?.trim()) await this.addMessage(story.id, "assistant", options.opening.trim(), null);
     return story;
+  }
+
+  /**
+   * Makes a sequel to a story: a new story with its own campaign ID that
+   * names the original as its prequel, with the same main character, player
+   * character, main and side characters, attached cards and system prompt.
+   * Nothing is copied or changed: the sequel's own Campaign-Specific Details
+   * are added separately (see core/sequel). Null when the original is gone.
+   */
+  async createSequelStory(originalId: string, o: SequelOptions): Promise<Story | null> {
+    const [row] = await this.db.select<StoryRow[]>("SELECT * FROM stories WHERE id = $1", [originalId]);
+    if (!row) return null;
+    const original = toStory(row);
+    const story = await this.createStory(o.title.trim() || original.title, {
+      characterId: original.characterId,
+      personaId: original.personaId,
+      campaignId: o.campaignId,
+      prequelId: original.id,
+      opening: o.opening,
+    });
+    await this.db.execute("INSERT OR IGNORE INTO story_cards (story_id, card_id) SELECT $1, card_id FROM story_cards WHERE story_id = $2", [story.id, original.id]);
+    await this.db.execute(
+      `INSERT OR IGNORE INTO story_cast (story_id, character_id, role, activation, keywords, priority, created_at)
+       SELECT $1, character_id, role, activation, keywords, priority, created_at FROM story_cast WHERE story_id = $2`,
+      [story.id, original.id],
+    );
+    const fields = {
+      systemPrompt: original.systemPrompt,
+      currentLocationId: o.currentLocationId === undefined ? original.currentLocationId : o.currentLocationId,
+      currentGenreId: o.currentGenreId === undefined ? original.currentGenreId : o.currentGenreId,
+      thoughtsFocus: original.thoughtsFocus,
+    };
+    await this.updateStory(story.id, fields);
+    return { ...story, ...fields };
+  }
+
+  /** The stories that continue this one, oldest first. */
+  async sequelsOf(storyId: string): Promise<string[]> {
+    const rows = await this.db.select<{ id: string }[]>("SELECT id FROM stories WHERE prequel_id = $1 ORDER BY created_at", [storyId]);
+    return rows.map((r) => r.id);
   }
 
   async updateStory(
@@ -323,6 +382,7 @@ export class Repo {
     await this.db.execute("DELETE FROM messages WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cards WHERE story_id = $1", [id]);
     await this.db.execute("DELETE FROM story_cast WHERE story_id = $1", [id]);
+    await this.db.execute("UPDATE stories SET prequel_id = NULL WHERE prequel_id = $1", [id]);
     await this.db.execute("DELETE FROM stories WHERE id = $1", [id]);
   }
 
@@ -864,6 +924,7 @@ interface StoryRow {
   thoughts_focus?: string;
   forms?: string;
   campaign_id?: string;
+  prequel_id?: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -982,6 +1043,7 @@ const toStory = (r: StoryRow): Story => ({
   thoughtsFocus: r.thoughts_focus ?? "",
   forms: parsePicks(r.forms),
   campaignId: r.campaign_id ?? "",
+  prequelId: r.prequel_id ?? null,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });

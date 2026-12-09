@@ -21,7 +21,8 @@ import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
 import { limitPictures, pictureTokens } from "./pictures";
-import { IMPERSONATE_OVERRIDE, IMPERSONATE_SYSTEM } from "./impersonate";
+import { impersonateOverride, impersonateSystem } from "./impersonate";
+import { effectiveMainPov, mainPovLocked, povSection, userPov, type MainPov } from "./pov";
 import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
@@ -94,6 +95,12 @@ export interface PromptInput {
    * role: main, the player's, or a side character's NPC card.
    */
   campaignDetails?: Record<string, string[]>;
+  /**
+   * How the story refers to its Main character (see core/pov); third person
+   * when unset, and always with several Mains or the Narrator. The player is
+   * "you" when they play someone and third person when they play no one.
+   */
+  mainPov?: MainPov;
   countTokens?: (text: string) => number;
 }
 
@@ -200,8 +207,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // Impersonate: the model writes the player's turn, so it gets the player's role in place of the
   // storyteller's prompt, and none of the lines that tell the storyteller how to reply.
   const imp = Boolean(input.impersonate);
+  const locked = mainPovLocked({ several, narrator: !ch || isNarrator(ch.id) });
+  const playerPov = userPov(Boolean(input.persona));
   // 1. System prompt
-  if (imp) add("Impersonate", IMPERSONATE_SYSTEM);
+  if (imp) add("Impersonate", impersonateSystem(playerPov));
   else add("System prompt", several ? SEVERAL_MAINS_PROMPT : ch?.systemPrompt.trim() ? ch.systemPrompt : DEFAULT_SYSTEM_PROMPT);
   // 1b. Pacing, whatever the card's own prompt says, so characters take initiative.
   if (!imp) add("Pacing", PACING_INSTRUCTION);
@@ -211,6 +220,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   add("Cast", castSection(castNames(input.character, input.persona, input.cards)));
   // 1e. Lead: the player's newest turn sets the direction.
   if (!imp) add("Lead", LEAD_INSTRUCTION);
+  // 1f. Point of view: the Main's (picked per story) and the player's (from Playing as).
+  if (!imp) add("Point of view", povSection({ main: effectiveMainPov(input.mainPov, locked), locked, user: playerPov }));
   // 2. Rules, 2b. genre and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
@@ -332,7 +343,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     .filter(Boolean);
   // Impersonating, the cue is the only note: the Author's note waits for the reply it was written for.
   const noteText = imp ? `\n\n${fill(input.impersonate!)}` : notes.length ? `\n\n[${notes.join(" ")}]` : "";
-  const overrideText = imp ? fill(IMPERSONATE_OVERRIDE) : "";
+  const overrideText = imp ? fill(impersonateOverride(playerPov)) : "";
   const noteTokens = (noteText ? count(noteText) : 0) + (overrideText ? count(overrideText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens;
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.

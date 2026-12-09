@@ -11,6 +11,7 @@ import { formsJson, parseForms, type FormMap, type FormPicks } from "../core/for
 import { npcKeywords, parseLink } from "../core/npcLink";
 import { parseCastActivation, type CastEntry } from "../core/storyCast";
 import { parseMoods, type MoodMap } from "../core/mood";
+import type { MainPov } from "../core/pov";
 import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRATOR_SYSTEM_PROMPTS } from "../core/narrator";
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import { DEFAULT_SAMPLERS, parseSamplers, serializeSamplers } from "../core/samplers";
@@ -36,6 +37,8 @@ export interface Story {
   thoughtsFocus: string;
   /** The Form the player picked, by character or NPC card id; missing is Auto. */
   forms: FormPicks;
+  /** How the story refers to its Main character: "I" or third person (see core/pov). */
+  mainPov: MainPov;
   /**
    * The story's campaign ID: short, readable and unique across stories. A
    * character's Campaign-Specific Details that name it are sent in this story
@@ -213,6 +216,7 @@ export class Repo {
       moods: {},
       thoughtsFocus: "",
       forms: {},
+      mainPov: "third",
       campaignId: uniqueCampaignId(normalizeCampaignId(options.campaignId ?? "") || campaignIdFrom(title), await this.campaignIds()),
       prequelId: options.prequelId ?? null,
       createdAt: t,
@@ -290,6 +294,7 @@ export class Repo {
       currentLocationId: o.currentLocationId === undefined ? original.currentLocationId : o.currentLocationId,
       currentGenreId: o.currentGenreId === undefined ? original.currentGenreId : o.currentGenreId,
       thoughtsFocus: original.thoughtsFocus,
+      mainPov: original.mainPov,
     };
     await this.updateStory(story.id, fields);
     return { ...story, ...fields };
@@ -303,7 +308,7 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "characterId" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms">>,
+    fields: Partial<Pick<Story, "title" | "characterId" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms" | "mainPov">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
@@ -317,6 +322,7 @@ export class Repo {
       moods: "moods",
       thoughtsFocus: "thoughts_focus",
       forms: "forms",
+      mainPov: "main_pov",
     };
     const sets: string[] = [];
     const params: unknown[] = [id];
@@ -923,6 +929,7 @@ interface StoryRow {
   moods: string;
   thoughts_focus?: string;
   forms?: string;
+  main_pov?: string;
   campaign_id?: string;
   prequel_id?: string | null;
   created_at: number;
@@ -1042,6 +1049,7 @@ const toStory = (r: StoryRow): Story => ({
   moods: parseMoods(r.moods),
   thoughtsFocus: r.thoughts_focus ?? "",
   forms: parsePicks(r.forms),
+  mainPov: r.main_pov === "first" ? "first" : "third",
   campaignId: r.campaign_id ?? "",
   prequelId: r.prequel_id ?? null,
   createdAt: Number(r.created_at),

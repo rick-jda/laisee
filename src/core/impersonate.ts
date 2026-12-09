@@ -13,6 +13,7 @@
  * the storyteller's prompt and roles, models carry on narrating in second
  * person, or write the player from the outside.
  */
+import type { UserPov } from "./pov";
 import { splitReply } from "./thoughts";
 
 /** Every impersonate cue starts with this, so the prompt treats it as a cue and not as the player's words. */
@@ -26,6 +27,21 @@ export const IMPERSONATE_SYSTEM =
 export const IMPERSONATE_OVERRIDE =
   "## Your turn\nWrite {{user}}'s next turn now, as {{user}}, in first person (\"I\", not \"you\" or \"{{user}}\"). Stop at the end of {{user}}'s turn.";
 
+/**
+ * Playing as no one, the story refers to the player in third person (see
+ * core/pov), and their turns say what happens: Impersonate writes one of
+ * those, in third person, in place of a character's first-person turn.
+ */
+export const IMPERSONATE_SYSTEM_THIRD =
+  "You are the player of an interactive story told by {{char}}. The player plays no character of their own: their turns, your messages in this chat, say in third person what happens next or what someone in the story does, and the other messages are the story. You write only the player's next turn, in third person (names, \"she\", \"he\", \"they\"), never \"I\" and never \"you\". You are not the storyteller: write a short direction, not the story's reply.";
+
+export const IMPERSONATE_OVERRIDE_THIRD =
+  "## Your turn\nWrite the player's next turn now: what happens next or what someone does, in third person (never \"I\" or \"you\"). Stop at the end of the turn.";
+
+/** The system prompt for impersonating: the player's character in first person, or the player's direction in third. */
+export const impersonateSystem = (pov: UserPov = "second") => (pov === "third" ? IMPERSONATE_SYSTEM_THIRD : IMPERSONATE_SYSTEM);
+export const impersonateOverride = (pov: UserPov = "second") => (pov === "third" ? IMPERSONATE_OVERRIDE_THIRD : IMPERSONATE_OVERRIDE);
+
 /** Room for the player's turn: a short message, whatever the reply length is. */
 export const IMPERSONATE_MAX_TOKENS = 300;
 
@@ -38,6 +54,8 @@ export interface ImpersonateOptions {
   guide?: string;
   /** True when the player has written turns before, so their own style can be matched. */
   hasOwnTurns?: boolean;
+  /** How the story refers to the player (see core/pov): "you" gets a first-person turn, third person a third-person one. */
+  pov?: UserPov;
 }
 
 /** The cue sent in place of the player's next message. */
@@ -45,6 +63,16 @@ export function impersonateCue(opts: ImpersonateOptions = {}): string {
   const mood = opts.mood?.trim() ?? "";
   const form = opts.form?.trim() ?? "";
   const guide = opts.guide?.trim() ?? "";
+  if (opts.pov === "third") {
+    return [
+      `${IMPERSONATE_CUE_START}: what happens next, as the player who plays no character. Write it in third person, by name or "she", "he", "they": never "I" and never "you".`,
+      opts.hasOwnTurns ? "Keep the length and voice of the player's earlier turns." : "Keep it to one or two sentences.",
+      guide ? `The player wants this; write it out, keeping what it says: "${guide.replace(/"/g, "'")}"` : "",
+      "Write a direction for the story, not the story's reply. No name label, no thoughts block and no tags.]",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const parts = [
     `${IMPERSONATE_CUE_START}, as {{user}}${form ? ` (now as ${form})` : ""}. Write only what {{user}} says and does next, in reply to the story so far.`,
     "Write in first person as {{user}}: \"I\" and \"my\", never \"you\", and never {{user}}'s name for {{user}}.",

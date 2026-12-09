@@ -21,6 +21,7 @@ import type { Character, NarrativeCard, Persona } from "../core/cards/types";
 import type { LibraryFilter } from "../core/library";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
+import { userPov } from "../core/pov";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
@@ -2212,6 +2213,7 @@ export const useStore = create<State>((rawSet, get) => {
         moods: story.moods,
         thoughts: get().thoughtsOn,
         thoughtsFocus: story.thoughtsFocus,
+        mainPov: story.mainPov,
         // Characters' and cards' ids never clash (UUIDs), so one map holds both; side characters' cast cards carry none of their own.
         campaignDetails: campaignDetailsMap([...characters, ...cards.filter((c) => !c.cast && attached.has(c.id))], story.campaignId),
         contextSize: profile.contextSize,
@@ -2241,7 +2243,7 @@ export const useStore = create<State>((rawSet, get) => {
       const formId = t ? formsNow(messages.map(messageForms), story.forms, targets)[t.id] : undefined;
       const form = t ? formById(t.character, formId)?.name.trim() || "" : "";
       const mood = player ? (story.moods[player.id] ?? "").trim() : "";
-      const cue = impersonateCue({ mood, form, guide, hasOwnTurns: messages.some((m) => m.role === "user") });
+      const cue = impersonateCue({ mood, form, guide, hasOwnTurns: messages.some((m) => m.role === "user"), pov: userPov(Boolean(player)) });
       const prompt = get().previewPrompt(undefined, cue);
       if (!prompt) return null;
       // Everyone else in the story, so a line of theirs ends the player's turn.

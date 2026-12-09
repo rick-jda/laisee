@@ -22,6 +22,8 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
+import { readVision } from "../core/adapters/vision";
+import type { VisionSupport } from "../core/pictures";
 import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { actionText, faceTag, withFace } from "../core/expressions";
@@ -236,8 +238,10 @@ interface State {
   testProfile(p: ConnectionProfile): Promise<string[]>;
   /** What each connection's server reported about its context size, by profile id; null when it doesn't say. */
   serverContext: Record<string, ServerContext | null>;
-  /** Asks a connection's server for its model's context size and remembers the answer. */
+  /** Asks a connection's server for its model's context size and remembers the answer. It asks whether the model sees pictures too. */
   checkContextSize(p: ConnectionProfile): Promise<ServerContext | null>;
+  /** Whether each connection's model can see pictures, by profile id, for the model it was asked about. */
+  serverVision: Record<string, { model: string; vision: VisionSupport }>;
 
   importCharacter(file: File): Promise<Character | null>;
   /** Adds the bundled starter character (once) and starts a story with it. */
@@ -379,7 +383,8 @@ interface State {
 
   /** Builds the prompt the open story would send now, without sending it. */
   previewPrompt(extraUserText?: string, impersonate?: string): BuiltPrompt | null;
-  send(text: string): Promise<void>;
+  /** Sends the player's message, with any pictures attached to it (data URLs) for a vision model to see. */
+  send(text: string, images?: string[]): Promise<void>;
   /** True while the model writes the player's next turn for them (Impersonate). */
   impersonating: boolean;
   /**
@@ -1548,8 +1553,10 @@ export const useStore = create<State>((rawSet, get) => {
     detect: () => detectBackends(httpFetch),
 
     serverContext: {},
+    serverVision: {},
     async checkContextSize(p) {
       if (!isLocalUrl(p.baseUrl)) return null;
+      void readVision(p, httpFetch).then((vision) => set({ serverVision: { ...get().serverVision, [p.id]: { model: p.model, vision } } }));
       const info = await readContextSize(p, httpFetch);
       set({ serverContext: { ...get().serverContext, [p.id]: info } });
       return info;
@@ -2083,7 +2090,11 @@ export const useStore = create<State>((rawSet, get) => {
       // A [Form] the player wrote reaches the model as a plain word.
       const history = messages
         .filter((m) => m.id !== get().streamingId)
-        .map((m) => ({ role: m.role, content: m.role === "user" ? unbracketForms(rawMessageText(m), formTargets) : rawMessageText(m) }));
+        .map((m) => ({
+          role: m.role,
+          content: m.role === "user" ? unbracketForms(rawMessageText(m), formTargets) : rawMessageText(m),
+          ...(m.images?.length ? { images: m.images } : {}),
+        }));
       if (extraUserText) history.push({ role: "user", content: extraUserText });
       const shown = messages.filter((m) => m.id !== get().streamingId);
       const formsNowMap = formsNow(shown.map(messageForms), story.forms, formTargets);
@@ -2107,6 +2118,8 @@ export const useStore = create<State>((rawSet, get) => {
         currentLocationId: story.currentLocationId,
         currentGenreId: story.currentGenreId,
         history,
+        // A model its server says can't see pictures gets a note in their place.
+        pictures: visionOf(get(), profile) !== false,
         // As in messages, a [Form] in the note reaches the model as a plain word.
         authorNote: unbracketForms(noteOverride && !story.authorNote.trim() ? noteOverride : story.authorNote, formTargets),
         tone: story.tone,
@@ -2168,7 +2181,7 @@ export const useStore = create<State>((rawSet, get) => {
       return text || null;
     },
 
-    async send(rawText) {
+    async send(rawText, images) {
       const { activeProfileId, profiles, streamingId } = get();
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (streamingId) return;
@@ -2195,13 +2208,14 @@ export const useStore = create<State>((rawSet, get) => {
       const cues = noteCues(story.authorNote);
       const switched = bracketSwitches(withNote(text, cues), formTargets, formsBefore);
       const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues);
+      const pictures = images?.length ? images : undefined;
+      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues, pictures);
       await followBrackets(story, switched);
       set({ messages: [...get().messages, userMsg], error: null });
 
       // Name an untitled story after the player's first line.
       if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
-        await repo.updateStory(story.id, { title: titleFrom(text) });
+        await repo.updateStory(story.id, { title: text.trim() ? titleFrom(text) : "A picture" });
       }
 
       const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
@@ -2599,6 +2613,15 @@ function readCampaign(raw: string | null): CampaignDraft {
   } catch {
     return emptyCampaign();
   }
+}
+
+/**
+ * Whether a connection's model can see pictures, as its server last said:
+ * null when it hasn't said, or was asked about another model.
+ */
+export function visionOf(state: Pick<State, "serverVision">, profile: Pick<ConnectionProfile, "id" | "model"> | undefined): VisionSupport {
+  const known = profile ? state.serverVision[profile.id] : undefined;
+  return known && known.model === profile?.model ? known.vision : null;
 }
 
 function titleFrom(text: string): string {

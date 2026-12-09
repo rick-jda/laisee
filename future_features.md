@@ -77,7 +77,7 @@ Dynamic Shots are built: keyword cut-ins on any card in the Visual Novel and RPG
 - **Extensions or plugins.** A safe way for others to add features.
 - **Sampler follow-ups.** Sampler settings and presets are built. Still to come: presets that follow a model name across connections, more samplers (typical-p, top-n-sigma, mirostat, presence and frequency penalties, DRY sequence breakers and range, sampler order), and importing SillyTavern preset files.
 - **Text-completion mode.** Send a single prompt to `/completions` with instruct templates (ChatML, Llama 3, Mistral, Alpaca and others) instead of the chat API, for models whose built-in chat template is missing or poor, and for full control over formatting.
-- **Image input.** Send pictures to vision models, for the player to show a character something or for the model to see a location's picture.
+- **Image input follow-ups.** Attaching pictures for vision models is built. Still to come: letting the model see the current location's picture (or a character's portrait) when asked, so it can describe the scene from it.
 - **Cloud model APIs.** Optional connectors for hosted models, such as Claude or OpenRouter.
 - **iOS port.** See below.
 

@@ -10,6 +10,8 @@
 // In RPG mode each reply ends with a <laisee-choices> block (every third one leaves it off, for the fallback).
 // Characters with Forms on Auto switch to their first Form on the second reply, with a <laisee-form> tag.
 // Set FAKE_MODEL_LONG=1 for replies several pages long in the Visual Novel and RPG views (typewriter, auto-advance).
+// Pictures (OpenAI image_url parts or Ollama's images list) are accepted, and a reply to one says what it "sees".
+// /api/show says the model can see pictures; set FAKE_MODEL_VISION=0 to make it a text-only model.
 // Set FAKE_MODEL_API_KEY=key to make it ask for that key, like a server started with --api-key.
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -87,8 +89,19 @@ function genreAnswer(req) {
   return `Done, with a touch of gallows humour.\n\n${weirdWest("Dry gallows humour.")}\n\nSave it whenever you're happy with it.`;
 }
 
+/** Flattens OpenAI-style content parts to text, noting the pictures each turn carried. */
+function flatten(req) {
+  for (const m of req.messages ?? []) {
+    if (Array.isArray(m.content)) {
+      m.pictures = m.content.filter((p) => p.type === "image_url").length;
+      m.content = m.content.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+    } else if (Array.isArray(m.images)) m.pictures = m.images.length;
+  }
+  return req;
+}
+
 function answerFor(body) {
-  const req = JSON.parse(body || "{}");
+  const req = flatten(JSON.parse(body || "{}"));
   const system = req.messages?.[0]?.content ?? "";
   if (system.startsWith("You are Lacy, LAISEE's genre assistant")) return genreAnswer(req);
   if (system.startsWith("You are Lacy")) return campaignAnswer(req);
@@ -121,6 +134,11 @@ function answerFor(body) {
     const mood = /is feeling (\w+)/.exec(lastTurn)?.[1];
     const act = mood === "nervous" ? "*fidgets with the strap of my bag*" : "*shakes the rain off my coat and leans on the bar*";
     return `${playerTurn[1]}: ${act} "Flooded road, Mira. I came as fast as I could. Who's still here?"`;
+  }
+  // A picture with the player's last message: describe it, as a vision model would.
+  if (req.messages?.at(-1)?.pictures) {
+    turn++;
+    return "Mira takes the picture from you and tilts it toward the lamp. \"A drawing of a woman with long hair, in soft colours,\" she says slowly. \"Where did you get this? I've seen that face before, down at the harbor.\"";
   }
   const travel = /^\[Scene change: .*? goes (?:from .*? )?to (.+?) now\./.exec(lastTurn)?.[1];
   const text = travel
@@ -157,6 +175,12 @@ createServer((req, res) => {
   if (req.url === "/v1/models") {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ data: [{ id: "fake-roleplay-7b" }, { id: "fake-storyteller-13b" }] }));
+    return;
+  }
+  if (req.url === "/api/show" && req.method === "POST") {
+    res.setHeader("Content-Type", "application/json");
+    const vision = process.env.FAKE_MODEL_VISION !== "0";
+    res.end(JSON.stringify({ capabilities: vision ? ["completion", "vision"] : ["completion"], model_info: { "general.architecture": "llama", "llama.context_length": 8192 } }));
     return;
   }
   const native = req.url === "/api/chat";

@@ -34,6 +34,8 @@ export type Role = "system" | "user" | "assistant";
 export interface ChatTurn {
   role: Role;
   content: string;
+  /** Pictures sent with the turn, as data URLs, for vision models. */
+  images?: string[];
 }
 
 /** The subset of fetch that core needs, so the app and tests can inject their own. */

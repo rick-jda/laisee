@@ -76,6 +76,13 @@ export function PromptInspector({ onClose }: { onClose: () => void }) {
               <div key={i} className="turn">
                 <div className="turn-role">{t.role}</div>
                 <pre>{t.content}</pre>
+                {t.images?.length ? (
+                  <div className="msg-pictures">
+                    {t.images.map((url, j) => (
+                      <img key={j} src={url} alt={`Picture ${j + 1} sent with this turn`} style={{ maxWidth: 120, maxHeight: 90, borderRadius: 6 }} />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>

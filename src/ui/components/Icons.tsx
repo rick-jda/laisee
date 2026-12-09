@@ -80,3 +80,14 @@ export function PlusIcon({ size }: IconProps) {
     </Svg>
   );
 }
+
+/** A framed picture with a hill and a sun: "attach a picture". */
+export function PictureIcon({ size }: IconProps) {
+  return (
+    <Svg size={size}>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <circle cx="5.75" cy="6.5" r="1" />
+      <path d="m2.5 12 3.8-3.6 2.4 2.2 2-1.8 2.8 2.7" />
+    </Svg>
+  );
+}

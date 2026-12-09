@@ -3,6 +3,7 @@ import { childrenOf, parentsOf } from "../../core/branches";
 import { BranchIcon, BranchSwitcher } from "./BranchControls";
 import { AuthorNoteField, useAuthorNote } from "./AuthorNote";
 import { useImpersonate } from "./Impersonate";
+import { AttachPictureButton, MessagePictures, PictureTray, usePictures } from "./Pictures";
 import { personaPortraitFor, portraitFor } from "../../core/expressions";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
@@ -56,6 +57,7 @@ export function ChatView() {
   const [draft, setDraft] = useState("");
   const authorNote = useAuthorNote();
   const impersonate = useImpersonate(draft, setDraft);
+  const pictures = usePictures();
   const [inspecting, setInspecting] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -92,10 +94,11 @@ export function ChatView() {
 
   const submit = () => {
     const text = draft.trim();
-    if (!text || streamingId || stagePaused || impersonate.running) return;
+    if ((!text && !pictures.pictures.length) || streamingId || stagePaused || impersonate.running) return;
     setDraft("");
+    const images = pictures.take();
     // The note being typed goes out with this message.
-    void authorNote.commit().then(() => send(text));
+    void authorNote.commit().then(() => send(text, images));
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -256,6 +259,7 @@ export function ChatView() {
                     </div>
                   ) : (
                     <div className="bubble">
+                      <MessagePictures images={m.images} />
                       {text ? <RichText text={text} /> : live ? <span className="typing">{hiddenPass ? "Thinking…" : "…"}</span> : null}
                       {live && text && <span className="caret" />}
                     </div>
@@ -349,17 +353,22 @@ export function ChatView() {
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           {/* The message takes three quarters of the box, the Author's note the right quarter. */}
           <div className="composer-box">
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKey}
-              readOnly={stagePaused || impersonate.running}
-              className={`composer-message ${stagePaused || impersonate.running ? "waiting" : ""}`}
-              title={stagePaused ? "A moment: the scene is changing" : impersonate.running ? "Writing your turn…" : undefined}
-              placeholder="What do you do? (Enter to send, Shift+Enter for a new line)"
-              rows={3}
-              aria-label="Your message"
-            />
+            <div className={`composer-message-wrap ${pictures.dragging ? "dropping" : ""}`} {...pictures.dropProps}>
+              <PictureTray state={pictures} />
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onKey}
+                onPaste={pictures.onPaste}
+                readOnly={stagePaused || impersonate.running}
+                className={`composer-message ${stagePaused || impersonate.running ? "waiting" : ""}`}
+                title={stagePaused ? "A moment: the scene is changing" : impersonate.running ? "Writing your turn…" : undefined}
+                placeholder="What do you do? (Enter to send, Shift+Enter for a new line)"
+                rows={3}
+                aria-label="Your message"
+              />
+              <AttachPictureButton state={pictures} className="icon-btn composer-attach" />
+            </div>
             <AuthorNoteField state={authorNote} rows={2} className="composer-note" />
           </div>
           <div className="composer-actions">
@@ -369,7 +378,7 @@ export function ChatView() {
             {streamingId || impersonate.running ? (
               <button onClick={stop}>Stop</button>
             ) : (
-              <button className="primary" onClick={submit} disabled={!draft.trim() || stagePaused}>
+              <button className="primary" onClick={submit} disabled={(!draft.trim() && !pictures.pictures.length) || stagePaused}>
                 Send
               </button>
             )}

@@ -3,7 +3,8 @@ import { isAbort, listModels, streamChat } from "../core/adapters";
 import { parsePresets, type SamplerPreset } from "../core/samplers";
 import { isLocalUrl } from "../core/backends";
 import { readCharacterFile } from "../core/cards/characterCard";
-import { builderTurns, campaignPlan, GREETING, normalizeCampaignCard, mergeCards, splitCampaignReply, type CampaignCard, type CampaignDraft } from "../core/campaign";
+import { builderTurns, campaignPlan, draftCampaignId, GREETING, libraryCampaignCard, normalizeCampaignCard, mergeCards, mergeDetails, ROLE_LABELS, splitCampaignReply, type CampaignCard, type CampaignDraft, type PlannedCharacter } from "../core/campaign";
+import { addCampaignTo, campaignDetailsMap, campaignIdFrom, campaignIdProblem, uniqueCampaignId } from "../core/campaignDetails";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
@@ -358,6 +359,11 @@ interface State {
   newStory(characterId?: string | null): Promise<void>;
   openStory(id: string): Promise<void>;
   updateStory(fields: Parameters<Awaited<ReturnType<typeof getRepo>>["updateStory"]>[1]): Promise<void>;
+  /**
+   * Changes the open story's campaign ID. Campaign-Specific Details that named
+   * the old one follow it. Returns what's wrong with it, or null once saved.
+   */
+  setCampaignId(raw: string): Promise<string | null>;
   setStoryCard(cardId: string, attached: boolean): Promise<void>;
   /** Makes a genre card the open story's genre (attaching it first if needed); null is none. Takes effect on the next turn. */
   setGenre(cardId: string | null): Promise<void>;
@@ -436,6 +442,10 @@ interface State {
   campaignReroll(): Promise<void>;
   campaignStop(): void;
   saveCampaignCard(card: CampaignCard): Promise<void>;
+  /** Brings a character from the library into the campaign, and tells Lacy, who asks about campaign-specific details. */
+  campaignAddCharacter(characterId: string): Promise<void>;
+  /** Sets the campaign ID the new story will get; empty makes one from the title. */
+  setCampaignDraftId(raw: string): Promise<void>;
   deleteCampaignCard(id: string): Promise<void>;
   /** Clears the chat and cards and starts over. */
   resetCampaign(): Promise<void>;
@@ -599,11 +609,11 @@ export const useStore = create<State>((rawSet, get) => {
    * no main character of its own yet (a Narrator story), the first of them
    * becomes the story's first. Returns how many were added.
    */
-  async function addCampaignMains(storyId: string, mains: Omit<Character, "id">[], hasFirst: boolean): Promise<number> {
+  async function addCampaignMains(storyId: string, mains: PlannedCharacter[], hasFirst: boolean, save?: (p: PlannedCharacter) => Promise<Character>): Promise<number> {
     const repo = await getRepo();
     let first = hasFirst;
     for (const m of mains) {
-      const made = await repo.importCharacter({ spec: "v2", character: m, lore: [] });
+      const made = save ? await save(m) : await repo.importCharacter({ spec: "v2", character: m, lore: [] });
       if (!first) {
         await repo.updateStory(storyId, { characterId: made.id });
         first = true;
@@ -1284,7 +1294,7 @@ export const useStore = create<State>((rawSet, get) => {
       set({ error: profile ? "Pick a model in Settings first." : "Connect a model first." });
       return;
     }
-    const turns = builderTurns(get().campaign, profile.contextSize, profile.maxTokens);
+    const turns = builderTurns(get().campaign, profile.contextSize, profile.maxTokens, { campaignId: draftCampaignId(get().campaign, takenCampaignIds()), entriesOf });
     const base = get().campaign.messages;
     const show = (content: string) => set({ campaign: { ...get().campaign, messages: [...base, { role: "assistant", content }] } });
     show("");
@@ -1310,28 +1320,46 @@ export const useStore = create<State>((rawSet, get) => {
       campaignAbort = null;
     }
     out = stripReasoning(out).trim();
-    const { cards } = splitCampaignReply(out);
+    const { cards, details } = splitCampaignReply(out);
     set({
       campaignStreaming: false,
       campaign: {
+        ...get().campaign,
         messages: out ? [...base, { role: "assistant", content: out }] : base,
-        cards: mergeCards(get().campaign.cards, cards, newId),
+        cards: mergeDetails(mergeCards(get().campaign.cards, cards, newId), details, entriesOf),
       },
     });
     await saveCampaign();
-    if (cards.length) {
-      const names = cards.map((c) => c.title).join(", ");
+    if (cards.length || details.length) {
+      const names = [...cards.map((c) => c.title), ...details.map((d) => `${d.title}'s campaign details`)].join(", ");
       set({ notice: { text: `Added to the campaign: ${names}.` } });
     }
   }
 
-  /** A Narrator story with the campaign's cards attached, starting in its first location with the opening scene. */
+  /** A library character's existing Campaign-Specific Details. */
+  function entriesOf(libraryId: string) {
+    return get().characters.find((c) => c.id === libraryId)?.campaignDetails ?? [];
+  }
+
+  /** The campaign IDs stories use now. */
+  function takenCampaignIds() {
+    return get().stories.map((s) => s.campaignId).filter(Boolean);
+  }
+
+  /**
+   * A story with the campaign's cards attached, starting in its first location
+   * with the opening scene: told by the Narrator, or by a main character from
+   * the library, whose own greeting then follows the opening as a swipe.
+   */
   async function narratorStory(
     plan: { title: string; cards: Omit<NarrativeCard, "id">[]; opening: string; startIndex: number | null },
     personaId: string | null,
+    campaignId?: string,
+    characterId: string = NARRATOR_ID,
   ): Promise<string> {
     const repo = await getRepo();
-    const story = await repo.createStory(plan.title, { characterId: NARRATOR_ID, personaId });
+    const story = await repo.createStory(plan.title, { characterId, personaId, ...(campaignId ? { campaignId } : {}) });
+    const [greeting] = await repo.listMessages(story.id);
     let start: string | null = null;
     let genre: string | null = null;
     for (const [i, c] of plan.cards.entries()) {
@@ -1343,7 +1371,8 @@ export const useStore = create<State>((rawSet, get) => {
     }
     if (start) await repo.updateStory(story.id, { currentLocationId: start });
     if (genre) await repo.updateStory(story.id, { currentGenreId: genre });
-    if (plan.opening) await repo.addMessage(story.id, "assistant", plan.opening, null);
+    if (plan.opening && greeting) await repo.setMessageText({ ...greeting, swipes: [plan.opening, ...greeting.swipes], activeSwipe: 0 }, plan.opening);
+    else if (plan.opening) await repo.addMessage(story.id, "assistant", plan.opening, null);
     return story.id;
   }
 
@@ -1420,6 +1449,8 @@ export const useStore = create<State>((rawSet, get) => {
           await repo.unifyCharacters();
           await repo.setSetting(CHARACTERS_UNIFIED, "1");
         } else await repo.unifyCharacters(false);
+        // Stories from before campaign IDs get one made from their title.
+        await repo.ensureCampaignIds();
         const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
@@ -1952,6 +1983,18 @@ export const useStore = create<State>((rawSet, get) => {
       });
     },
 
+    async setCampaignId(raw) {
+      const story = activeStory();
+      if (!story) return "Open a story first.";
+      const problem = campaignIdProblem(raw, story.id, get().stories);
+      if (problem) return problem;
+      const repo = await getRepo();
+      const saved = await repo.setCampaignId(story.id, raw);
+      if (!saved) return "That campaign ID can't be used.";
+      await Promise.all([refresh.stories(), refresh.library()]);
+      return null;
+    },
+
     async updateStory(fields) {
       const story = activeStory();
       if (!story) return;
@@ -2126,6 +2169,7 @@ export const useStore = create<State>((rawSet, get) => {
         moods: story.moods,
         thoughts: get().thoughtsOn,
         thoughtsFocus: story.thoughtsFocus,
+        campaignDetails: campaignDetailsMap(characters, story.campaignId),
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens + extraReplyTokens(),
         choices: get().chatMode === "rpg",
@@ -2215,7 +2259,12 @@ export const useStore = create<State>((rawSet, get) => {
 
       // Name an untitled story after the player's first line.
       if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
-        await repo.updateStory(story.id, { title: text.trim() ? titleFrom(text) : "A picture" });
+        const title = text.trim() ? titleFrom(text) : "A picture";
+        await repo.updateStory(story.id, { title });
+        // Its campaign ID, still the placeholder's, follows the new title.
+        if (/^new-story(-\d+)?$/.test(story.campaignId)) {
+          await repo.setCampaignId(story.id, uniqueCampaignId(campaignIdFrom(title), takenCampaignIds().filter((x) => x !== story.campaignId)));
+        }
       }
 
       const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
@@ -2475,6 +2524,23 @@ export const useStore = create<State>((rawSet, get) => {
       await saveCampaign();
     },
 
+    async campaignAddCharacter(characterId) {
+      const c = get().characters.find((x) => x.id === characterId);
+      if (!c || get().campaign.cards.some((x) => x.libraryId === characterId)) return;
+      const card = libraryCampaignCard(c, get().campaign.cards, newId());
+      set({ campaign: { ...get().campaign, cards: [...get().campaign.cards, card] } });
+      await saveCampaign();
+      // Lacy hears about it from the player, so she can ask about campaign-specific details.
+      const role = ROLE_LABELS[card.role ?? "main"].toLowerCase();
+      if (get().campaignStreaming) return;
+      await get().campaignSend(`I've brought ${c.name} in from my characters as a ${role}.`);
+    },
+
+    async setCampaignDraftId(raw) {
+      set({ campaign: { ...get().campaign, campaignId: raw } });
+      await saveCampaign();
+    },
+
     async deleteCampaignCard(id) {
       set({ campaign: { ...get().campaign, cards: get().campaign.cards.filter((c) => c.id !== id) } });
       await saveCampaign();
@@ -2551,7 +2617,28 @@ export const useStore = create<State>((rawSet, get) => {
       if (!plan.cards.length && !plan.character && !plan.opening && !plan.player && !plan.sides.length) return;
       if (get().campaignStreaming) get().campaignStop();
       const repo = await getRepo();
+      const typed = get().campaign.campaignId?.trim() ?? "";
+      const taken = typed ? campaignIdProblem(typed, null, get().stories) : null;
+      if (taken) {
+        set({ error: `${taken} Pick another campaign ID, or clear it to have one made from the title.` });
+        return;
+      }
+      const campaignId = draftCampaignId(get().campaign, takenCampaignIds());
       const notes: string[] = [];
+      /**
+       * Saves a planned character, or finds the library character it is, and adds
+       * this campaign's Campaign-Specific Details to them.
+       */
+      const save = async (p: PlannedCharacter, lore: Omit<NarrativeCard, "id">[] = []): Promise<Character> => {
+        const { libraryId, details, reuse, ...character } = p;
+        const found = libraryId ? await repo.getCharacter(libraryId) : null;
+        let c = found ?? (await repo.importCharacter({ spec: "v2", character, lore }));
+        if (details?.trim() || reuse?.length) {
+          c = { ...c, campaignDetails: addCampaignTo(c.campaignDetails, campaignId, reuse ?? [], details ?? "", newId) };
+          await repo.saveCharacter(c);
+        }
+        return c;
+      };
       // Characters sent as their side version get one written by the model when the builder left it out.
       const withSide = async (c: Character): Promise<Character> => {
         if (c.side?.trim()) return c;
@@ -2566,24 +2653,30 @@ export const useStore = create<State>((rawSet, get) => {
       // The one the player plays.
       let player: Character | null = null;
       if (plan.player) {
-        player = await withSide(await repo.importCharacter({ spec: "v2", character: plan.player, lore: [] }));
+        player = await withSide(await save(plan.player));
         if (!get().defaultPersonaId) await get().setDefaultPersona(player.id);
       }
       const personaId = player?.id ?? (get().characters.some((c) => c.id === get().defaultPersonaId) ? get().defaultPersonaId : null);
       let storyId: string;
-      if (plan.character) {
+      if (plan.character?.libraryId) {
+        // A main character from the library keeps their own card and greeting; the campaign's
+        // cards and opening go to the story instead.
+        const character = await save(plan.character);
+        storyId = await narratorStory(plan, player?.id ?? null, campaignId, character.id);
+        await addCampaignMains(storyId, plan.mains, true, save);
+      } else if (plan.character) {
         // The first main character owns the cards, like an imported card's lorebook: every
         // story started with it gets them, starts in its first location, and opens with the
         // opening scene as its greeting. The other main characters join as equals.
-        const character = await repo.importCharacter({ spec: "v2", character: plan.character, lore: plan.cards });
-        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: player?.id ?? null })).id;
-        await addCampaignMains(storyId, plan.mains, true);
+        const character = await save(plan.character, plan.cards);
+        storyId = (await repo.createStory(plan.title, { characterId: character.id, personaId: player?.id ?? null, campaignId })).id;
+        await addCampaignMains(storyId, plan.mains, true, save);
       } else {
-        storyId = await narratorStory(plan, personaId);
+        storyId = await narratorStory(plan, personaId, campaignId);
       }
       // Side characters are saved as characters and join the story's side list.
       for (const side of plan.sides) {
-        const made = await withSide(await repo.importCharacter({ spec: "v2", character: side.character, lore: [] }));
+        const made = await withSide(await save(side.character));
         await repo.saveCastEntry(storyId, { characterId: made.id, activation: "keyword", keywords: side.keywords, priority: 0 });
       }
       await absorbNpcCards();
@@ -2591,7 +2684,8 @@ export const useStore = create<State>((rawSet, get) => {
       set({ campaign: emptyCampaign() });
       await saveCampaign();
       await get().openStory(storyId);
-      const people = (plan.character ? 1 : 0) + plan.mains.length + plan.sides.length + (plan.player ? 1 : 0);
+      // Only characters made here are new to the library; ones brought in from it were already there.
+      const people = [plan.character, ...plan.mains, ...plan.sides.map((x) => x.character), plan.player].filter((p) => p && !p.libraryId).length;
       const as = player ? ` You're playing as ${player.name}.` : "";
       set({
         notice: {
@@ -2609,7 +2703,11 @@ function readCampaign(raw: string | null): CampaignDraft {
   try {
     const parsed = JSON.parse(raw) as Partial<CampaignDraft>;
     if (!Array.isArray(parsed.messages) || !Array.isArray(parsed.cards)) return emptyCampaign();
-    return { messages: parsed.messages.length ? parsed.messages : emptyCampaign().messages, cards: parsed.cards.map(normalizeCampaignCard) };
+    return {
+      messages: parsed.messages.length ? parsed.messages : emptyCampaign().messages,
+      cards: parsed.cards.map(normalizeCampaignCard),
+      ...(typeof parsed.campaignId === "string" && parsed.campaignId ? { campaignId: parsed.campaignId } : {}),
+    };
   } catch {
     return emptyCampaign();
   }

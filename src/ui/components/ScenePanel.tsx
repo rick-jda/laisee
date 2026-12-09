@@ -13,6 +13,7 @@ import { npcLooks } from "../../core/npcLink";
 import { hasSprites } from "../../core/sprites";
 import { storyCharacter } from "../../core/narrator";
 import { Avatar } from "./Avatar";
+import { CampaignIdRow } from "./CampaignDetails";
 import { ChevronIcon } from "./Icons";
 import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
 import { useStore } from "../store";
@@ -266,6 +267,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
       </Category>
 
       <Category id="setting" title="Setting" summary={settingSummary}>
+        <CampaignIdRow />
         <div className="sub">
           <h3>Genre</h3>
           <select

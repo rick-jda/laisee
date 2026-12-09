@@ -7,6 +7,7 @@ import { STARTER_GENRES } from "./genres";
 import { joinNames } from "./storyCast";
 import { shortenAtSentence } from "./persona";
 import { SIDE_TARGET } from "./side";
+import { campaignIdFrom, normalizeCampaignId, uniqueCampaignId, type CampaignDetail } from "./campaignDetails";
 
 export { shortenAtSentence };
 
@@ -76,6 +77,16 @@ export interface CampaignCard {
   role?: CharacterRole;
   /** Characters only: their Side Character Mode text, sent when they're a side character or the player's. */
   side?: string;
+  /**
+   * Characters only: the id of a character already in the player's library,
+   * brought into this campaign. Their card is used as it is; what's different
+   * in this campaign goes in their Campaign-Specific Details instead.
+   */
+  libraryId?: string;
+  /** Characters only: new Campaign-Specific Details for this campaign alone (see core/campaignDetails). */
+  details?: string;
+  /** Library characters only: ids of their existing Campaign-Specific Details entries that this campaign's ID joins. */
+  reuse?: string[];
 }
 
 export interface CampaignMessage {
@@ -87,6 +98,116 @@ export interface CampaignMessage {
 export interface CampaignDraft {
   messages: CampaignMessage[];
   cards: CampaignCard[];
+  /** The campaign ID the player typed; empty or missing, one is made from the title (see draftCampaignId). */
+  campaignId?: string;
+}
+
+/**
+ * The campaign ID the new story will get: the one the player typed, else one
+ * made from the title the story will have, made unique against the IDs
+ * stories already use.
+ */
+export function draftCampaignId(draft: Pick<CampaignDraft, "cards" | "campaignId">, taken: string[]): string {
+  const typed = normalizeCampaignId(draft.campaignId ?? "");
+  return typed || uniqueCampaignId(campaignIdFrom(campaignPlan(draft.cards).title), taken);
+}
+
+/** Existing Campaign-Specific Details of a library character, by character id. */
+export type EntriesOf = (libraryId: string) => CampaignDetail[];
+
+/** A character from the player's library as a card in the campaign: main when there's no main yet, else side. */
+export function libraryCampaignCard(c: Pick<Character, "id" | "name" | "description" | "personality" | "side">, cards: CampaignCard[], id: string): CampaignCard {
+  const role: CharacterRole = cards.some((x) => roleOf(x) === "main") ? "side" : "main";
+  return {
+    id,
+    kind: "character",
+    title: c.name.trim(),
+    content: c.description.trim(),
+    personality: c.personality.trim(),
+    keywords: role === "side" ? [c.name.trim()] : [],
+    role,
+    ...(c.side?.trim() ? { side: c.side.trim() } : {}),
+    libraryId: c.id,
+  };
+}
+
+/**
+ * What Lacy wrote about a character's Campaign-Specific Details:
+ *
+ *   <laisee-card>
+ *   type: campaign_details
+ *   title: Old Hobb
+ *   reuse: 1
+ *   content:
+ *   In this campaign Hobb is the smugglers' secret king.
+ *   </laisee-card>
+ *
+ * reuse numbers the character's existing entries as listed to her; content
+ * is a new entry for this campaign alone. "content: none" clears both.
+ */
+export interface WrittenDetails {
+  title: string;
+  text: string;
+  reuse: number[];
+  clear?: boolean;
+}
+
+const DETAILS_TYPES = ["campaign details", "campaign specific details", "campaign detail", "details"];
+
+/** Reads a campaign_details block, or null when the block is some other card. */
+export function parseDetailsBlock(body: string): WrittenDetails | null {
+  const fields: Record<string, string> = {};
+  const content: string[] = [];
+  let inContent = false;
+  for (const line of body.replace(/^\s*```[a-z]*\s*$/gim, "").split("\n")) {
+    if (!inContent) {
+      const m = /^\s*[*_]*(type|kind|title|name|character|reuse|use|content|text|details)[*_]*\s*:[*_]*\s*(.*)$/i.exec(line);
+      if (m) {
+        const key = m[1]!.toLowerCase();
+        if (key === "content" || key === "text" || key === "details") {
+          inContent = true;
+          if (m[2]!.trim()) content.push(m[2]!);
+        } else fields[key === "kind" ? "type" : key === "name" || key === "character" ? "title" : key === "use" ? "reuse" : key] = m[2]!.trim();
+        continue;
+      }
+      if (!line.trim()) continue;
+      inContent = true;
+    }
+    content.push(line);
+  }
+  if (!DETAILS_TYPES.includes(normalType(fields.type ?? ""))) return null;
+  const title = (fields.title ?? "").replace(/^["']|["']$/g, "").trim();
+  if (!title) return null;
+  const text = content.join("\n").trim();
+  const reuse = [...new Set((fields.reuse ?? "").match(/\d+/g)?.map(Number) ?? [])];
+  if (/^(none|nothing|no|-)\.?$/i.test(text) && !reuse.length) return { title, text: "", reuse: [], clear: true };
+  if (!text && !reuse.length) return null;
+  return { title, text, reuse };
+}
+
+/**
+ * Puts written Campaign-Specific Details on the character with that name.
+ * Reuse numbers count the library character's existing entries from 1, as
+ * the builder's prompt lists them. Details for no known character are left out.
+ */
+export function mergeDetails(cards: CampaignCard[], written: WrittenDetails[], entriesOf: EntriesOf): CampaignCard[] {
+  return cards.map((c) => {
+    if (c.kind !== "character") return c;
+    let out = c;
+    for (const w of written) {
+      if (w.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) continue;
+      if (w.clear) {
+        const { details: _d, reuse: _r, ...rest } = out;
+        out = rest;
+        continue;
+      }
+      const entries = c.libraryId ? entriesOf(c.libraryId) : [];
+      const picked = w.reuse.map((n) => entries[n - 1]?.id).filter((x): x is string => !!x);
+      const reuse = [...new Set([...(out.reuse ?? []), ...picked])];
+      out = { ...out, ...(w.text ? { details: w.text } : {}), ...(reuse.length ? { reuse } : {}) };
+    }
+    return out;
+  });
 }
 
 export const KIND_INFO: Record<CampaignKind, { label: string; limit: LimitKey; hint: string }> = {
@@ -227,17 +348,23 @@ const HALF_CARD_TAG = [...CARD_TAG].reduceRight((acc, ch) => `(?:${ch === "-" ? 
  * While a card is still streaming in, `writing` is true and the half-written
  * block is hidden.
  */
-export function splitCampaignReply(raw: string): { text: string; cards: WrittenCard[]; writing: boolean } {
+export function splitCampaignReply(raw: string): { text: string; cards: WrittenCard[]; details: WrittenDetails[]; writing: boolean } {
   const cards: WrittenCard[] = [];
-  const take = (whole: string, body: string) => {
-    const card = parseCardBlock(body);
-    if (!card) return whole;
-    cards.push(card);
-    return "";
-  };
-  let text = stripReasoning(raw).replace(BLOCK_RE, (_, body: string) => {
+  const details: WrittenDetails[] = [];
+  /** Reads a block as campaign details or a card; false when it's neither. */
+  const read = (body: string) => {
+    const d = parseDetailsBlock(body);
+    if (d) {
+      details.push(d);
+      return true;
+    }
     const card = parseCardBlock(body);
     if (card) cards.push(card);
+    return !!card;
+  };
+  const take = (whole: string, body: string) => (read(body) ? "" : whole);
+  let text = stripReasoning(raw).replace(BLOCK_RE, (_, body: string) => {
+    read(body);
     return "";
   });
   // A labelled block that doesn't read as a card stays in the chat, shown as a block.
@@ -261,7 +388,7 @@ export function splitCampaignReply(raw: string): { text: string; cards: WrittenC
   text = text.replace(new RegExp(`<${HALF_CARD_TAG}$`, "i"), "");
   // Models sometimes fence the block; drop the empty fences it leaves behind.
   text = text.replace(/```[a-z]*\s*```/gi, "").replace(/\n{3,}/g, "\n\n").trim();
-  return { text, cards, writing };
+  return { text, cards, details, writing };
 }
 
 /** Reads the inside of one card block. Returns null when it has no usable type or text. */
@@ -334,7 +461,10 @@ export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], ma
     const i = out.findIndex((c) => sameCard(c, card));
     // A rewrite without a side version keeps the one already there.
     const side = card.side ?? (i >= 0 ? out[i]!.side : undefined);
-    if (i >= 0) out[i] = { ...card, ...(side ? { side } : {}), id: out[i]!.id };
+    const old = i >= 0 ? out[i]! : undefined;
+    // A character from the library keeps their card as it is: only their role can change here.
+    if (old?.libraryId) out[i] = switchRole(old, roleOf(card) ?? roleOf(old) ?? "main");
+    else if (old) out[i] = { ...card, ...(side ? { side } : {}), ...keepDetails(old), id: old.id };
     else out.push({ ...card, id: makeId() });
     // Only one character is played by the player; whoever played before becomes a side character.
     if (roleOf(card) === "player") {
@@ -344,7 +474,19 @@ export function mergeCards(existing: CampaignCard[], incoming: WrittenCard[], ma
   return out;
 }
 
-export function builderSystemPrompt(cards: CampaignCard[]): string {
+/** The campaign details already on a card, kept when Lacy rewrites the character. */
+function keepDetails(c: CampaignCard): Pick<CampaignCard, "details" | "reuse"> {
+  return { ...(c.details ? { details: c.details } : {}), ...(c.reuse?.length ? { reuse: c.reuse } : {}) };
+}
+
+export interface BuilderContext {
+  /** The ID the new campaign will have (see draftCampaignId). */
+  campaignId?: string;
+  /** Existing Campaign-Specific Details of library characters. */
+  entriesOf?: EntriesOf;
+}
+
+export function builderSystemPrompt(cards: CampaignCard[], ctx: BuilderContext = {}): string {
   const kinds = [
     `- character: anyone in the story. Every character is the same kind of card, and the type you write gives their role in this story: main_character, side_character or player_character. Every character has a title (their name), a "personality:" line, a "side:" line and the content. The content is their full description: who they are, how they look, what they want (up to ${LIMITS["character.description"]} characters). The side line is their short version in one paragraph (at most ${SIDE_TARGET} characters, keeping only what matters most), sent instead of the full description when they're a side character or the player's; write it for every character, short and simple, never a copy of the content.`,
     "  - main_character: sent in full with every reply. Optional: without one, a Narrator tells the story and plays everyone. A story can have several main characters, and none of them leads: they share the story as equals.",
@@ -396,6 +538,22 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     "content:",
     "Old Hobb has rowed the harbour ferry for forty years…",
     `</${CARD_TAG}>`,
+    "",
+    "Campaign-Specific Details:",
+    `- This campaign's ID is "${ctx.campaignId || "made from its title when it starts"}". A character card can carry Campaign-Specific Details: rules and descriptions that apply only in the campaigns they name, so the same character can have a different history or incarnation in each campaign. They're sent right after the character's own text, and win where the two differ.`,
+    "- Every time you write a new character, and every time the player brings in a character from their library, ask the player explicitly whether there are any campaign-specific details they want for that character in this campaign (a different past, a secret, a relationship, a rule for how they behave here). Ask about each character once; if the player says no, move on.",
+    "- When the player gives you details, write them for that character in this format, with the character's exact name as title:",
+    "",
+    `<${CARD_TAG}>`,
+    "type: campaign_details",
+    "title: Old Hobb",
+    "content:",
+    "In this campaign Hobb is secretly the smugglers' king, and he knows {{user}}'s father.",
+    `</${CARD_TAG}>`,
+    "",
+    "- A character from the player's library may already have Campaign-Specific Details for other campaigns, listed below with numbers. Tell the player what they are and ask whether any should also apply here. To add this campaign's ID to an existing entry, write a campaign_details block with \"reuse:\" and the entry's number (for example \"reuse: 1\"), with no content. You can reuse an entry and write new content in the same block. Writing campaign_details again for the same character replaces the new content; \"content: none\" with no reuse removes what you wrote for them.",
+    "- Characters from the player's library are used as they are: never rewrite their own card. Anything different about them in this campaign goes in their campaign details. To change their role, write them again with the other type and their name; their text stays as it is in the library.",
+    "",
     "- After each card, suggest what the campaign still needs: a genre, a premise, a starting location, an opening scene, perhaps a main character or two, a side character, or a player_character for the player to play. When it has those, tell the player they can start the story with the button on the right.",
   ];
   if (cards.length) {
@@ -403,7 +561,7 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
     for (const c of cards) {
       const role = roleOf(c);
       const extra = role ? `${c.personality ? `\npersonality: ${c.personality}` : ""}${c.side?.trim() ? `\nside: ${c.side.trim()}` : ""}` : "";
-      lines.push(`[${role ? ROLE_TYPES[role] : c.kind}] ${c.title}${extra}\n${c.content}`);
+      lines.push(`[${role ? ROLE_TYPES[role] : c.kind}${c.libraryId ? ", from the player's library" : ""}] ${c.title}${extra}\n${c.content}${role ? detailsSummary(c, ctx.entriesOf) : ""}`);
     }
   } else {
     lines.push("", "No cards have been written yet.");
@@ -415,8 +573,21 @@ export function builderSystemPrompt(cards: CampaignCard[]): string {
  * The turns sent for the builder's next reply. The cards are in the system
  * prompt, so older chat can drop off when the context runs short.
  */
-export function builderTurns(draft: CampaignDraft, contextSize: number, maxTokens: number): ChatTurn[] {
-  return lacyTurns(builderSystemPrompt(draft.cards), draft.messages, contextSize, maxTokens);
+export function builderTurns(draft: CampaignDraft, contextSize: number, maxTokens: number, ctx: BuilderContext = {}): ChatTurn[] {
+  return lacyTurns(builderSystemPrompt(draft.cards, ctx), draft.messages, contextSize, maxTokens);
+}
+
+/** A character's campaign details as the builder sees them: existing entries numbered, and what applies here. */
+function detailsSummary(c: CampaignCard, entriesOf: EntriesOf | undefined): string {
+  const entries = c.libraryId && entriesOf ? entriesOf(c.libraryId) : [];
+  const lines: string[] = [];
+  if (entries.length) {
+    lines.push("Existing Campaign-Specific Details:");
+    for (const [i, e] of entries.entries()) lines.push(`  ${i + 1}. (campaigns: ${e.campaigns.join(", ") || "none"})${c.reuse?.includes(e.id) ? " [also applies to this campaign]" : ""} ${e.text.trim()}`);
+  }
+  if (c.details?.trim()) lines.push(`Campaign-specific details for this campaign: ${c.details.trim()}`);
+  else if (!c.reuse?.length) lines.push("No campaign-specific details for this campaign yet.");
+  return `\n${lines.join("\n")}`;
 }
 
 /**
@@ -444,20 +615,32 @@ export function lacyTurns(system: string, messages: CampaignMessage[], contextSi
 
 const KEYWORD_TYPES: CardType[] = ["lore", "npc", "item", "custom"];
 
+/**
+ * A character the campaign saves: a new one, or one from the player's library
+ * (libraryId), with the Campaign-Specific Details this campaign adds.
+ */
+export type PlannedCharacter = Omit<Character, "id"> & {
+  libraryId?: string;
+  /** New Campaign-Specific Details for this campaign alone. */
+  details?: string;
+  /** Existing entries this campaign's ID joins. */
+  reuse?: string[];
+};
+
 export interface CampaignPlan {
   title: string;
   /** The first main character, who opens with the opening scene. */
-  character: Omit<Character, "id"> | null;
+  character: PlannedCharacter | null;
   /** The other main characters, in order. */
-  mains: Omit<Character, "id">[];
+  mains: PlannedCharacter[];
   cards: Omit<NarrativeCard, "id">[];
   opening: string;
   /** Index in `cards` of the location the story starts in. */
   startIndex: number | null;
   /** Side characters, each with the words that bring them in besides their name. */
-  sides: { character: Omit<Character, "id">; keywords: string[] }[];
+  sides: { character: PlannedCharacter; keywords: string[] }[];
   /** The character the player plays. */
-  player: Omit<Character, "id"> | null;
+  player: PlannedCharacter | null;
 }
 
 /** Turns the campaign's cards into what gets saved: a character (if any), narrative cards and the opening. */
@@ -502,8 +685,11 @@ export function campaignPlan(cards: CampaignCard[]): CampaignPlan {
 }
 
 /** A main character card as the character it's saved as. */
-function asCharacter(c: CampaignCard, firstMessage: string): Omit<Character, "id"> {
+function asCharacter(c: CampaignCard, firstMessage: string): PlannedCharacter {
   return {
+    ...(c.libraryId ? { libraryId: c.libraryId } : {}),
+    ...(c.details?.trim() ? { details: c.details.trim() } : {}),
+    ...(c.reuse?.length ? { reuse: c.reuse } : {}),
     name: c.title.trim(),
     description: c.content.trim(),
     personality: c.personality.trim(),

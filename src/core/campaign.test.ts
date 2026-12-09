@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { builderSystemPrompt, builderTurns, campaignPlan, mergeCards, normalizeCampaignCard, roleOf, switchRole, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
+import { builderSystemPrompt, builderTurns, campaignPlan, draftCampaignId, libraryCampaignCard, mergeCards, mergeDetails, parseDetailsBlock, normalizeCampaignCard, roleOf, switchRole, missingParts, parseCardBlock, splitCampaignReply, type CampaignCard } from "./campaign";
 
 let n = 0;
 const id = () => `id${++n}`;
@@ -29,7 +29,7 @@ describe("splitCampaignReply", () => {
 
   it("hides a card that is still streaming in", () => {
     const partial = reply.slice(0, reply.indexOf("Its bell"));
-    expect(splitCampaignReply(partial)).toEqual({ text: "Lovely. Here it is:", cards: [], writing: true });
+    expect(splitCampaignReply(partial)).toEqual({ text: "Lovely. Here it is:", cards: [], details: [], writing: true });
     expect(splitCampaignReply("Here it is: <laisee-ca").text).toBe("Here it is:");
   });
 
@@ -167,13 +167,13 @@ describe("cards written as a code block", () => {
   });
 
   it("hides the block while it streams in", () => {
-    expect(splitCampaignReply(fenced.slice(0, fenced.indexOf("content:")))).toEqual({ text: "Here's the card.", cards: [], writing: true });
+    expect(splitCampaignReply(fenced.slice(0, fenced.indexOf("content:")))).toEqual({ text: "Here's the card.", cards: [], details: [], writing: true });
     expect(splitCampaignReply("Here's the card.\n\n```laisee-ca").text).toBe("Here's the card.");
   });
 
   it("leaves a labelled block that isn't a card in the chat", () => {
     const odd = "Like this:\n```laisee-card\nA tavern by the sea.\n```";
-    expect(splitCampaignReply(odd)).toEqual({ text: odd, cards: [], writing: false });
+    expect(splitCampaignReply(odd)).toEqual({ text: odd, cards: [], details: [], writing: false });
   });
 
   it("still hides an open tag card when an earlier ordinary block is closed", () => {
@@ -279,5 +279,67 @@ describe("drafts saved before the rename to LAISEE", () => {
   it("still reads a block labelled with the old tag", () => {
     const r = splitCampaignReply("Here.\n\n```lmrp-card\ntype: npc\ntitle: Odile\ncontent:\nThe keeper.\n```");
     expect(r.cards.map((c) => c.title)).toEqual(["Odile"]);
+  });
+});
+
+describe("Campaign-Specific Details in the builder", () => {
+  const tag = (body: string) => `<laisee-card>\n${body}\n</laisee-card>`;
+
+  it("reads a campaign_details block apart from cards", () => {
+    const reply = `Got it.\n${tag("type: campaign_details\ntitle: Old Hobb\nreuse: 2\ncontent:\nHe is the smugglers' king here.")}`;
+    const out = splitCampaignReply(reply);
+    expect(out.text).toBe("Got it.");
+    expect(out.cards).toEqual([]);
+    expect(out.details).toEqual([{ title: "Old Hobb", text: "He is the smugglers' king here.", reuse: [2] }]);
+    expect(parseDetailsBlock("type: campaign details\ntitle: Hobb\nreuse: 1, 3")).toEqual({ title: "Hobb", text: "", reuse: [1, 3] });
+    expect(parseDetailsBlock("type: campaign_details\ntitle: Hobb\ncontent: none")).toEqual({ title: "Hobb", text: "", reuse: [], clear: true });
+    expect(parseDetailsBlock("type: location\ntitle: Hobb\ncontent: x")).toBeNull();
+  });
+
+  it("puts details on the named character, mapping reuse numbers to entries", () => {
+    const hobb: CampaignCard = { id: "h", kind: "character", title: "Old Hobb", content: "Ferryman.", personality: "", keywords: [], role: "side", libraryId: "lib" };
+    const entriesOf = () => [
+      { id: "e1", campaigns: ["a"], text: "One." },
+      { id: "e2", campaigns: ["b"], text: "Two." },
+    ];
+    const [after] = mergeDetails([hobb], [{ title: "old hobb", text: "New here.", reuse: [2, 9] }], entriesOf);
+    expect(after).toMatchObject({ details: "New here.", reuse: ["e2"] });
+    const [cleared] = mergeDetails([after!], [{ title: "Old Hobb", text: "", reuse: [], clear: true }], entriesOf);
+    expect(cleared!.details).toBeUndefined();
+    expect(cleared!.reuse).toBeUndefined();
+  });
+
+  it("keeps a library character's card when the builder rewrites them, changing only the role", () => {
+    const lib: CampaignCard = { id: "x", kind: "character", title: "Mira", content: "Library text.", personality: "Wry.", keywords: [], role: "main", libraryId: "lib", details: "Here she's a spy." };
+    const out = mergeCards([lib], [{ kind: "character", title: "Mira", content: "Rewritten!", personality: "", keywords: [], role: "side" }], () => "n");
+    expect(out).toEqual([{ ...lib, role: "side", keywords: ["Mira"] }]);
+  });
+
+  it("makes a library character a main character when there's none, else a side one", () => {
+    const c = { id: "lib", name: "Mira", description: "Runs the tavern.", personality: "Wry.", side: "Mira runs the tavern." };
+    expect(libraryCampaignCard(c, [], "n")).toMatchObject({ role: "main", libraryId: "lib", title: "Mira", side: "Mira runs the tavern." });
+    const main: CampaignCard = { id: "m", kind: "character", title: "Ash", content: "x", personality: "", keywords: [], role: "main" };
+    expect(libraryCampaignCard(c, [main], "n")).toMatchObject({ role: "side", keywords: ["Mira"] });
+  });
+
+  it("tells Lacy the campaign ID, to ask about details, and each library character's entries", () => {
+    const lib: CampaignCard = { id: "x", kind: "character", title: "Mira", content: "Runs the tavern.", personality: "", keywords: [], role: "side", libraryId: "lib", reuse: ["e1"] };
+    const prompt = builderSystemPrompt([lib], { campaignId: "drowned-bell", entriesOf: () => [{ id: "e1", campaigns: ["sky-court"], text: "A queen." }] });
+    expect(prompt).toContain('This campaign\'s ID is "drowned-bell"');
+    expect(prompt).toMatch(/ask the player explicitly whether there are any campaign-specific details/);
+    expect(prompt).toContain("[side_character, from the player's library] Mira");
+    expect(prompt).toContain("1. (campaigns: sky-court) [also applies to this campaign] A queen.");
+  });
+
+  it("carries a character's library link and details into the plan", () => {
+    const lib: CampaignCard = { id: "x", kind: "character", title: "Mira", content: "Runs the tavern.", personality: "", keywords: ["Mira"], role: "side", libraryId: "lib", details: "A spy here.", reuse: ["e1"] };
+    const plan = campaignPlan([lib]);
+    expect(plan.sides[0]!.character).toMatchObject({ libraryId: "lib", details: "A spy here.", reuse: ["e1"] });
+  });
+
+  it("names a new campaign after its title unless the player typed an ID", () => {
+    const premise: CampaignCard = { id: "p", kind: "premise", title: "The Drowned Bell", content: "x", personality: "", keywords: [] };
+    expect(draftCampaignId({ cards: [premise] }, ["drowned-bell"])).toBe("drowned-bell-2");
+    expect(draftCampaignId({ cards: [premise], campaignId: "My Bell" }, [])).toBe("my-bell");
   });
 });

@@ -1,3 +1,4 @@
+import type { CampaignDetail } from "../campaignDetails";
 export const CARD_TYPES = ["genre", "premise", "location", "lore", "npc", "item", "rule", "custom"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
@@ -135,6 +136,12 @@ export interface Character {
    * Form leaves empty is the card's (see core/forms). Optional.
    */
   forms?: CharacterForm[];
+  /**
+   * Campaign-Specific Details: rules and descriptions that apply only in the
+   * campaigns (stories) each entry names, so the same character can have a
+   * different history in each one (see core/campaignDetails). Optional.
+   */
+  campaignDetails?: CampaignDetail[];
   /**
    * The card's original data object, kept so export can return every field
    * LAISEE doesn't edit (extensions, V3 assets, and so on) unchanged.

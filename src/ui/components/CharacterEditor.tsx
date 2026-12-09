@@ -13,6 +13,7 @@ import { LimitedField } from "./LimitedField";
 import { FormsEditor } from "./FormsEditor";
 import { ShotsField } from "./ShotsView";
 import { SideField } from "./SideField";
+import { CampaignDetailsField } from "./CampaignDetails";
 
 const blank = (): Character => ({
   id: newId(),
@@ -49,6 +50,12 @@ export function CharacterEditor({ id }: { id: string | null }) {
       setError("Give the character a name first.");
       return false;
     }
+    // Campaign IDs are required: details that name no campaign would never be sent.
+    const campaignDetails = (c.campaignDetails ?? []).filter((e) => e.text.trim() || e.campaigns.length);
+    if (campaignDetails.some((e) => !e.campaigns.length)) {
+      setError("Give each Campaign-Specific Details entry at least one campaign ID.");
+      return false;
+    }
     const tags = tagText.split(",").map((t) => t.trim()).filter(Boolean);
     const alternateGreetings = c.alternateGreetings.filter((g) => g.trim());
     const expressions = (c.expressions ?? []).map((e) => ({ ...e, name: expressionKeyword(e.name) })).filter((e) => e.image);
@@ -60,7 +67,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
       return { ...rest, name: f.name.trim() || `Form ${i + 1}`, ...(own?.length ? { shots: own } : {}) };
     });
     const shots = stored?.shots ?? c.shots;
-    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions, forms, shots });
+    await saveCharacter({ ...c, name: c.name.trim(), tags, alternateGreetings, expressions, forms, shots, campaignDetails });
     setNotice(`Saved ${c.name.trim()}.`);
     return true;
   };
@@ -235,6 +242,7 @@ export function CharacterEditor({ id }: { id: string | null }) {
         <LimitedField label="Description" limit="character.description" rows={8} value={c.description} onChange={(v) => update({ description: v })} hint="Who they are, how they look, what they want. Use {{char}} and {{user}} for names." />
         <LimitedField label="Personality" limit="character.personality" rows={3} value={c.personality} onChange={(v) => update({ personality: v })} />
         {!isNarrator(c.id) && <SideField character={c} onChange={(side, sideBasis) => update({ side, sideBasis })} />}
+        {!isNarrator(c.id) && <CampaignDetailsField character={c} onChange={(campaignDetails) => update({ campaignDetails })} />}
         <LimitedField label="Scenario" limit="character.scenario" rows={3} value={c.scenario} onChange={(v) => update({ scenario: v })} hint="The situation when the story starts. For a setting shared by many stories, use a premise card instead." />
         <LimitedField label="First message" limit="character.firstMessage" rows={5} value={c.firstMessage} onChange={(v) => update({ firstMessage: v })} hint="The character's opening line in a new story." />
 

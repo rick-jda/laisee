@@ -135,3 +135,34 @@ describe("Repo", () => {
     expect(messageMood(m!)).toBe("");
   });
 });
+
+describe("Campaign IDs", () => {
+  it("gives new stories a unique ID from the title, or the one asked for", async () => {
+    const repo = repoWithClock();
+    expect((await repo.createStory("The Drowned Bell")).campaignId).toBe("drowned-bell");
+    expect((await repo.createStory("Drowned Bell")).campaignId).toBe("drowned-bell-2");
+    expect((await repo.createStory("Other", { campaignId: "Sky Court" })).campaignId).toBe("sky-court");
+    expect((await repo.listStories()).map((s) => s.campaignId).sort()).toEqual(["drowned-bell", "drowned-bell-2", "sky-court"]);
+  });
+
+  it("fills in IDs for older stories", async () => {
+    const db = memoryDb();
+    const repo = new Repo(db, () => 1);
+    await repo.createStory("Salvage Run");
+    await repo.createStory("Salvage Run");
+    await db.execute("UPDATE stories SET campaign_id = ''", []);
+    expect(await repo.ensureCampaignIds()).toBe(2);
+    expect((await repo.listStories()).map((s) => s.campaignId).sort()).toEqual(["salvage-run", "salvage-run-2"]);
+  });
+
+  it("changes a story's ID only to a free one, and characters' details follow", async () => {
+    const repo = repoWithClock();
+    const a = await repo.createStory("Drowned Bell");
+    await repo.createStory("Sky Court");
+    const mira = { id: "m", name: "Mira", description: "", personality: "", scenario: "", firstMessage: "", alternateGreetings: [], exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "", creator: "", characterVersion: "", tags: [], avatar: "", sourceData: {} };
+    await repo.saveCharacter({ ...mira, campaignDetails: [{ id: "d", campaigns: ["drowned-bell", "x"], text: "A spy." }] });
+    expect(await repo.setCampaignId(a.id, "sky-court")).toBeNull();
+    expect(await repo.setCampaignId(a.id, "The Bell")).toBe("the-bell");
+    expect((await repo.getCharacter("m"))?.campaignDetails).toEqual([{ id: "d", campaigns: ["the-bell", "x"], text: "A spy." }]);
+  });
+});

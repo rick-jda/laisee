@@ -1335,3 +1335,18 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .core-list .expression-card.unset .expression-img img { opacity: 0.4; }
 .mood-sprites-title { font-size: 16px; margin: 22px 0 0; }
 .mood-sprites-title + p { margin: 4px 0 0; }
+
+/* Campaign IDs and Campaign-Specific Details */
+.campaign-details .detail-entry { border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.campaign-details .detail-entry + .detail-entry { margin-top: 8px; }
+.campaign-details .detail-ids { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.campaign-details .detail-ids input { flex: 1; min-width: 0; }
+.campaign-details input.invalid, .campaign-id input.invalid, .campaign-draft-id input.invalid { border-color: var(--danger); }
+.campaign-id-row { display: flex; align-items: center; gap: 6px; }
+.campaign-id-row input { flex: 1; min-width: 0; }
+.campaign-id-value { font-size: 13px; padding: 2px 6px; border-radius: 4px; background: var(--surface-2, rgba(127,127,127,0.12)); overflow-wrap: anywhere; margin-right: auto; }
+.campaign-id .field-note { margin-top: 4px; }
+.campaign-details .detail-reuse { align-items: flex-start; }
+.campaign-draft-id .field-note { margin-top: 4px; }
+.campaign-pane .library-pick { width: 100%; margin: 4px 0 8px; }
+.campaign-pane .campaign-draft-id { margin-top: 6px; }

@@ -284,9 +284,10 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
               </option>
             ))}
           </select>
+        </div>
           {fromLibrary.length > 0 && (
             <select
-              className="small-select"
+              className="small-select library-pick"
               aria-label="Add one of your characters"
               value=""
               disabled={streaming}
@@ -300,7 +301,6 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
               ))}
             </select>
           )}
-        </div>
         {ordered.length === 0 ? (
           <p className="muted small">None yet.</p>
         ) : (
@@ -475,7 +475,9 @@ function DetailsSummary({ card }: { card: CampaignCard }) {
  * existing entries to reuse for this campaign, and new details for it alone.
  */
 function CardDetailsEditor({ c, setC, save }: { c: CampaignCard; setC: (c: CampaignCard) => void; save: (c: CampaignCard) => void }) {
-  const entries = useStore((s) => (c.libraryId ? (s.characters.find((x) => x.id === c.libraryId)?.campaignDetails ?? []) : []));
+  // Select the stored list itself (a fresh [] each time would re-render forever).
+  const stored = useStore((s) => (c.libraryId ? s.characters.find((x) => x.id === c.libraryId)?.campaignDetails : undefined));
+  const entries = stored ?? [];
   return (
     <div className="field campaign-details">
       <div className="field-head">

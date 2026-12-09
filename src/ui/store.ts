@@ -2684,7 +2684,8 @@ export const useStore = create<State>((rawSet, get) => {
       set({ campaign: emptyCampaign() });
       await saveCampaign();
       await get().openStory(storyId);
-      const people = (plan.character ? 1 : 0) + plan.mains.length + plan.sides.length + (plan.player ? 1 : 0);
+      // Only characters made here are new to the library; ones brought in from it were already there.
+      const people = [plan.character, ...plan.mains, ...plan.sides.map((x) => x.character), plan.player].filter((p) => p && !p.libraryId).length;
       const as = player ? ` You're playing as ${player.name}.` : "";
       set({
         notice: {

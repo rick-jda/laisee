@@ -1348,3 +1348,5 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .campaign-id .field-note { margin-top: 4px; }
 .campaign-details .detail-reuse { align-items: flex-start; }
 .campaign-draft-id .field-note { margin-top: 4px; }
+.campaign-pane .library-pick { width: 100%; margin: 4px 0 8px; }
+.campaign-pane .campaign-draft-id { margin-top: 6px; }

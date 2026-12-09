@@ -31,6 +31,7 @@ Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These 
 - **"Shorten to fit" on import.** Today a field over its limit only turns red in the editor. On import, flag oversized fields and offer a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently. The summarizers exist already (`src/core/persona.ts` for the character you play, `src/core/side.ts` for side versions); generalize them to any field and limit.
 - **Export as CharX.** Write the zip format too, for apps that prefer it over PNG.
 - **Standalone lorebooks.** Import SillyTavern World Info and Chub lorebook JSON files that aren't attached to a character, as a set of lore cards, and export lore cards the same way.
+- **Save button on every editing page.** A visible Save for the character at every level of editing, including the Expressions, Sprites, Dynamic Shots and Forms pages and each Form's own pages, not only in the main character editor.
 - **Forms follow-ups.** Forms (`src/core/forms.ts`) work on every character, including the one you play and side characters. Your own messages, and the Author's note sent with them, can switch Forms with `[Form]` brackets. Not yet: extra per-Form bracket words (only the Form's name and display name match now), an opt-in Auto for your character so the story can transform you, carrying Forms in exported cards (a `laisee_forms` extension on V3, like `laisee_also`), and a "who knows" list that updates itself when a character learns the secret in the story.
 
 ## Expressions
@@ -65,7 +66,9 @@ The RPG view, model-offered choices, the write-in and the shared stage controls 
 Dynamic Shots are built: keyword cut-ins on any card in the Visual Novel and RPG views. Still to come:
 
 - **Shots from the model.** Let the model name a shot (like the expression tag) instead of relying on keywords alone.
-- **More placement.** A per-shot side (left or right) and mirrored triangle, so two shots in a row can alternate, and a zoom alongside the focus point.
+- **More placement.** A per-shot side (left or right) and mirrored triangle, so two shots in a row can alternate.
+- **Crop, resize and rotate.** Edit each shot's picture on its Dynamic Shots page: crop it, resize (zoom) it inside the slice, and rotate it, beyond today's drag-to-choose focus point.
+- **Border shape per shot, or none.** Choose a square or circle border for a shot instead of the triangle (today the shape is one app-wide setting in Settings > Appearance), or turn the border off completely.
 - **Shots in character cards.** Carry Dynamic Shots (and each Form's own shots) in exported V3 cards and CharX.
 
 ## Platform

@@ -165,4 +165,16 @@ describe("Campaign IDs", () => {
     expect(await repo.setCampaignId(a.id, "The Bell")).toBe("the-bell");
     expect((await repo.getCharacter("m"))?.campaignDetails).toEqual([{ id: "d", campaigns: ["the-bell", "x"], text: "A spy." }]);
   });
+
+  it("keeps narrative cards' details, and they follow a story's new ID too", async () => {
+    const repo = repoWithClock();
+    const a = await repo.createStory("Drowned Bell");
+    const lore = { id: "l", type: "lore" as const, title: "The Guild", content: "Thieves.", activation: "keyword" as const, keywords: ["guild"], priority: 0 };
+    await repo.saveCard({ ...lore, campaignDetails: [{ id: "d", campaigns: ["drowned-bell"], text: "The Guild fell." }] });
+    expect((await repo.listCards())[0]?.campaignDetails).toEqual([{ id: "d", campaigns: ["drowned-bell"], text: "The Guild fell." }]);
+    await repo.setCampaignId(a.id, "bell-two");
+    expect((await repo.listCards())[0]?.campaignDetails).toEqual([{ id: "d", campaigns: ["bell-two"], text: "The Guild fell." }]);
+    await repo.saveCard(lore);
+    expect((await repo.listCards())[0]?.campaignDetails).toBeUndefined();
+  });
 });

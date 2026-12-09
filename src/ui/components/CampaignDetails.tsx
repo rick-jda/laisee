@@ -1,18 +1,20 @@
 import { useEffect, useId, useState } from "react";
-import type { Character } from "../../core/cards/types";
+import type { Character, NarrativeCard } from "../../core/cards/types";
 import { campaignIdProblem, normalizeCampaignId, parseCampaignList, type CampaignDetail } from "../../core/campaignDetails";
 import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
 
 /**
- * A character's Campaign-Specific Details in the character editor: any number
- * of entries, each a text box and the campaign IDs (required, comma-separated)
- * it applies to.
+ * Campaign-Specific Details in the character and card editors: any number of
+ * entries, each a text box and the campaign IDs (required, comma-separated)
+ * it applies to. A character's follow its text in those campaigns, whatever
+ * their role; a card's follow the card's text whenever the card is sent.
  */
-export function CampaignDetailsField({ character, onChange }: { character: Character; onChange: (entries: CampaignDetail[]) => void }) {
+export function CampaignDetailsField({ character, card, onChange }: { character?: Character; card?: NarrativeCard; onChange: (entries: CampaignDetail[]) => void }) {
   const stories = useStore((s) => s.stories);
-  const entries = character.campaignDetails ?? [];
+  const entries = (character ?? card)?.campaignDetails ?? [];
+  const name = (character?.name ?? card?.title ?? "").trim();
   const listId = useId();
   const known = new Map(stories.map((s) => [s.campaignId, s.title]));
   const set = (id: string, patch: Partial<CampaignDetail>) => onChange(entries.map((e) => (e.id === id ? { ...e, ...patch } : e)));
@@ -27,7 +29,10 @@ export function CampaignDetailsField({ character, onChange }: { character: Chara
       </div>
       {entries.length === 0 && (
         <p className="field-note">
-          Rules and descriptions that apply only in the campaigns you name, so {character.name.trim() || "this character"} can have a different history or incarnation in each one. Every story has a campaign ID in its Scene pane.
+          {character
+            ? `Rules and descriptions that apply only in the campaigns you name, so ${name || "this character"} can have a different history or incarnation in each one.`
+            : `What is true of ${name || "this card"} only in the campaigns you name: a place ruined, an item lost, a faction fallen. The card itself stays as it is for every other story.`}{" "}
+          Every story has a campaign ID in its Scene pane.
         </p>
       )}
       <datalist id={listId}>
@@ -38,7 +43,7 @@ export function CampaignDetailsField({ character, onChange }: { character: Chara
         ))}
       </datalist>
       {entries.map((e, i) => (
-        <DetailEntry key={e.id} entry={e} n={i + 1} listId={listId} known={known} onChange={(patch) => set(e.id, patch)} onRemove={() => onChange(entries.filter((x) => x.id !== e.id))} />
+        <DetailEntry key={e.id} entry={e} n={i + 1} listId={listId} known={known} forCard={!character} onChange={(patch) => set(e.id, patch)} onRemove={() => onChange(entries.filter((x) => x.id !== e.id))} />
       ))}
     </div>
   );
@@ -49,6 +54,7 @@ function DetailEntry({
   n,
   listId,
   known,
+  forCard,
   onChange,
   onRemove,
 }: {
@@ -56,6 +62,7 @@ function DetailEntry({
   n: number;
   listId: string;
   known: Map<string, string>;
+  forCard: boolean;
   onChange: (patch: Partial<CampaignDetail>) => void;
   onRemove: () => void;
 }) {
@@ -106,9 +113,15 @@ function DetailEntry({
         limit="character.campaignDetails"
         rows={4}
         value={entry.text}
-        placeholder="In this campaign, {{char}} is…"
+        placeholder={forCard ? "In this campaign, the…" : "In this campaign, {{char}} is…"}
         onChange={(text) => onChange({ text })}
-        hint={unknown.length === entry.campaigns.length && entry.campaigns.length ? "Sent once a story with one of these IDs is played." : "Sent after the character's own text in these campaigns only, whatever their role; where the two differ, these win."}
+        hint={
+          unknown.length === entry.campaigns.length && entry.campaigns.length
+            ? "Sent once a story with one of these IDs is played."
+            : forCard
+              ? "Sent after the card's own text whenever the card is sent in these campaigns; where the two differ, these win."
+              : "Sent after the character's own text in these campaigns only, whatever their role; where the two differ, these win."
+        }
       />
     </div>
   );
@@ -124,7 +137,9 @@ export function CampaignIdRow() {
   const [problem, setProblem] = useState<string | null>(null);
   if (!story) return null;
   const id = story.campaignId;
-  const using = characters.filter((c) => c.campaignDetails?.some((e) => e.campaigns.includes(id) && e.text.trim())).map((c) => c.name);
+  const cards = useStore((s) => s.cards);
+  const has = (x: { campaignDetails?: CampaignDetail[] }) => x.campaignDetails?.some((e) => e.campaigns.includes(id) && e.text.trim());
+  const using = [...characters.filter(has).map((c) => c.name), ...cards.filter((c) => !c.cast && has(c)).map((c) => c.title)];
   const save = async () => {
     if (editing === null) return;
     const err = await setCampaignId(editing);
@@ -184,12 +199,12 @@ export function CampaignIdRow() {
       {editing !== null && (live || problem) ? (
         <p className="field-note warn-text">{live || problem}</p>
       ) : editing !== null && normalizeCampaignId(editing) !== editing.trim() && normalizeCampaignId(editing) ? (
-        <p className="field-note">Saved as {normalizeCampaignId(editing)}. Characters' details that name the old ID follow the change.</p>
+        <p className="field-note">Saved as {normalizeCampaignId(editing)}. Details that name the old ID follow the change.</p>
       ) : (
         <p className="field-note">
           {using.length
             ? `Campaign-Specific Details sent here: ${using.join(", ")}.`
-            : "Name this ID in a character's Campaign-Specific Details to give them details for this story only."}
+            : "Name this ID in a character's or card's Campaign-Specific Details to give them details for this story only."}
         </p>
       )}
     </div>

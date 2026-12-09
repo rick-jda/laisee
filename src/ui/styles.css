@@ -12,6 +12,7 @@
   --danger: #b3261e;
   --ok: #1f7a3d;
   --warn: #9a6200;
+  --core: #a8741a;
   --radius: 10px;
   color-scheme: light;
 }
@@ -31,6 +32,7 @@
     --danger: #ff8a80;
     --ok: #7fd59a;
     --warn: #f0b75a;
+    --core: #e3b55b;
     color-scheme: dark;
   }
 }
@@ -50,6 +52,7 @@
     --danger: #ff8a80;
     --ok: #7fd59a;
     --warn: #f0b75a;
+    --core: #e3b55b;
     color-scheme: dark;
   }
 
@@ -1318,3 +1321,17 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .form-import-label { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .form-import-actions { justify-content: flex-end; }
 .rpg-write.dropping { border-style: solid; border-color: var(--accent); }
+
+/* Core Sprites: the fixed poses, in their own gold box on the Sprites page. */
+.core-sprites { margin: 18px 0 6px; padding: 12px 14px 2px; border: 1.5px solid color-mix(in srgb, var(--core) 70%, transparent); border-radius: calc(var(--radius) + 2px); background: color-mix(in srgb, var(--core) 7%, var(--bg)); }
+.core-sprites .core-head { display: flex; align-items: center; gap: 10px; }
+.core-sprites h2 { margin: 0; font-size: 16px; color: var(--core); }
+.pill.core { background: color-mix(in srgb, var(--core) 22%, transparent); color: var(--core); font-weight: 600; }
+.core-sprites > p { margin: 6px 0 0; }
+.core-list { margin-top: 12px; }
+.core-list .expression-card { border-style: solid; border-color: color-mix(in srgb, var(--core) 45%, var(--border)); }
+.core-list .expression-card.main:first-child { border-width: 2px; border-color: var(--core); }
+.core-list .expression-card.unset { border-style: dashed; }
+.core-list .expression-card.unset .expression-img img { opacity: 0.4; }
+.mood-sprites-title { font-size: 16px; margin: 22px 0 0; }
+.mood-sprites-title + p { margin: 4px 0 0; }

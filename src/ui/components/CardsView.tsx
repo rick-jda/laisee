@@ -294,7 +294,7 @@ function CharacterPanel({ id }: { id: string }) {
   const narrator = isNarrator(c.id);
   const extras = [
     c.expressions?.length ? `${c.expressions.length} expression${c.expressions.length === 1 ? "" : "s"}` : "",
-    c.sprites?.length || c.sprite ? `${(c.sprites?.length ?? 0) + (c.sprite ? 1 : 0)} sprite${(c.sprites?.length ?? 0) + (c.sprite ? 1 : 0) === 1 ? "" : "s"}` : "",
+    spriteCount(c) ? `${spriteCount(c)} sprite${spriteCount(c) === 1 ? "" : "s"}` : "",
     c.forms?.length ? `${c.forms.length} form${c.forms.length === 1 ? "" : "s"}` : "",
     c.side?.trim() ? "side version" : "",
   ].filter(Boolean);
@@ -613,3 +613,6 @@ function CardEditor({
   );
 }
 
+
+/** Every sprite a card holds: Neutral, the core poses and the mood sprites. */
+const spriteCount = (c: { sprite?: string; sprites?: unknown[]; coreSprites?: object }) => (c.sprites?.length ?? 0) + (c.sprite ? 1 : 0) + Object.keys(c.coreSprites ?? {}).length;

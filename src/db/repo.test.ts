@@ -87,6 +87,25 @@ describe("Repo", () => {
     expect((await repo.getCharacter("c1"))!.expressions).toEqual(expressions);
   });
 
+  it("stores core sprites on a character, its Forms and an NPC card", async () => {
+    const repo = repoWithClock();
+    const pic = "data:image/png;base64,AAAA";
+    const frame = { size: 1.2, distance: 1, x: 0, y: 0, crop: { top: 0, right: 0, bottom: 0, left: 0 } };
+    const c = {
+      id: "c1", name: "Mira", description: "", personality: "", scenario: "", firstMessage: "", alternateGreetings: [],
+      exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "", creator: "", characterVersion: "",
+      tags: [], avatar: "", sourceData: {}, sprite: pic,
+      coreSprites: { attack: { image: pic, frame }, injured: { image: pic } },
+      forms: [{ id: "f1", name: "Wolf", sprite: pic, coreSprites: { dying: { image: pic } } }],
+    };
+    await repo.saveCharacter(c);
+    const back = (await repo.getCharacter("c1"))!;
+    expect(back.coreSprites).toEqual(c.coreSprites);
+    expect(back.forms![0]!.coreSprites).toEqual({ dying: { image: pic } });
+    await repo.saveCharacter({ ...back, coreSprites: {} });
+    expect((await repo.getCharacter("c1"))!.coreSprites).toBeUndefined();
+  });
+
   it("keeps the mood each message was written under, per version, across reloads", async () => {
     const repo = repoWithClock();
     const story = await repo.createStory("Moods");

@@ -5,6 +5,7 @@ import { parseExpressions } from "../core/expressions";
 import { parseShots } from "../core/dynamicShots";
 import { parseLighting } from "../core/lighting";
 import { frameJson, parseFrame, type SpriteFrame } from "../core/framing";
+import { coreField, parseCoreSprites, coreJson } from "../core/coreSprites";
 import { formsJson, parseForms, type FormMap, type FormPicks } from "../core/forms";
 import { npcKeywords, parseLink } from "../core/npcLink";
 import { parseCastActivation, type CastEntry } from "../core/storyCast";
@@ -390,8 +391,8 @@ export class Repo {
       `INSERT INTO characters (id, name, description, personality, scenario, first_message, alternate_greetings,
          example_dialogue, system_prompt, post_history_instructions, creator_notes, creator, character_version,
          tags, avatar, expressions, source_data, created_at, updated_at, sprite, sprites, forms, sprite_frame, shots,
-         side_description, side_basis)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21, $22, $23, $24, $25)
+         side_description, side_basis, core_sprites)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20, $21, $22, $23, $24, $25, $26)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description,
          personality = excluded.personality, scenario = excluded.scenario, first_message = excluded.first_message,
          alternate_greetings = excluded.alternate_greetings, example_dialogue = excluded.example_dialogue,
@@ -401,7 +402,7 @@ export class Repo {
          expressions = excluded.expressions, source_data = excluded.source_data, updated_at = excluded.updated_at,
          sprite = excluded.sprite, sprites = excluded.sprites, forms = excluded.forms,
          sprite_frame = excluded.sprite_frame, shots = excluded.shots,
-         side_description = excluded.side_description, side_basis = excluded.side_basis`,
+         side_description = excluded.side_description, side_basis = excluded.side_basis, core_sprites = excluded.core_sprites`,
       [
         c.id,
         c.name,
@@ -428,6 +429,7 @@ export class Repo {
         JSON.stringify(c.shots ?? []),
         c.side?.trim() ? c.side : "",
         c.side?.trim() ? (c.sideBasis ?? "") : "",
+        coreJson(c.coreSprites),
       ],
     );
   }
@@ -818,6 +820,7 @@ interface CharacterRow {
   forms?: string;
   sprite_frame?: string;
   shots?: string;
+  core_sprites?: string;
   side_description?: string;
   side_basis?: string;
 }
@@ -1015,6 +1018,7 @@ const toCharacter = (r: CharacterRow): Character => ({
   avatar: r.avatar,
   expressions: parseExpressions(r.expressions),
   ...spriteFields(r.sprite, r.sprites, r.sprite_frame),
+  ...coreField(parseCoreSprites(r.core_sprites)),
   ...shotFields(r.shots),
   ...parseForms(r.forms),
   ...(r.side_description ? { side: r.side_description } : {}),

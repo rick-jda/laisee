@@ -1,4 +1,5 @@
-import type { Character, CharacterForm, Expression, SpriteFrame } from "./cards/types";
+import type { Character, CharacterForm, CoreSprites, Expression, SpriteFrame } from "./cards/types";
+import { coreField, formCore, parseCoreSprites } from "./coreSprites";
 import { parseFrame, withMainFrame } from "./framing";
 import { expressionKeyword, NO_IMAGE } from "./expressions";
 import { cleanShots } from "./dynamicShots";
@@ -150,11 +151,12 @@ export function withForm<C extends Character>(c: C, id: string | undefined): C {
     sprite: f.sprite || c.sprite || "",
     sprites: formLooks(f.sprites, f.sprite, f.sprite ? withMainFrame(c.sprites, c.spriteFrame) : c.sprites),
     spriteFrame: f.sprite ? f.spriteFrame : c.spriteFrame,
+    ...coreField(formCore(f.coreSprites, f.sprite, c.coreSprites)),
   };
 }
 
 /** Pictures in the NPC shape (see npcLooks), dressed in a form. */
-export function looksInForm<L extends { avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[]; spriteFrame?: SpriteFrame }>(
+export function looksInForm<L extends { avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[]; spriteFrame?: SpriteFrame; coreSprites?: CoreSprites }>(
   looks: L,
   c: Character | null,
   id: string | undefined,
@@ -168,6 +170,7 @@ export function looksInForm<L extends { avatar: string; expressions: Expression[
     sprite: f.sprite || looks.sprite,
     sprites: formLooks(f.sprites, f.sprite, f.sprite ? withMainFrame(looks.sprites, looks.spriteFrame) : looks.sprites),
     spriteFrame: f.sprite ? f.spriteFrame : looks.spriteFrame,
+    coreSprites: formCore(f.coreSprites, f.sprite, looks.coreSprites),
   };
 }
 
@@ -297,6 +300,7 @@ function cleanForm(v: unknown): CharacterForm | null {
     ...str("sprite"),
     ...pics("sprites"),
     ...(parseFrame(o.spriteFrame) ? { spriteFrame: parseFrame(o.spriteFrame)! } : {}),
+    ...coreField(parseCoreSprites(o.coreSprites)),
     ...(o.secret === true ? { secret: true } : {}),
     ...(knownBy.length ? { knownBy } : {}),
     ...str("knownNote"),

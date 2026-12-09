@@ -1,4 +1,5 @@
-import type { CardLink, Character, Expression, NarrativeCard, Persona, SpriteFrame } from "./cards/types";
+import type { CardLink, Character, CoreSprites, Expression, NarrativeCard, Persona, SpriteFrame } from "./cards/types";
+import { coreField } from "./coreSprites";
 import { shortenAtSentence, tidySummary } from "./persona";
 import type { ChatTurn } from "./types";
 
@@ -30,16 +31,17 @@ export interface NpcSource {
   sprite?: string;
   sprites?: Expression[];
   spriteFrame?: SpriteFrame;
+  coreSprites?: CoreSprites;
   /** The character's Side Character Mode text, used as the NPC's text when set (see core/side). */
   side?: string;
 }
 
 export function npcSourceFromCharacter(c: Character): NpcSource {
-  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites, spriteFrame: c.spriteFrame, ...(c.side?.trim() ? { side: c.side } : {}) };
+  return { kind: "character", id: c.id, name: c.name, description: c.description, personality: c.personality, avatar: c.avatar, expressions: c.expressions, sprite: c.sprite, sprites: c.sprites, spriteFrame: c.spriteFrame, ...coreField(c.coreSprites), ...(c.side?.trim() ? { side: c.side } : {}) };
 }
 
 export function npcSourceFromPersona(p: Persona): NpcSource {
-  return { kind: "persona", id: p.id, name: p.name, description: p.description, avatar: p.avatar, expressions: p.expressions, sprite: p.sprite, sprites: p.sprites, spriteFrame: p.spriteFrame };
+  return { kind: "persona", id: p.id, name: p.name, description: p.description, avatar: p.avatar, expressions: p.expressions, sprite: p.sprite, sprites: p.sprites, spriteFrame: p.spriteFrame, ...coreField(p.coreSprites) };
 }
 
 /** The source of a linked card, looked up in the library; null when it was deleted or the card isn't linked. */
@@ -177,6 +179,8 @@ export function separateCopy(card: NarrativeCard, src: NpcSource | null, id: str
   const sprites = src?.sprites?.length ? src.sprites : card.sprites;
   // The main sprite's framing goes with the main sprite.
   const spriteFrame = src?.sprite ? src.spriteFrame : card.spriteFrame;
+  // So do the core poses that stand beside it (NPC cards have none of their own).
+  const coreSprites = src?.sprite ? src.coreSprites : undefined;
   return {
     ...rest,
     id,
@@ -185,6 +189,7 @@ export function separateCopy(card: NarrativeCard, src: NpcSource | null, id: str
     ...(sprite ? { sprite } : {}),
     ...(sprites?.length ? { sprites } : {}),
     ...(spriteFrame ? { spriteFrame } : {}),
+    ...coreField(coreSprites),
   };
 }
 
@@ -193,7 +198,7 @@ export function npcLooks(
   card: NarrativeCard,
   characters: Character[],
   personas: Persona[],
-): { id: string; avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[]; spriteFrame?: SpriteFrame } {
+): { id: string; avatar: string; expressions: Expression[]; sprite: string; sprites: Expression[]; spriteFrame?: SpriteFrame; coreSprites?: CoreSprites } {
   const src = linkedSource(card, characters, personas);
   const from = src ?? card;
   return {
@@ -203,6 +208,7 @@ export function npcLooks(
     sprite: from.sprite ?? "",
     sprites: from.sprites ?? [],
     ...(from.spriteFrame ? { spriteFrame: from.spriteFrame } : {}),
+    ...coreField(src?.coreSprites),
   };
 }
 

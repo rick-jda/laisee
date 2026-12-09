@@ -3,6 +3,7 @@ import { npcKeywords, ownName } from "./npcLink";
 import { PERSONA_TARGET, asUser, shortenAtSentence } from "./persona";
 import { cutSide, sideSource, sideText } from "./side";
 import { formById, withForm } from "./forms";
+import { coreField } from "./coreSprites";
 
 /**
  * Who is in a story. Every character is one Characters type; the story says
@@ -97,6 +98,7 @@ export function asPlayer(c: Character): Persona {
     ...(c.sprite ? { sprite: c.sprite } : {}),
     ...(c.sprites ? { sprites: c.sprites } : {}),
     ...(c.spriteFrame ? { spriteFrame: c.spriteFrame } : {}),
+    ...coreField(c.coreSprites),
     ...(c.shots ? { shots: c.shots } : {}),
   };
 }

@@ -129,6 +129,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0020_samplers.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 21,
+            description: "core sprites",
+            sql: include_str!("../migrations/0021_core_sprites.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

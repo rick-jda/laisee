@@ -1784,7 +1784,7 @@ export const useStore = create<State>((rawSet, get) => {
     async savePersona(p) {
       const c = get().characters.find((x) => x.id === p.id);
       if (!c) return;
-      await get().saveCharacter({ ...c, avatar: p.avatar ?? "", expressions: p.expressions, sprite: p.sprite, sprites: p.sprites, spriteFrame: p.spriteFrame, shots: p.shots });
+      await get().saveCharacter({ ...c, avatar: p.avatar ?? "", expressions: p.expressions, sprite: p.sprite, sprites: p.sprites, spriteFrame: p.spriteFrame, coreSprites: p.coreSprites, shots: p.shots });
     },
 
     async writeSideVersion(src) {

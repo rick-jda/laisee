@@ -115,6 +115,8 @@ export interface Character {
   sprites?: Expression[];
   /** How the main sprite stands on the stage (see core/framing); variants follow it unless they have their own. */
   spriteFrame?: SpriteFrame;
+  /** Core Sprites: the fixed poses beside the main (Neutral) sprite (see core/coreSprites). */
+  coreSprites?: CoreSprites;
   /** Dynamic Shots: cut-in pictures for the Visual Novel view, fired by keywords (see core/dynamicShots). */
   shots?: DynamicShot[];
   /**
@@ -160,6 +162,8 @@ export interface CharacterForm {
   sprites?: Expression[];
   /** How this Form's own main sprite stands on the stage (see core/framing). */
   spriteFrame?: SpriteFrame;
+  /** This Form's own Core Sprites (see core/coreSprites). */
+  coreSprites?: CoreSprites;
   /** This Form's own Side Character Mode text; empty uses the card's (see core/side). */
   side?: string;
   /** Fingerprint of what this Form's side version was written from. */
@@ -218,6 +222,15 @@ export interface SpriteFrame {
   crop: { top: number; right: number; bottom: number; left: number };
 }
 
+/** One Core Sprite pose's picture, with its own framing (else it stands like the main sprite). */
+export interface CoreSprite {
+  image: string;
+  frame?: SpriteFrame;
+}
+
+/** Core Sprites by pose; a pose left out shows the main (Neutral) sprite (see core/coreSprites). */
+export type CoreSprites = Partial<Record<"ready" | "action" | "attack" | "defend" | "injured" | "defeated" | "dying", CoreSprite>>;
+
 /** How a location's light falls on sprites: each -100 to 100, 0 is as drawn (see core/lighting). */
 export interface Lighting {
   brightness: number;
@@ -237,6 +250,8 @@ export interface Persona {
   sprites?: Expression[];
   /** How the main sprite stands on the stage (see core/framing). */
   spriteFrame?: SpriteFrame;
+  /** Core Sprites (see core/coreSprites). */
+  coreSprites?: CoreSprites;
   /** Dynamic Shots (see core/dynamicShots). */
   shots?: DynamicShot[];
 }

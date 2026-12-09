@@ -403,4 +403,28 @@ describe("Campaign-Specific Details", () => {
   it("add nothing when none apply", () => {
     expect(system({})).not.toContain("Campaign-specific details");
   });
+
+  it("follow any other card's text: lore, location, genre, premise and rules", () => {
+    const lore = card({ id: "l1", type: "lore", title: "The Guild", content: "Thieves of the harbour.", activation: "always" });
+    const loc = card({ id: "loc", type: "location", title: "Harbour", content: "Salt and gulls.", activation: "current" });
+    const genre = card({ id: "g", type: "genre", title: "Noir", content: "Rain.", activation: "current" });
+    const premise = card({ id: "pr", type: "premise", title: "Setup", content: "A heist.", activation: "always" });
+    const rule = card({ id: "r", type: "rule", title: "R", content: "No magic.", activation: "always" });
+    const text = system({
+      cards: [lore, loc, genre, premise, rule],
+      currentLocationId: "loc",
+      currentGenreId: "g",
+      campaignDetails: { l1: ["The Guild fell; its hall burned."], loc: ["The docks are flooded."], g: ["Darker now."], pr: ["Two years on."], r: ["Except the old wards."] },
+    });
+    expect(text).toMatch(/## The Guild\nThieves of the harbour\.\nCampaign-specific details[^\n]*\nThe Guild fell; its hall burned\./);
+    expect(text).toMatch(/## Current location: Harbour\nSalt and gulls\.\nCampaign-specific details[^\n]*\nThe docks are flooded\./);
+    expect(text).toMatch(/## Genre: Noir\nRain\.\nCampaign-specific details[^\n]*\nDarker now\./);
+    expect(text).toMatch(/## Premise\nA heist\.\nCampaign-specific details[^\n]*\nTwo years on\./);
+    expect(text).toMatch(/- No magic\.\n  Campaign-specific details[^\n]*\n  Except the old wards\./);
+  });
+
+  it("send a card with no text of its own when it has details here", () => {
+    const item = card({ id: "i1", type: "item", title: "The Bell", content: "", activation: "always" });
+    expect(system({ cards: [item], campaignDetails: { i1: ["Cracked in the last campaign."] } })).toContain("## The Bell\nCampaign-specific details");
+  });
 });

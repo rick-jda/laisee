@@ -291,7 +291,7 @@ export class Repo {
   }
 
   /**
-   * Changes a story's campaign ID. Characters' Campaign-Specific Details that
+   * Changes a story's campaign ID. Characters' and cards' Campaign-Specific Details that
    * named the old ID name the new one, so they keep applying. Returns the ID
    * as saved, or null when it's empty or another story has it.
    */
@@ -305,10 +305,12 @@ export class Repo {
     if (clash) return null;
     await this.db.execute("UPDATE stories SET campaign_id = $2, updated_at = $3 WHERE id = $1", [storyId, id, this.now()]);
     if (row.campaign_id) {
-      const chars = await this.db.select<{ id: string; campaign_details: string }[]>("SELECT id, campaign_details FROM characters WHERE campaign_details <> ''");
-      for (const c of chars) {
-        const renamed = renameCampaign(parseCampaignDetails(c.campaign_details), row.campaign_id, id);
-        if (renamed) await this.db.execute("UPDATE characters SET campaign_details = $2 WHERE id = $1", [c.id, campaignDetailsJson(renamed)]);
+      for (const table of ["characters", "narrative_cards"]) {
+        const rows = await this.db.select<{ id: string; campaign_details: string }[]>(`SELECT id, campaign_details FROM ${table} WHERE campaign_details <> ''`);
+        for (const c of rows) {
+          const renamed = renameCampaign(parseCampaignDetails(c.campaign_details), row.campaign_id, id);
+          if (renamed) await this.db.execute(`UPDATE ${table} SET campaign_details = $2 WHERE id = $1`, [c.id, campaignDetailsJson(renamed)]);
+        }
       }
     }
     return id;
@@ -671,13 +673,25 @@ export class Repo {
         await this.db.execute("UPDATE stories SET moods = REPLACE(moods, $1, $2), forms = REPLACE(forms, $1, $2) WHERE instr(moods, $1) > 0 OR instr(forms, $1) > 0", [from, to]);
         await this.db.execute("UPDATE messages SET meta = REPLACE(meta, $1, $2) WHERE instr(meta, $1) > 0", [from, to]);
       }
+      // The backup keeps the columns cards had when it was made; later ones (campaign_details) are left out.
+      const cols = (await this.backupColumns()).filter((c) => c !== "story_ids");
       await this.db.execute(
-        `INSERT INTO npc_cards_before_characters SELECT *, $2 FROM narrative_cards WHERE id = $1`,
+        `INSERT INTO npc_cards_before_characters (${cols.join(", ")}, story_ids) SELECT ${cols.join(", ")}, $2 FROM narrative_cards WHERE id = $1`,
         [card.id, JSON.stringify(storyIds)],
       );
       await this.deleteCard(card.id);
     }
     return { personas: personaRows.length, npcs: npcs.length };
+  }
+
+  private backupCols: string[] | null = null;
+  /** The columns of npc_cards_before_characters, which match narrative_cards as it was in migration 0017. */
+  private async backupColumns(): Promise<string[]> {
+    if (!this.backupCols) {
+      const rows = await this.db.select<{ name: string }[]>("SELECT name FROM pragma_table_info('npc_cards_before_characters')");
+      this.backupCols = rows.map((r) => r.name).filter((n) => /^[a-z_]+$/.test(n));
+    }
+    return this.backupCols;
   }
 
   // Narrative cards
@@ -690,13 +704,13 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
          expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites,
-         light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots`,
+         light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots, campaign_details = excluded.campaign_details`,
       [
         c.id,
         c.type,
@@ -715,6 +729,7 @@ export class Repo {
         parseLighting(c.light) ? JSON.stringify(parseLighting(c.light)) : "",
         frameJson(c.spriteFrame),
         JSON.stringify(c.shots ?? []),
+        campaignDetailsJson(c.campaignDetails),
       ],
     );
   }
@@ -899,6 +914,7 @@ interface CardRow {
   light?: string;
   sprite_frame?: string;
   shots?: string;
+  campaign_details?: string;
 }
 
 interface ChronicleRow {
@@ -1107,6 +1123,10 @@ const toCard = (r: CardRow): NarrativeCard => {
     ...spriteFields(r.sprite, r.sprites, r.sprite_frame),
     ...(light ? { light } : {}),
     ...shotFields(r.shots),
+    ...(() => {
+      const campaignDetails = parseCampaignDetails(r.campaign_details);
+      return campaignDetails.length ? { campaignDetails } : {};
+    })(),
   };
 };
 

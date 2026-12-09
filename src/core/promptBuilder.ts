@@ -153,7 +153,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const moods = input.moods ?? {};
   // An NPC the player gave a mood to is in the scene, so it's sent every turn.
   const cards = input.cards
-    .filter((c) => c.content.trim() && c.activation !== "off" && !mainIds.has(c.id))
+    // A card with no text of its own may still have details for this campaign.
+    .filter((c) => (c.content.trim() || input.campaignDetails?.[c.id]?.length) && c.activation !== "off" && !mainIds.has(c.id))
     .map((c) => (c.type === "npc" && moods[c.id]?.trim() && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
   const overrides: string[] = [];
   const npcMood = (c: NarrativeCard) => (c.type === "npc" ? moodLine(c.title.trim(), moods[c.id] ?? "") : "");
@@ -179,9 +180,13 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     const src = { kind: "character" as const, id, name: c.title.trim(), description: "" };
     return campaignDetailLines(details[id]).map((l) => ownName(src, l));
   };
+  /** Any other card's campaign details, after its own text. */
+  const ownDetails = (c: NarrativeCard) => (c.type === "npc" ? [] : campaignDetailLines(details[c.id]));
+  /** A card's own text with its campaign details after it. */
+  const withDetails = (c: NarrativeCard, body: string) => [body, ...ownDetails(c)].filter((x) => x.trim()).join("\n");
   const cardText = (c: NarrativeCard) => {
-    const extra = [...npcDetails(c), ...npcForm(c), npcMood(c)].filter(Boolean);
-    return `## ${c.title}\n${npcBody(c)}${extra.length ? `\n${extra.join("\n")}` : ""}`;
+    const extra = [...npcDetails(c), ...ownDetails(c), ...npcForm(c), npcMood(c)].filter(Boolean);
+    return [`## ${c.title}`, npcBody(c), ...extra].filter((x, i) => i === 0 || x.trim()).join("\n");
   };
   const sections: PromptSection[] = [];
   const blocks: string[] = [];
@@ -209,11 +214,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 2. Rules, 2b. genre and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
-  if (rules.length) add("Rules", `## Rules\n${rules.map((c) => `- ${c.content.trim()}`).join("\n")}`);
+  if (rules.length) add("Rules", `## Rules\n${rules.map((c) => `- ${[c.content.trim(), ...ownDetails(c)].filter(Boolean).join("\n  ")}`).join("\n")}`);
   // The genre frames everything below it; the Tone line later refines it for the scene.
   const genre = input.currentGenreId ? cards.find((c) => c.id === input.currentGenreId && c.type === "genre" && c.activation === "current") : undefined;
-  if (genre) add(`Genre: ${genre.title}`, `## Genre: ${genre.title}\n${genre.content}`);
-  for (const c of always("premise")) add(`Premise: ${c.title}`, `## Premise\n${c.content}`);
+  if (genre) add(`Genre: ${genre.title}`, withDetails(genre, `## Genre: ${genre.title}\n${genre.content}`));
+  for (const c of always("premise")) add(`Premise: ${c.title}`, withDetails(c, `## Premise\n${c.content}`));
   // 4. Main characters, each in their own section.
   for (const m of mains) {
     const mood = own(m, moodLine(m.name, moods[m.id] ?? ""));
@@ -253,7 +258,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   }
   // 6. Current location
   const location = cards.find((c) => c.id === input.currentLocationId && c.activation === "current");
-  if (location) add(`Location: ${location.title}`, `## Current location: ${location.title}\n${location.content}`);
+  if (location) add(`Location: ${location.title}`, withDetails(location, `## Current location: ${location.title}\n${location.content}`));
   // 6b. The player's tone for the scene
   const tone = toneLine(input.tone ?? "");
   if (tone) {

@@ -9,6 +9,7 @@ import { LimitedField } from "./LimitedField";
 import { Avatar } from "./Avatar";
 import { ListIcon, PlusIcon, TilesIcon } from "./Icons";
 import { ShotsField } from "./ShotsView";
+import { CampaignDetailsField } from "./CampaignDetails";
 import { missingStarterGenres, STARTER_GENRES } from "../../core/genres";
 
 const blank = (type: CardType): NarrativeCard => ({
@@ -474,7 +475,13 @@ function CardEditor({
     const fresh = useStore.getState().cards.find((x) => x.id === c.id);
     const shots = fresh?.shots ?? c.shots;
     const pictures = fresh ? { sprite: fresh.sprite, sprites: fresh.sprites, spriteFrame: fresh.spriteFrame } : {};
-    const saved = { ...c, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots, ...pictures };
+    // Campaign IDs are required: details that name no campaign would never be sent.
+    const campaignDetails = (c.campaignDetails ?? []).filter((e) => e.text.trim() || e.campaigns.length);
+    if (campaignDetails.some((e) => !e.campaigns.length)) {
+      setError("Give each Campaign-Specific Details entry at least one campaign ID.");
+      return;
+    }
+    const saved = { ...c, campaignDetails, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots, ...pictures };
     await saveCard(saved);
     if (attachTo && useStore.getState().activeStoryId === attachTo.id) {
       await setStoryCard(saved.id, true);
@@ -551,6 +558,7 @@ function CardEditor({
         </div>
       )}
       {c.type !== "genre" && <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />}
+      <CampaignDetailsField card={c} onChange={(campaignDetails) => update({ campaignDetails })} />
       <div className="form two">
         <label>
           When it's sent

@@ -42,6 +42,12 @@ export interface NarrativeCard {
   cast?: boolean;
   /** A main character after the story's first one (see core/storyCast): sent in full, every reply. */
   castMain?: boolean;
+  /**
+   * Campaign-Specific Details: text sent after the card's own in the
+   * campaigns (stories) each entry names, so a sequel can say what became of
+   * a place, item or faction without changing the card (see core/campaignDetails).
+   */
+  campaignDetails?: CampaignDetail[];
 }
 
 /** The character card or persona a linked NPC follows. */

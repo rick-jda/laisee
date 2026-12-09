@@ -2169,7 +2169,8 @@ export const useStore = create<State>((rawSet, get) => {
         moods: story.moods,
         thoughts: get().thoughtsOn,
         thoughtsFocus: story.thoughtsFocus,
-        campaignDetails: campaignDetailsMap(characters, story.campaignId),
+        // Characters' and cards' ids never clash (UUIDs), so one map holds both; side characters' cast cards carry none of their own.
+        campaignDetails: campaignDetailsMap([...characters, ...cards.filter((c) => !c.cast && attached.has(c.id))], story.campaignId),
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens + extraReplyTokens(),
         choices: get().chatMode === "rpg",

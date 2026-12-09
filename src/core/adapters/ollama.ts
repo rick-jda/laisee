@@ -1,4 +1,5 @@
 import { normalizeBaseUrl } from "../backends";
+import { ollamaMessages } from "../pictures";
 import { ollamaSamplerOptions } from "../samplers";
 import { BackendError, type ChatTurn, type ConnectionProfile } from "../types";
 import { authHeaders, errorText, request, type StreamOptions } from "./openai";
@@ -19,7 +20,7 @@ export async function* streamOllamaChat(
     headers: { "Content-Type": "application/json", ...authHeaders(profile.apiKey) },
     body: JSON.stringify({
       model: profile.model,
-      messages: turns,
+      messages: ollamaMessages(turns),
       stream: true,
       ...(json ? { format: "json" } : {}),
       options: {

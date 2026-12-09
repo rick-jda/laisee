@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { choiceLabel } from "../../core/choices";
 import { AuthorNoteField, type AuthorNoteState } from "./AuthorNote";
 import type { ImpersonateState } from "./Impersonate";
+import { AttachPictureButton, PictureTray, type PicturesState } from "./Pictures";
 
 /**
  * RPG mode's choices: the options the latest reply offered for the player's
@@ -22,12 +23,14 @@ export function RpgChoices(props: {
   waiting: boolean;
   /** The options are still being asked for. */
   thinking: boolean;
-  onPick: (text: string) => void;
+  /** Sends the player's move; the pictures attached go with it. */
+  onPick: (text: string, images: string[]) => void;
   onStop: () => void;
   note: AuthorNoteState;
   impersonate: ImpersonateState;
+  pictures: PicturesState;
 }) {
-  const { options, draft, onDraft, streaming: replying, waiting, thinking, onPick, onStop, note, impersonate } = props;
+  const { options, draft, onDraft, streaming: replying, waiting, thinking, onPick, onStop, note, impersonate, pictures } = props;
   // While the model writes the player's move, the write-in fills and offers Stop.
   const streaming = replying || impersonate.running;
   // The note field stays open while there's a note, and opens on "Add author's note".
@@ -46,12 +49,12 @@ export function RpgChoices(props: {
 
   const pick = (text: string) => {
     if (blocked || !text.trim()) return;
-    onPick(text.trim());
+    onPick(text.trim(), pictures.take());
   };
   const submit = () => {
-    if (blocked || !draft.trim()) return;
+    if (blocked || (!draft.trim() && !pictures.pictures.length)) return;
     onDraft("");
-    onPick(draft.trim());
+    onPick(draft.trim(), pictures.take());
   };
 
   // 1, 2 or 3 picks that option, unless the player is typing somewhere.
@@ -101,7 +104,8 @@ export function RpgChoices(props: {
           <span className="rpg-choice-text">Thinking of choices…</span>
         </div>
       )}
-      <div className={`rpg-choice rpg-write ${waiting ? "waiting" : ""}`}>
+      <PictureTray state={pictures} className="rpg-pictures" />
+      <div className={`rpg-choice rpg-write ${waiting ? "waiting" : ""} ${pictures.dragging ? "dropping" : ""}`} {...pictures.dropProps}>
         <span className="rpg-diamond" aria-hidden="true" />
         <textarea
           ref={area}
@@ -109,17 +113,19 @@ export function RpgChoices(props: {
           value={draft}
           onChange={(e) => onDraft(e.target.value)}
           onKeyDown={onKey}
+          onPaste={pictures.onPaste}
           readOnly={waiting || impersonate.running}
           title={waiting ? "A moment: the scene is changing" : impersonate.running ? "Writing your move…" : undefined}
           placeholder={options.length ? "Or something else…" : "What do you do?"}
           aria-label="Your own move: write what you do or say (Enter to send, Shift+Enter for a new line)"
         />
+        <AttachPictureButton state={pictures} className="rpg-send rpg-picture" />
         {streaming ? (
           <button className="rpg-send" onClick={onStop}>
             Stop
           </button>
         ) : (
-          <button className="rpg-send" onClick={submit} disabled={!draft.trim() || waiting} aria-label="Send">
+          <button className="rpg-send" onClick={submit} disabled={(!draft.trim() && !pictures.pictures.length) || waiting} aria-label="Send">
             ➤
           </button>
         )}

@@ -1,6 +1,7 @@
 import { normalizeBaseUrl } from "../backends";
 import { openAiSamplerFields } from "../samplers";
 import { readSse } from "../sse";
+import { openAiMessages } from "../pictures";
 import { BackendError, type ChatTurn, type ConnectionProfile, type FetchLike } from "../types";
 
 /**
@@ -37,7 +38,7 @@ export async function* streamChat(
     headers: { "Content-Type": "application/json", ...authHeaders(profile.apiKey) },
     body: JSON.stringify({
       model: profile.model,
-      messages: turns,
+      messages: openAiMessages(turns),
       stream: true,
       max_tokens: profile.maxTokens,
       temperature: profile.temperature,

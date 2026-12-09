@@ -2,6 +2,7 @@ import { MessageBranches } from "./BranchControls";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useAuthorNote } from "./AuthorNote";
 import { useImpersonate } from "./Impersonate";
+import { MessagePictures, usePictures } from "./Pictures";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
@@ -63,6 +64,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   // The Author's note, opened under the write-in; it goes out with the next pick.
   const authorNote = useAuthorNote();
   const impersonate = useImpersonate(draft, setDraft);
+  const pictures = usePictures();
   const thinkingOfChoices = useStore((s) => s.busy?.startsWith("Thinking of choices") ?? false);
   const place = useCurrentLocation();
   const picture = useLocationPicture(place);
@@ -266,6 +268,8 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
         <button className={logOpen ? "on" : ""} onClick={() => setLogOpen((v) => !v)} aria-pressed={logOpen} title="Earlier messages">
           Log
         </button>
+        {/* The picture you showed, small in the bar while the reply to it (or your own message) is on. */}
+        <MessagePictures images={isUser ? shown?.images : before?.role === "user" ? before.images : undefined} className="vn-shown-pictures" />
         {shown && !live && editing !== shown.id && (
           <>
             <MessageBranches id={shown.id} busy={busy} />
@@ -359,9 +363,10 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
                 streaming={busy}
                 waiting={paused}
                 thinking={thinkingOfChoices && options.length === 0}
-                onPick={(t) => void authorNote.commit().then(() => send(t))}
+                onPick={(t, images) => void authorNote.commit().then(() => send(t, images))}
                 note={authorNote}
                 impersonate={impersonate}
+                pictures={pictures}
                 onStop={stop}
               />
             )}
@@ -862,6 +867,7 @@ function Log(props: { messages: Message[]; names: { char: string; user: string }
         {props.messages.map((m) => (
           <article key={m.id} className={`vn-log-entry ${m.role}`}>
             <div className="vn-log-who">{m.role === "user" ? props.userName : props.charName}</div>
+            <MessagePictures images={m.images} />
             <RichText text={fillMacros(messageText(m), props.names)} loose={m.role === "user"} />
           </article>
         ))}

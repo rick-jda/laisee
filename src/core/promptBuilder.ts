@@ -18,6 +18,7 @@ import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL 
 import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
 import { estimateTokens } from "./tokens";
+import { limitPictures, pictureTokens } from "./pictures";
 import { IMPERSONATE_OVERRIDE, IMPERSONATE_SYSTEM } from "./impersonate";
 import type { ChatTurn, Role } from "./types";
 
@@ -36,8 +37,13 @@ export interface PromptInput {
   currentLocationId: string | null;
   /** The story's current genre card; none sends no genre. */
   currentGenreId?: string | null;
-  /** Chat history, oldest first, ending with the player's newest message. */
-  history: { role: Role; content: string }[];
+  /** Chat history, oldest first, ending with the player's newest message. Player messages may carry pictures. */
+  history: { role: Role; content: string; images?: string[] }[];
+  /**
+   * Whether the model can see pictures. False turns every picture into a
+   * note in the text; true or unset sends the newest few (see core/pictures).
+   */
+  pictures?: boolean;
   authorNote: string;
   contextSize: number;
   maxTokens: number;
@@ -320,9 +326,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
       : "";
   const exampleTokens = examples ? count(examples) : 0;
   // Thoughts and reasoning come out of every reply but the latest, whose thoughts stay when they're on.
-  const history = historyForPrompt(input.history, Boolean(input.thoughts), hasFaces)
-    .map((m, i) => ({ role: m.role, content: fill(m.content), turn: i + 1 }))
-    .filter((m) => m.content);
+  // Only the newest pictures go out; older ones (or all, for a model without vision) become a note.
+  const history = historyForPrompt(limitPictures(input.history, { see: input.pictures !== false }), Boolean(input.thoughts), hasFaces)
+    .map((m, i) => ({ role: m.role, content: fill(m.content), turn: i + 1, ...(m.images?.length ? { images: m.images } : {}) }))
+    .filter((m) => m.content || m.images?.length);
   // The player's newest message is labeled as their turn, in the prompt only.
   const newest = history.at(-1);
   if (playerTurn && newest?.role === "user") newest.content = `${fill(PLAYER_TURN_LABEL)}\n${newest.content}`;
@@ -361,8 +368,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     blocks.push(examples);
     sections.push({ name: "Example dialogue", tokens: exampleTokens });
   }
-  const historyTokens = kept.reduce((n, m) => n + count(m.content), 0);
-  sections.push({ name: `Chat history (${kept.length} of ${history.length} messages)`, tokens: historyTokens });
+  const historyTokens = kept.reduce((n, m) => n + count(m.content) + pictureTokens(m), 0);
+  const pictureCount = kept.reduce((n, m) => n + (m.images?.length ?? 0), 0);
+  const picturesLabel = pictureCount ? `, ${pictureCount} picture${pictureCount === 1 ? "" : "s"}` : "";
+  sections.push({ name: `Chat history (${kept.length} of ${history.length} messages${picturesLabel})`, tokens: historyTokens });
   if (formsText) {
     blocks.push(formsText);
     sections.push({ name: "Forms", tokens: formsTokens });
@@ -403,11 +412,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 }
 
 /** Newest messages that fit in the token budget, oldest first. */
-function fitNewest<T extends { content: string }>(messages: T[], budget: number, count: (s: string) => number): T[] {
+function fitNewest<T extends { content: string; images?: string[] }>(messages: T[], budget: number, count: (s: string) => number): T[] {
   const out: T[] = [];
   let used = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    const t = count(messages[i]!.content);
+    const t = count(messages[i]!.content) + pictureTokens(messages[i]!);
     if (used + t > budget) break;
     used += t;
     out.unshift(messages[i]!);
@@ -420,7 +429,7 @@ function fitNewest<T extends { content: string }>(messages: T[], budget: number,
  * one system message first, then strictly alternating user and assistant turns
  * starting with the user.
  */
-function shapeTurns(system: string, history: { role: Role; content: string }[], note: string, ownTurn = false): ChatTurn[] {
+function shapeTurns(system: string, history: { role: Role; content: string; images?: string[] }[], note: string, ownTurn = false): ChatTurn[] {
   const turns: ChatTurn[] = [];
   for (const m of history) {
     // Impersonating, the roles swap: the player's turns are the model's own earlier messages,
@@ -428,8 +437,12 @@ function shapeTurns(system: string, history: { role: Role; content: string }[], 
     const plain = m.role === "system" ? "user" : m.role;
     const role = ownTurn ? (plain === "user" ? "assistant" : "user") : plain;
     const last = turns.at(-1);
-    if (last && last.role === role) last.content += `\n\n${m.content}`;
-    else turns.push({ role, content: m.content });
+    // Pictures go only in user turns: chat APIs don't take them from the model's own (impersonating, the player's are).
+    const images = m.images?.length && role === "user" ? m.images : undefined;
+    if (last && last.role === role) {
+      last.content = [last.content, m.content].filter(Boolean).join("\n\n");
+      if (images) last.images = [...(last.images ?? []), ...images];
+    } else turns.push({ role, content: m.content, ...(images ? { images } : {}) });
   }
   if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "[Begin the story.]" });
   if (note) {

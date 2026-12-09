@@ -15,7 +15,7 @@ export interface StoryExportInput {
     tone?: string;
     moods?: Record<string, string>;
   };
-  messages: { role: string; swipes: string[]; activeSwipe: number; createdAt: number }[];
+  messages: { role: string; swipes: string[]; activeSwipe: number; createdAt: number; images?: string[] }[];
   chronicle: ChronicleEntry[];
   /** The branch's running recap of older events, if one was written. */
   recap?: string | null;
@@ -38,8 +38,9 @@ export function storyToMarkdown(input: StoryExportInput): string {
   for (const m of input.messages) {
     // Thoughts are private to the strip; the transcript reads like the chat.
     const text = visibleText(m.swipes[m.activeSwipe] ?? "").trim();
-    if (!text) continue;
-    lines.push(`**${m.role === "user" ? user : char}:**`, "", fill(text), "");
+    const pictures = m.images?.length ? `_(${m.images.length === 1 ? "a picture" : `${m.images.length} pictures`})_` : "";
+    if (!text && !pictures) continue;
+    lines.push(`**${m.role === "user" ? user : char}:**`, "", ...(pictures ? [pictures, ""] : []), ...(text ? [fill(text), ""] : []));
   }
   if (input.recap?.trim()) lines.push("---", "", "## Story so far", "", fill(input.recap.trim()), "");
   if (input.chronicle.length) {
@@ -80,6 +81,7 @@ export function storyToJson(input: StoryExportInput): string {
         role: m.role,
         text: m.swipes[m.activeSwipe] ?? "",
         ...(m.swipes.length > 1 ? { versions: m.swipes, shown: m.activeSwipe } : {}),
+        ...(m.images?.length ? { pictures: m.images } : {}),
         at: new Date(m.createdAt).toISOString(),
       })),
       chronicle: input.chronicle.map(({ turn, summary, kind, keywords, importance, pinned, cardIds }) => ({

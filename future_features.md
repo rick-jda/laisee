@@ -68,7 +68,7 @@ Dynamic Shots are built: keyword cut-ins on any card in the Visual Novel and RPG
 - **Shots from the model.** Let the model name a shot (like the expression tag) instead of relying on keywords alone.
 - **More placement.** A per-shot side (left or right) and mirrored triangle, so two shots in a row can alternate.
 - **Crop, resize and rotate.** Edit each shot's picture on its Dynamic Shots page: crop it, resize (zoom) it inside the slice, and rotate it, beyond today's drag-to-choose focus point.
-- **Border shape per shot, or none.** Choose a square or circle border for a shot instead of the triangle (today the shape is one app-wide setting in Settings > Appearance), or turn the border off completely.
+- **Cut-out shape per shot, or none.** Choose each shot's cut-out shape (triangle, square or circle) instead of one app-wide setting in Settings > Appearance, or turn the cut-out off so the shot shows the whole picture.
 - **Shots in character cards.** Carry Dynamic Shots (and each Form's own shots) in exported V3 cards and CharX.
 
 ## Platform

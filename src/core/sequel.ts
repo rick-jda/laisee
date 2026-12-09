@@ -15,6 +15,7 @@
 import { addCampaignTo, detailsFor, normalizeCampaignId, type CampaignDetail } from "./campaignDetails";
 import { outdatedIds, type ChronicleEntry } from "./chronicle";
 import { matchesKeywords } from "./keywords";
+import { fillMacros } from "./macros";
 import type { CardType } from "./cards/types";
 import type { ChatTurn } from "./types";
 
@@ -52,6 +53,8 @@ export interface SequelSource {
   /** The original's campaign ID. */
   campaignId: string;
   playerName: string;
+  /** The story's main character, whom {{char}} means in a card's text. */
+  mainName?: string;
   /** The running recap of the branch the sequel follows, or empty. */
   recap: string;
   /** Chronicle entries along that branch, oldest first. */
@@ -143,14 +146,16 @@ export function sequelDetailTurns(s: SequelSubject, src: SequelSource, sequelTit
     `If nothing in the story involved or changed it, reply with the single word ${NOTHING_CHANGED}.`,
     "Reply with the details only.",
   ].join("\n");
-  const own = detailsFor(s.campaignDetails, src.campaignId);
+  // {{char}} in a character's own text is them; on a card it's the story's main character.
+  const fill = (t: string) => fillMacros(t, { char: s.kind === "character" ? s.name : src.mainName || "the main character", user: src.playerName || "the player" });
+  const own = detailsFor(s.campaignDetails, src.campaignId).map(fill);
   const ending = endingOf(src.messages);
   const user = [
     `${s.kind === "character" ? "Character" : "Card"}: ${s.name}`,
     `Player character: ${src.playerName || "the player"}`,
     "",
     "Its description:",
-    s.text.trim() || "(none)",
+    fill(s.text).trim() || "(none)",
     ...(own.length ? ["", `Already true of it in "${src.title}":`, ...own] : []),
     "",
     "Story recap:",

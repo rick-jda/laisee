@@ -2863,6 +2863,7 @@ export const useStore = create<State>((rawSet, get) => {
       title: story.title,
       campaignId: story.campaignId,
       playerName: player?.name ?? "",
+      mainName: main && !isNarrator(main.id) ? main.name : "",
       recap: recap?.text ?? "",
       entries: chronicle,
       messages: messages.map((m) => ({ speaker: m.role === "user" ? player?.name || "Player" : teller, text: messageText(m) })),

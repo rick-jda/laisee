@@ -1359,6 +1359,7 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .sequel-item.dropped { opacity: 0.6; }
 .sequel-item-head { display: flex; align-items: center; gap: 10px; }
 .sequel-item-head .small-btn { margin-left: auto; }
-.sequel-keep { display: flex; align-items: center; gap: 8px; }
+.sequel-item-head label.sequel-keep { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
+.sequel-keep input[type="checkbox"] { width: auto; flex: none; margin: 0; }
 .sequel-item textarea { resize: vertical; }
 .campaign-saga { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }

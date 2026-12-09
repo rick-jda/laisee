@@ -77,6 +77,12 @@ describe("sequelDetailTurns", () => {
     expect(user!.content).toContain("How the story ended:\nAsh: We did it.\n\nMira Vale: The bell rings again.");
   });
 
+  it("writes {{char}} and {{user}} out: the character itself, or on a card the main character", () => {
+    const user = (x: SequelSubject) => sequelDetailTurns(x, src({ mainName: "Wren" }), "")[1]!.content;
+    expect(user({ ...mira, text: "{{char}} owes {{user}}." })).toContain("Mira Vale owes Ash.");
+    expect(user({ ...guild, text: "{{char}} once ran it." })).toContain("Wren once ran it.");
+  });
+
   it("names a character's role", () => {
     expect(sequelDetailTurns({ ...mira, role: "player" }, src(), "")[0]!.content).toContain("the character the player plays");
     expect(sequelDetailTurns({ ...mira, role: "side" }, src(), "")[0]!.content).toContain("a side character");

@@ -73,6 +73,12 @@ The view itself, sprites, lighting, fades, framing, the stage-change pause, the 
   - **Engine triggers in RPG mode.** Deterministic actions call poses by name: a character who attacks shows Attack; the one attacked flashes Injured unless they were Defending (then Defend); Ready before a fight, Action mid-move, Defeated and Dying as a fight ends. Tied to the RPG systems below.
   - **Genre reinterpretation.** The same fixed slots read differently per mode, such as a dating-sim mode where Attack is a flirty move (flaunting, showing off an outfit), Defend hides their face or modesty, and Injured is a blush or flustered pose. The poses keep their names; each mode says what they mean.
 
+### Location travel and title cards
+
+- **Travel transition fix.** Moving to a new location is still buggy: the location's picture pops up mid-reply, behind the character sprites. Instead, when the move starts, briefly fade out every character sprite while the travel reply describes the move. The new location's picture fades in slowly and pans with a Ken Burns effect while the typewriter text fills in. Only after the text finishes and the player can send again do the sprites fade back in, with the new location's lighting already applied. (Builds on the "Move to X?" travel reply, the stage-change pause, sprite fades, per-location lighting and typewriter text.)
+- **Location title cards.** While the sprites are faded out during a move, show a title card announcing the new location, either just before the travel reply starts or just after it ends. A setting on each location card, off by default, also shows the location's description in a small font with the title card.
+- **Title card styles.** Several font and look choices for title cards, at least a minimalist modern style and an old fantasy style.
+
 ## RPG mode
 
 The RPG view, model-offered choices, the write-in and the shared stage controls are built. Still to come:

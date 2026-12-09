@@ -89,6 +89,8 @@ export function ExpressionsView({
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   // "Also matches" words as typed, comma-separated, until the field loses focus.
   const [alsoDrafts, setAlsoDrafts] = useState<Record<number, string>>({});
+  // Core pose keywords as typed, comma-separated, until the field loses focus.
+  const [poseDrafts, setPoseDrafts] = useState<Partial<Record<CorePose, string>>>({});
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [trial, setTrial] = useState(location ? "We climb up to the Great Tree." : "Angry and miserable");
@@ -367,7 +369,7 @@ export function ExpressionsView({
   const saveFrameAll = async (frame: SpriteFrame) => {
     await persist(list.map((e) => ({ ...e, frame: undefined })));
     const core = freshCore();
-    if (CORE_POSES.some((p) => core[p]?.frame)) await saveCore(Object.fromEntries(Object.entries(core).map(([p, c]) => [p, { image: c.image }])));
+    if (CORE_POSES.some((p) => core[p]?.frame)) await saveCore(Object.fromEntries(Object.entries(core).map(([p, { frame: _f, ...rest }]) => [p, rest])));
     await saveFrameQuiet("main", frame);
     setNotice(`Framing saved for all ${character.name}'s sprites.`);
   };
@@ -375,7 +377,10 @@ export function ExpressionsView({
     if (key.startsWith("c:")) {
       const pose = key.slice(2) as CorePose;
       const was = freshCore()[pose];
-      if (was) await savePose(pose, { image: was.image, ...(frame ? { frame } : {}) });
+      if (was) {
+        const { frame: _old, ...rest } = was;
+        await savePose(pose, { ...rest, ...(frame ? { frame } : {}) });
+      }
     } else if (key !== "main") {
       const at = Number(key.slice(1));
       await persist(list.map((e, i) => (i === at ? { ...e, frame: frame ?? undefined } : e)));
@@ -418,7 +423,7 @@ export function ExpressionsView({
         if (!c) continue;
         const found = await findFigure(c.image);
         if (!found) missed.push(CORE_POSE_INFO[pose].label);
-        framedCore[pose] = found ? { image: c.image, frame: autoFrame(found.box, found.aspect) } : c;
+        framedCore[pose] = found ? { ...c, frame: autoFrame(found.box, found.aspect) } : c;
       }
       if (Object.keys(core).length) await saveCore(framedCore);
       const done = (mainImage ? 1 : 0) + list.filter((e) => shownImage(e.image)).length + Object.keys(core).length - missed.length;
@@ -559,7 +564,7 @@ export function ExpressionsView({
     : location
       ? findVariant({ id: character.id, expressions: list }, trial)
       : sprites
-        ? findSprite({ id: character.id, sprites: formId ? formLooks(list, character.avatar, base?.expressions) : list, expressions: formId ? formLooks(ownForm?.expressions, ownForm?.avatar, owner?.expressions) : (owner?.expressions ?? []) }, trial)
+        ? findSprite({ id: character.id, sprites: formId ? formLooks(list, character.avatar, base?.expressions) : list, coreSprites: shownCore, expressions: formId ? formLooks(ownForm?.expressions, ownForm?.avatar, owner?.expressions) : (owner?.expressions ?? []) }, trial)
         : findExpression({ ...character, expressions: formId ? formLooks(list, character.avatar, base?.expressions) : list }, trial);
 
   const mainCard = (
@@ -804,6 +809,32 @@ export function ExpressionsView({
             {own && frameButton(`c:${pose}`, `the ${info.label} sprite`)}
           </span>
           {own && <span className="field-note frame-note">{frameNote(`c:${pose}`)}</span>}
+          {own ? (
+            <label className="stack expression-also">
+              <span className="small muted">Keywords</span>
+              <input
+                value={poseDrafts[pose] ?? (own.keywords ?? []).join(", ")}
+                placeholder={POSE_KEYWORD_EXAMPLES[pose]}
+                onChange={(ev) => setPoseDrafts({ ...poseDrafts, [pose]: ev.target.value })}
+                onBlur={() => {
+                  const typed = poseDrafts[pose];
+                  if (typed === undefined) return;
+                  const keywords = cleanAlso(typed);
+                  setPoseDrafts(({ [pose]: _, ...rest }) => rest);
+                  void savePose(pose, { image: own.image, ...(own.frame ? { frame: own.frame } : {}), ...(keywords.length ? { keywords } : {}) });
+                }}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter") (ev.target as HTMLInputElement).blur();
+                }}
+                aria-label={`Words that show the ${info.label} sprite in normal play`}
+              />
+              <span className="field-note">
+                {own.keywords?.length ? "Shows in normal play when the mood has one of these, like a mood sprite." : "None: only game mechanics show this pose."}
+              </span>
+            </label>
+          ) : shown?.keywords?.length ? (
+            <span className="field-note">Keywords: {shown.keywords.join(", ")}</span>
+          ) : null}
         </div>
       </li>
     );
@@ -981,8 +1012,9 @@ export function ExpressionsView({
                 <span className="pill core">Fixed poses</span>
               </div>
               <p className="muted small">
-                Essential poses every character can have. Neutral is the everyday sprite. A pose with no picture shows Neutral. Unlike mood sprites they aren't
-                picked by mood, so game modes can call on them by name. Drop a file named after a pose (<code>attack.png</code>) to fill it.
+                Essential poses every character can have. Neutral is the everyday sprite, and a pose with no picture shows Neutral. Game modes can call on a
+                pose by name. Give a pose keywords to also show it in normal play, like a mood sprite; leave them empty to keep it for game mechanics only.
+                Drop a file named after a pose (<code>attack.png</code>) to fill it.
               </p>
               <ul className="expressions-list core-list" ref={listRef}>
                 {mainCard}
@@ -1131,8 +1163,8 @@ export function ExpressionsView({
           )}
           {coreOn && (
             <p className="muted small">
-              Core Sprites aren't picked by mood: they're kept for game modes that call on a pose by name, such as an attack in RPG mode. Until one does, the
-              story shows the Neutral and mood sprites as above.
+              A core pose with keywords is picked the same way, after any mood sprite with the same keyword. A pose without keywords is kept for game modes
+              that call on it by name, such as an attack in RPG mode, and never shows from a mood.
             </p>
           )}
           {!location && (
@@ -1156,7 +1188,7 @@ export function ExpressionsView({
               <>
                 {hit.image === NO_IMAGE ? <span className="expression-empty">No image</span> : <img src={hit.image} alt="" />}
                 <span>
-                  Shows <code>{hit.name}</code>
+                  Shows {hit.pose && isCorePose(hit.pose) ? <>the {CORE_POSE_INFO[hit.pose].label} core sprite, by </> : null}<code>{hit.name}</code>
                   {hit.image === NO_IMAGE ? ", set to No image" : ""}
                 </span>
               </>
@@ -1177,6 +1209,17 @@ export function ExpressionsView({
     </section>
   );
 }
+
+/** Hints for each core pose's Keywords field. */
+const POSE_KEYWORD_EXAMPLES: Record<CorePose, string> = {
+  ready: "ready, braced",
+  action: "running, leaping",
+  attack: "none",
+  defend: "guarded, shielding",
+  injured: "hurt, wounded",
+  defeated: "exhausted, kneeling",
+  dying: "none",
+};
 
 /** Hints for the "Also matches" field of common keywords. */
 const ALSO_EXAMPLES: Record<string, string> = {

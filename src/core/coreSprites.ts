@@ -1,5 +1,5 @@
-import type { CoreSprite, CoreSprites, SpriteFrame } from "./cards/types";
-import { NO_IMAGE } from "./expressions";
+import type { CoreSprite, CoreSprites, Expression, SpriteFrame } from "./cards/types";
+import { cleanAlso, NO_IMAGE } from "./expressions";
 import { frameFor, parseOwnFrame } from "./framing";
 
 /**
@@ -52,7 +52,9 @@ export function parseCoreSprites(v: unknown): CoreSprites {
     const image = (e as { image?: unknown }).image;
     if (typeof image !== "string" || !isPicture(image)) continue;
     const frame = parseOwnFrame((e as { frame?: unknown }).frame);
-    out[pose] = { image, ...(frame ? { frame } : {}) };
+    const raw = (e as { keywords?: unknown }).keywords;
+    const keywords = Array.isArray(raw) ? cleanAlso(raw.filter((k): k is string => typeof k === "string")) : [];
+    out[pose] = { image, ...(frame ? { frame } : {}), ...(keywords.length ? { keywords } : {}) };
   }
   return out;
 }
@@ -93,6 +95,22 @@ export function coreSpriteLook(owner: HasCore | null | undefined, pose: CoreSpri
   if (own) return { image: own.image, frame: frameFor(owner, own), fallback: false };
   const image = isPicture(owner.sprite) ? owner.sprite : "";
   return { image, frame: image ? frameFor(owner, null) : null, fallback: pose !== "neutral" };
+}
+
+/**
+ * The poses that have keywords, as sprite variants the mood engine can pick
+ * (see core/sprites): the first keyword as the name, the rest as "also
+ * matches" words. A pose without keywords is left out, so it only shows when
+ * a game mechanic calls for it.
+ */
+export function keywordPoses(c: CoreSprites | undefined): Expression[] {
+  const core = parseCoreSprites(c);
+  return CORE_POSES.flatMap((pose) => {
+    const p = core[pose];
+    const [name, ...also] = p?.keywords ?? [];
+    if (!p || !name) return [];
+    return [{ name, image: p.image, ...(also.length ? { also } : {}), ...(p.frame ? { frame: p.frame } : {}), pose }];
+  });
 }
 
 /** Sets (or, with an empty picture, clears) one pose, keeping the rest. */

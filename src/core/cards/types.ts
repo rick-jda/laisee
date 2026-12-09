@@ -190,6 +190,8 @@ export interface Expression {
   light?: Lighting;
   /** A sprite variant's own framing on the stage (see core/framing). Only sprites use it. */
   frame?: SpriteFrame;
+  /** Set on a core pose matched by one of its keywords (see core/sprites). Never stored. */
+  pose?: string;
 }
 
 /**
@@ -226,6 +228,11 @@ export interface SpriteFrame {
 export interface CoreSprite {
   image: string;
   frame?: SpriteFrame;
+  /**
+   * Words that show this pose in normal play, matched like a mood sprite's
+   * keyword. None: the pose only shows when a game mechanic calls for it.
+   */
+  keywords?: string[];
 }
 
 /** Core Sprites by pose; a pose left out shows the main (Neutral) sprite (see core/coreSprites). */

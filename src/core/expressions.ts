@@ -158,7 +158,7 @@ export function usableExpressions(character: Pick<Character, "id" | "expressions
     seen.add(key);
     const also = cleanAlso(e.also ?? [], key);
     // A sprite's framing rides along, so the picture picked keeps how it stands (see core/framing).
-    out.push({ name: key, image: e.image, ...(also.length ? { also } : {}), ...(e.frame ? { frame: e.frame } : {}) });
+    out.push({ name: key, image: e.image, ...(also.length ? { also } : {}), ...(e.frame ? { frame: e.frame } : {}), ...(e.pose ? { pose: e.pose } : {}) });
   }
   return out;
 }

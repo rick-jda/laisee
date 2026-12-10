@@ -7,6 +7,7 @@ import { newId } from "../../db/repo";
 import { useStore } from "../store";
 import { LimitedField } from "./LimitedField";
 import { RichText } from "./RichText";
+import { SEQUEL_PART_INFO, type SequelPart } from "../../core/sequel";
 
 /** Kinds whose cards come into the story by keyword, so their keywords are worth editing. */
 const HAS_KEYWORDS: CampaignKind[] = ["location", "npc", "lore", "item", "custom"];
@@ -19,6 +20,8 @@ const HAS_KEYWORDS: CampaignKind[] = ["location", "npc", "lore", "item", "custom
 export function CampaignView() {
   const messages = useStore((s) => s.campaign.messages);
   const streaming = useStore((s) => s.campaignStreaming);
+  const filling = useStore((s) => s.campaignFilling);
+  const sequel = useStore((s) => s.campaign.sequel);
   const hasModel = useStore((s) => !!s.profiles.find((p) => p.id === s.activeProfileId)?.model);
   const { campaignSend, campaignStop, campaignReroll, resetCampaign, setView } = useStore.getState();
   const [draft, setDraft] = useState("");
@@ -40,7 +43,7 @@ export function CampaignView() {
 
   const submit = () => {
     const text = draft.trim();
-    if (!text || streaming) return;
+    if (!text || streaming || filling) return;
     setDraft("");
     void campaignSend(text);
   };
@@ -52,7 +55,8 @@ export function CampaignView() {
     }
   };
 
-  const onlyGreeting = messages.length <= 1;
+  const onlyGreeting = messages.length <= 1 && !sequel;
+  const hasChat = sequel ? true : !onlyGreeting;
 
   return (
     <div className="story with-scene campaign-view">
@@ -60,12 +64,16 @@ export function CampaignView() {
         <header className="chat-header">
           <div className="title-wrap">
             <div>
-              <h1 className="page-title">Quick start</h1>
-              <p className="page-subtitle muted">Let Lacy walk you through creating a new deck of narrative cards and immediately start a campaign with them.</p>
+              <h1 className="page-title">{sequel ? "Plan a sequel" : "Quick start"}</h1>
+              <p className="page-subtitle muted">
+                {sequel
+                  ? `Lacy carries "${sequel.originalTitle}" into its sequel. Talk over the recap, relationships, open threads and what changed for everyone, then create the sequel from the right. "${sequel.originalTitle}" itself never changes.`
+                  : "Let Lacy walk you through creating a new deck of narrative cards and immediately start a campaign with them."}
+              </p>
             </div>
           </div>
           <div className="actions">
-            {!onlyGreeting &&
+            {hasChat &&
               (armed ? (
                 <button
                   className="danger"
@@ -75,10 +83,10 @@ export function CampaignView() {
                     void resetCampaign();
                   }}
                 >
-                  Clear chat and cards?
+                  {sequel ? "Drop this sequel plan?" : "Clear chat and cards?"}
                 </button>
               ) : (
-                <button onClick={() => setArmed(true)}>Start over</button>
+                <button onClick={() => setArmed(true)}>{sequel ? "Cancel sequel" : "Start over"}</button>
               ))}
           </div>
         </header>
@@ -98,13 +106,13 @@ export function CampaignView() {
                   {(cards.length > 0 || (live && writing)) && (
                     <div className="written">
                       {cards.map((c, k) => (
-                        <CardChip key={k} kind={c.kind} title={c.title} onOpen={(id) => setOpenId(id)} />
+                        <CardChip key={k} kind={c.kind} title={c.title} sequelPart={c.sequelPart} onOpen={(id) => setOpenId(id)} />
                       ))}
                       {live && writing && <span className="muted small busy">Writing a card…</span>}
                     </div>
                   )}
                 </div>
-                {!isUser && isLast && i > 1 && !streaming && (
+                {!isUser && isLast && messages[i - 1]?.role === "user" && !streaming && (
                   <div className="msg-tools">
                     <button className="ghost" onClick={() => void campaignReroll()}>
                       Reroll
@@ -130,6 +138,11 @@ export function CampaignView() {
               ))}
             </div>
           )}
+          {filling && (
+            <p className="muted small center busy" aria-live="polite">
+              Lacy: {filling}
+            </p>
+          )}
           {!hasModel && (
             <p className="muted small center">
               The builder needs a model to talk to.{" "}
@@ -148,12 +161,20 @@ export function CampaignView() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKey}
-            placeholder="Describe your idea, answer a question, or say yes to a card (Enter to send)"
+            placeholder={
+              filling
+                ? "Lacy is reading back through the story…"
+                : sequel
+                  ? "Say what to change for the sequel, or ask Lacy to write an opening (Enter to send)"
+                  : "Describe your idea, answer a question, or say yes to a card (Enter to send)"
+            }
             rows={3}
             aria-label="Your message"
           />
-          {streaming ? (
-            <button onClick={campaignStop}>Stop</button>
+          {streaming || filling ? (
+            <button onClick={campaignStop} title={filling ? "Stop reading; Lacy shows what's written so far" : undefined}>
+              Stop
+            </button>
           ) : (
             <button className="primary" onClick={submit} disabled={!draft.trim()}>
               Send
@@ -185,14 +206,14 @@ export function BuilderText({ text }: { text: string }) {
 }
 
 /** A card the builder wrote; opens it in the side pane if it's still in the campaign. */
-function CardChip({ kind, title, onOpen }: { kind: CampaignKind; title: string; onOpen: (id: string) => void }) {
+function CardChip({ kind, title, sequelPart, onOpen }: { kind: CampaignKind; title: string; sequelPart?: SequelPart; onOpen: (id: string) => void }) {
   // A character is found by name, whatever their role now.
-  const card = useStore((s) => s.campaign.cards.find((c) => sameCard(c, { kind, title })));
+  const card = useStore((s) => s.campaign.cards.find((c) => sameCard(c, { kind, title, sequelPart })));
   const shown = card ?? { kind, role: undefined };
   const label = (
     <>
-      <span className={`type-badge ${roleOf(shown) === "side" ? "npc" : shown.kind}`}>{cardLabel(shown)}</span>
-      {title !== cardLabel(shown) && title}
+      <span className={`type-badge ${roleOf(shown) === "side" ? "npc" : shown.kind}`}>{sequelPart ? "Sequel card" : cardLabel(shown)}</span>
+      {(sequelPart || title !== cardLabel(shown)) && title}
     </>
   );
   return card ? (
@@ -213,8 +234,10 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   const stories = useStore((s) => s.stories);
   const characters = useStore((s) => s.characters);
   const streaming = useStore((s) => s.campaignStreaming);
-  const { createCampaign, saveCampaignCard, setError, campaignAddCharacter, setCampaignDraftId } = useStore.getState();
-  const autoId = draftCampaignId({ cards }, stories.map((s) => s.campaignId));
+  const sequel = useStore((s) => s.campaign.sequel);
+  const filling = useStore((s) => !!s.campaignFilling);
+  const { createCampaign, saveCampaignCard, setError, campaignAddCharacter, setCampaignDraftId, setCampaignSequelTitle } = useStore.getState();
+  const autoId = draftCampaignId({ cards, sequel }, stories.map((s) => s.campaignId));
   const idProblem = typedId.trim() ? campaignIdProblem(typedId, null, stories) : null;
   // Library characters not in the campaign yet.
   const fromLibrary = characters.filter((c) => !isNarrator(c.id) && !cards.some((x) => x.libraryId === c.id));
@@ -222,8 +245,11 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   const plan = campaignPlan(cards);
   // Everyone the model plays: "Wren", or "Wren and Ash" with several main characters.
   const mainNames = plan.character ? joinNames([plan.character.name, ...plan.mains.map((m) => m.name)]) : "";
-  const ready = plan.cards.length > 0 || !!plan.character || !!plan.opening || !!plan.player || plan.sides.length > 0;
-  const ordered = CAMPAIGN_KINDS.flatMap((k) => cards.filter((c) => c.kind === k));
+  const ready = sequel ? true : plan.cards.length > 0 || !!plan.character || !!plan.opening || !!plan.player || plan.sides.length > 0;
+  // A sequel's own cards first, then the rest by kind.
+  const ordered = [...cards.filter((c) => c.sequelPart), ...CAMPAIGN_KINDS.flatMap((k) => cards.filter((c) => c.kind === k && !c.sequelPart))];
+  const carriedCount = cards.filter((c) => c.libraryId).length;
+  const newCount = cards.filter((c) => !c.libraryId && !c.sequelPart).length;
 
   const create = async () => {
     setCreating(true);
@@ -245,17 +271,27 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
   return (
     <aside className="scene campaign-pane" aria-label="Campaign cards">
       <div>
-        <button className="primary wide-btn" disabled={!ready || creating || streaming || !!idProblem} onClick={() => void create()}>
-          {creating ? "Creating…" : plan.character ? `Start talking to ${mainNames}` : "Create campaign"}
+        <button className="primary wide-btn" disabled={!ready || creating || streaming || filling || !!idProblem} onClick={() => void create()}>
+          {creating ? "Creating…" : sequel ? "Create sequel" : plan.character ? `Start talking to ${mainNames}` : "Create campaign"}
         </button>
         <p className="muted small">
-          {ready
+          {sequel
+            ? filling
+              ? "Lacy is still reading back through the story."
+              : `Starts "${sequel.title.trim() || `${sequel.originalTitle} II`}", a sequel to "${sequel.originalTitle}", with ${carriedCount} carried character${carriedCount === 1 ? "" : "s"} and card${carriedCount === 1 ? "" : "s"}${newCount ? ` and ${newCount} new` : ""}. Deleting a carried one leaves it out of the sequel; the original keeps everything.`
+            : ready
             ? `Starts "${plan.title}", ${plan.character ? `with ${mainNames} played by the model` : "told by the Narrator"}${plan.cards.length ? `, with ${plan.cards.length} card${plan.cards.length === 1 ? "" : "s"}` : ""}${plan.player ? `, and you play ${plan.player.name}` : ""}. To play one of the characters yourself, set their role to "${ROLE_LABELS.player}".`
             : "Cards you agree on in the chat appear here."}
         </p>
       </div>
 
       <div className="campaign-draft-id">
+        {sequel && (
+          <label className="stack">
+            Sequel title
+            <input value={sequel.title} placeholder={`${sequel.originalTitle} II`} onChange={(e) => void setCampaignSequelTitle(e.target.value)} />
+          </label>
+        )}
         <label className="stack">
           Campaign ID
           <input
@@ -308,9 +344,9 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
             {ordered.map((c) => (
               <li key={c.id} className={openId === c.id ? "open" : ""}>
                 <div className="card-row">
-                  <span className={`type-badge ${roleOf(c) === "side" ? "npc" : c.kind}`}>{cardLabel(c)}</span>
-                  <span className="card-title" title={c.title}>
-                    {c.title !== cardLabel(c) ? c.title || "Untitled" : ""}
+                  <span className={`type-badge ${roleOf(c) === "side" ? "npc" : c.kind}`}>{c.sequelPart ? "Sequel card" : cardLabel(c)}</span>
+                  <span className="card-title" title={c.sequelPart ? SEQUEL_PART_INFO[c.sequelPart].hint : c.title}>
+                    {c.sequelPart || c.title !== cardLabel(c) ? c.title || "Untitled" : ""}
                   </span>
                   <button className="small-btn" aria-expanded={openId === c.id} onClick={() => setOpenId(openId === c.id ? null : c.id)}>
                     {openId === c.id ? "Close" : "Edit"}
@@ -321,8 +357,8 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
                   <CampaignCardEditor key={c.id} card={c} onClose={() => setOpenId(null)} />
                 ) : (
                   <>
-                    <p className="muted small clamp preview">{c.content || "Empty"}</p>
-                    {roleOf(c) && <DetailsSummary card={c} />}
+                    <p className="muted small clamp preview">{c.libraryId && sequel ? c.details?.trim() || "Carried over as it is." : c.content || (filling && c.sequelPart ? "Writing…" : "Empty")}</p>
+                    {(roleOf(c) || (c.libraryId && sequel)) && <DetailsSummary card={c} sequel={sequel?.originalTitle} />}
                   </>
                 )}
               </li>
@@ -331,7 +367,7 @@ function CampaignPane({ openId, setOpenId }: { openId: string | null; setOpenId:
         )}
       </div>
 
-      {cards.length > 0 && missingParts(cards).length > 0 && (
+      {!sequel && cards.length > 0 && missingParts(cards).length > 0 && (
         <div>
           <h2>Still open</h2>
           <ul className="missing">
@@ -378,6 +414,26 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
   };
   const info = KIND_INFO[c.kind];
   const lib = !!c.libraryId;
+  const sequelOf = useStore((s) => s.campaign.sequel?.originalTitle);
+  if (c.sequelPart) {
+    const part = SEQUEL_PART_INFO[c.sequelPart];
+    return (
+      <div className="campaign-editor" onBlur={() => commit()}>
+        <label className="stack">
+          {part.label}
+          <textarea rows={8} maxLength={part.limit} value={c.content} placeholder={part.hint} onChange={(e) => setC({ ...c, content: e.target.value })} />
+          <span className="muted small">
+            {part.hint} Saved as "{part.title(sequelOf ?? "")}", for the sequel only. Left empty, no card is made.
+          </span>
+        </label>
+        <div className="row">
+          <button className="primary" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="campaign-editor" onBlur={() => commit()}>
@@ -410,9 +466,12 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
       )}
       {lib && (
         <p className="field-note">
-          From your characters: their card is used as it is. Anything different about them in this campaign goes in their Campaign-Specific Details below.
+          {sequelOf
+            ? `From "${sequelOf}": ${role ? "their" : "its"} own text stays as it is, there and in the sequel. What's different in the sequel goes in the sequel details below.`
+            : "From your characters: their card is used as it is. Anything different about them in this campaign goes in their Campaign-Specific Details below."}
         </p>
       )}
+      {lib && !role && <p className="muted small clamp preview">{c.content}</p>}
       {c.kind !== "opening" && (
         <label className="stack">
           {role ? "Name" : "Title"}
@@ -447,8 +506,8 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
           note={cutNote ? <p className="field-note warn-text">No model answered, so this is the description cut at a sentence. Edit it, or rewrite it once a model is connected.</p> : null}
         />
       )}
-      {role && <CardDetailsEditor c={c} setC={setC} save={(next) => void saveCampaignCard(next)} />}
-      {(HAS_KEYWORDS.includes(c.kind) || role === "side") && (
+      {(role || lib) && <CardDetailsEditor c={c} setC={setC} save={(next) => void saveCampaignCard(next)} sequel={!!sequelOf} />}
+      {((HAS_KEYWORDS.includes(c.kind) && !lib) || role === "side") && (
         <label className="stack">
           Keywords <span className="muted small">(comma separated)</span>
           <input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder={c.title} />
@@ -464,9 +523,9 @@ function CampaignCardEditor({ card, onClose }: { card: CampaignCard; onClose: ()
 }
 
 /** A character's Campaign-Specific Details for the new campaign, under their card in the list. */
-function DetailsSummary({ card }: { card: CampaignCard }) {
+function DetailsSummary({ card, sequel }: { card: CampaignCard; sequel?: string }) {
   const reused = card.reuse?.length ?? 0;
-  const parts = [card.libraryId && "From your characters", card.details?.trim() && "campaign details written", reused > 0 && `${reused} existing detail${reused === 1 ? "" : "s"} reused`].filter(Boolean);
+  const parts = [card.libraryId && (sequel ? `From "${sequel}"` : "From your characters"), !sequel && card.details?.trim() && "campaign details written", reused > 0 && `${reused} existing detail${reused === 1 ? "" : "s"} reused`].filter(Boolean);
   return parts.length ? <p className="muted small">{parts.join(" · ")}</p> : null;
 }
 
@@ -474,9 +533,9 @@ function DetailsSummary({ card }: { card: CampaignCard }) {
  * Campaign-Specific Details in a campaign card: the library character's
  * existing entries to reuse for this campaign, and new details for it alone.
  */
-function CardDetailsEditor({ c, setC, save }: { c: CampaignCard; setC: (c: CampaignCard) => void; save: (c: CampaignCard) => void }) {
+function CardDetailsEditor({ c, setC, save, sequel = false }: { c: CampaignCard; setC: (c: CampaignCard) => void; save: (c: CampaignCard) => void; sequel?: boolean }) {
   // Select the stored list itself (a fresh [] each time would re-render forever).
-  const stored = useStore((s) => (c.libraryId ? s.characters.find((x) => x.id === c.libraryId)?.campaignDetails : undefined));
+  const stored = useStore((s) => (c.libraryId ? (s.characters.find((x) => x.id === c.libraryId)?.campaignDetails ?? s.cards.find((x) => x.id === c.libraryId)?.campaignDetails) : undefined));
   const entries = stored ?? [];
   return (
     <div className="field campaign-details">
@@ -507,13 +566,13 @@ function CardDetailsEditor({ c, setC, save }: { c: CampaignCard; setC: (c: Campa
         </>
       )}
       <LimitedField
-        label="New details for this campaign"
+        label={sequel ? "Sequel details" : "New details for this campaign"}
         limit="character.campaignDetails"
-        rows={3}
+        rows={sequel ? 5 : 3}
         value={c.details ?? ""}
-        placeholder="In this campaign, {{char}} is…"
+        placeholder={sequel ? "What is true in the sequel because of the original…" : "In this campaign, {{char}} is…"}
         onChange={(v) => setC({ ...c, details: v })}
-        hint="Saved on the character with this campaign's ID, and sent after their own text in this story only."
+        hint={sequel ? "Written from how the original ended. Saved with the sequel's campaign ID and sent after the text above in the sequel only. Left empty, it carries over as it is." : "Saved on the character with this campaign's ID, and sent after their own text in this story only."}
       />
     </div>
   );

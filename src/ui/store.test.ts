@@ -290,3 +290,90 @@ describe("Author's note removed after the next message", () => {
     expect(JSON.stringify(server.requests[1]!.messages)).toContain(NOTE);
   });
 });
+
+describe("planning a sequel with Lacy", () => {
+  let server: Awaited<ReturnType<typeof startServer>>;
+  const requests: string[] = [];
+  beforeEach(async () => {
+    requests.length = 0;
+    // Answers by what the request asks for, like a model would.
+    server = await startServer((req, body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      const system = (JSON.parse(body) as { messages: { content: string }[] }).messages[0]!.content;
+      requests.push(system);
+      const answer = system.includes("You are Lacy")
+        ? "Done.\n<laisee-card>\ntype: campaign_details\ntitle: Hobb\ncontent:\nHobb now runs the docks.\n</laisee-card>"
+        : system.includes("Previously on…\" recap")
+        ? "Ash rang the drowned bell and broke the curse."
+        : system.includes("relationship ledger")
+          ? "NOTHING"
+          : system.includes("open threads")
+            ? "- The sailors were never laid to rest."
+            : system.includes("Hobb, a main character")
+                ? "Hobb lost his ferry in the storm."
+                : "NOTHING";
+      streamReply(res, [answer]);
+    });
+    const profile: ConnectionProfile = { id: "p1", name: "Test", kind: "lmstudio", baseUrl: server.url, model: "test-model", contextSize: 8192, maxTokens: 200, temperature: 0.8 };
+    await repo.ensureNarrator();
+    const { simpleCharacter } = await import("../core/storyCast");
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().saveCharacter(simpleCharacter("hobb", "Hobb", "A ferryman."));
+    await useStore.getState().newStory();
+    const s = useStore.getState();
+    await s.updateStory({ title: "The Drowned Bell" });
+    await s.addMain("hobb");
+    await s.saveCard({ id: "guild", type: "lore", title: "The Guild", content: "Thieves.", activation: "keyword", keywords: ["guild"], priority: 0 });
+    await s.setStoryCard("guild", true);
+    await s.send("I ask Hobb about the storm.");
+    // A Quick start campaign in progress, put aside for the sequel.
+    useStore.setState({ campaign: { messages: [{ role: "assistant", content: "Hi" }, { role: "user", content: "A heist" }], cards: [] } });
+  });
+  afterEach(() => server.close());
+
+  it("opens with messages presenting what carries over, and makes the sequel from the chat", async () => {
+    const original = useStore.getState().activeStoryId!;
+    await useStore.getState().startSequelChat();
+    let st = useStore.getState();
+    expect(st.view).toEqual({ name: "campaign" });
+    expect(st.campaignFilling).toBeNull();
+    const shown = st.campaign.messages.map((m) => m.content);
+    expect(shown[0]).toContain("Let's plan \"The Drowned Bell II\"");
+    expect(shown.some((m) => m.includes("Ash rang the drowned bell"))).toBe(true);
+    expect(shown.some((m) => m.includes("The sailors were never laid to rest."))).toBe(true);
+    expect(shown.some((m) => m.includes("**Hobb** (main character): Hobb lost his ferry in the storm."))).toBe(true);
+    expect(shown.at(-1)).toContain("What would you like to change for the sequel?");
+    expect(st.campaign.messages.every((m) => m.role === "assistant")).toBe(true);
+    expect(st.campaign.cards.find((c) => c.sequelPart === "relationships")?.content).toBe("");
+
+    await st.campaignSend("Hobb should run the docks now.");
+    st = useStore.getState();
+    expect(requests.at(-1)).toContain("Sequel rules");
+    expect(st.campaign.cards.find((c) => c.libraryId === "hobb")?.details).toBe("Hobb now runs the docks.");
+
+    await st.createCampaign();
+    st = useStore.getState();
+    const sequel = st.stories.find((x) => x.id === st.activeStoryId)!;
+    expect(sequel).toMatchObject({ title: "The Drowned Bell II", prequelId: original });
+    expect(sequel.characterId).toBe("hobb");
+    const hobb = st.characters.find((c) => c.id === "hobb")!;
+    expect(hobb.description).toBe("A ferryman.");
+    expect(hobb.campaignDetails).toEqual([expect.objectContaining({ campaigns: [sequel.campaignId], text: "Hobb now runs the docks." })]);
+    const attached = st.cards.filter((c) => st.storyCardIds.includes(c.id));
+    expect(attached.map((c) => c.sequelPart ?? c.id).sort()).toEqual(["guild", "recap", "threads"]);
+    // The Quick start campaign comes back.
+    expect(st.campaign.messages.at(-1)?.content).toBe("A heist");
+    expect(st.campaign.sequel).toBeUndefined();
+    // The original is untouched.
+    expect(await repo.storyCardIds(original)).toEqual(["guild"]);
+  });
+
+  it("Cancel sequel brings back the campaign it put aside", async () => {
+    await useStore.getState().startSequelChat();
+    await useStore.getState().resetCampaign();
+    expect(useStore.getState().campaign.messages.at(-1)?.content).toBe("A heist");
+  });
+});

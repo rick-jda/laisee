@@ -5,7 +5,8 @@ import { isLocalUrl } from "../core/backends";
 import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, draftCampaignId, GREETING, libraryCampaignCard, normalizeCampaignCard, mergeCards, mergeDetails, ROLE_LABELS, splitCampaignReply, type CampaignCard, type CampaignDraft, type PlannedCharacter } from "../core/campaign";
 import { addCampaignTo, campaignDetailsMap, campaignIdFrom, campaignIdProblem, uniqueCampaignId } from "../core/campaignDetails";
-import { cleanSequelDetail, cleanSequelPart, ledgerPeople, needsSequelDetail, SEQUEL_PARTS, sequelDetailTurns, sequelPartCard, sequelPartTurns, sequelSubjects, sequelTitle, withSequelDetail, type SequelDetailDraft, type SequelPart, type SequelRole, type SequelSource, type SequelSubject } from "../core/sequel";
+import { askMessage, carriedCard, detailsMessage, partMessage, presentationMessages, sequelChatDraft, sequelChatPlan } from "../core/sequelChat";
+import { cleanSequelDetail, cleanSequelPart, ledgerPeople, needsSequelDetail, SEQUEL_DETAIL_LIMIT, SEQUEL_PART_INFO, SEQUEL_PARTS, sequelDetailTurns, sequelPartCard, sequelPartTurns, sequelSubjects, sequelTitle, withSequelDetail, type SequelDetailDraft, type SequelPart, type SequelRole, type SequelSource, type SequelSubject } from "../core/sequel";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
@@ -56,6 +57,8 @@ const HIDDEN_REROLL = "hiddenReroll";
 const NOTE_ONCE = "noteOnce";
 const SAMPLER_PRESETS = "samplerPresets";
 const CAMPAIGN_DRAFT = "campaignDraft";
+/** A Quick start campaign put aside while the chat plans a sequel; it comes back afterwards. */
+const CAMPAIGN_SHELVED = "campaignDraftShelved";
 const GENRE_DRAFT = "genreChatDraft";
 const SCENE_PANE = "scenePaneOpen";
 const SCENE_FOLDED = "sceneFolded";
@@ -474,8 +477,22 @@ interface State {
   /** Sets the campaign ID the new story will get; empty makes one from the title. */
   setCampaignDraftId(raw: string): Promise<void>;
   deleteCampaignCard(id: string): Promise<void>;
-  /** Clears the chat and cards and starts over. */
+  /** Clears the chat and cards and starts over. While planning a sequel, drops the sequel and brings back any campaign put aside for it. */
   resetCampaign(): Promise<void>;
+  /** While Lacy reads back through the original story to open a sequel chat: what she's writing now. */
+  campaignFilling: string | null;
+  /**
+   * Plans a sequel to the open story in Lacy's chat: opens it with messages
+   * that present what the sequel autofill writes (recap, relationships, open
+   * threads, each character's and card's sequel details), for the player to
+   * talk over and adjust. A Quick start campaign in progress is put aside
+   * and comes back once the sequel is made or dropped.
+   */
+  startSequelChat(): Promise<void>;
+  /** Moves the sequel being reviewed into Lacy's chat, with what's written so far. */
+  sequelToChat(): Promise<void>;
+  /** Renames the sequel a sequel chat plans. */
+  setCampaignSequelTitle(title: string): Promise<void>;
   /**
    * Saves the character, cards and opening scene, and opens the new story.
    * "talk" (the default) has the model play the main character; "play" makes
@@ -583,6 +600,10 @@ let spentNote: { messageId: string; note: string } | null = null;
 // While a prompt is rebuilt for that reply, the spent note stands in for the empty one.
 let noteOverride: string | null = null;
 let campaignAbort: AbortController | null = null;
+/** Bumped to stop a sequel chat's opening (cancel, a new one, or the sequel being made). */
+let sequelChatRun = 0;
+/** The sequel chat run the player pressed Stop on: what's written so far is presented. */
+let fillStopped = -1;
 let genreAbort: AbortController | null = null;
 let pictureAbort: AbortController | null = null;
 
@@ -1425,9 +1446,40 @@ export const useStore = create<State>((rawSet, get) => {
     }
   }
 
-  /** A library character's existing Campaign-Specific Details. */
+  /** A library character's (or, in a sequel chat, a carried card's) existing Campaign-Specific Details. */
   function entriesOf(libraryId: string) {
-    return get().characters.find((c) => c.id === libraryId)?.campaignDetails ?? [];
+    return get().characters.find((c) => c.id === libraryId)?.campaignDetails ?? get().cards.find((c) => c.id === libraryId)?.campaignDetails ?? [];
+  }
+
+  /** How a campaign saves its characters: new ones, or library ones found by id, with this campaign's details added. */
+  async function campaignSaver(campaignId: string, notes: string[]) {
+    const repo = await getRepo();
+    /**
+     * Saves a planned character, or finds the library character it is, and adds
+     * this campaign's Campaign-Specific Details to them.
+     */
+    const save = async (p: PlannedCharacter, lore: Omit<NarrativeCard, "id">[] = []): Promise<Character> => {
+      const { libraryId, details, reuse, ...character } = p;
+      const found = libraryId ? await repo.getCharacter(libraryId) : null;
+      let c = found ?? (await repo.importCharacter({ spec: "v2", character, lore }));
+      if (details?.trim() || reuse?.length) {
+        c = { ...c, campaignDetails: addCampaignTo(c.campaignDetails, campaignId, reuse ?? [], details ?? "", newId) };
+        await repo.saveCharacter(c);
+      }
+      return c;
+    };
+    // Characters sent as their side version get one written by the model when the builder left it out.
+    const withSide = async (c: Character): Promise<Character> => {
+      if (c.side?.trim()) return c;
+      const src = sideSource(c);
+      const made = await get().writeSideVersion(src);
+      const saved = { ...c, side: made.text, sideBasis: sideBasisOf(src) };
+      await repo.saveCharacter(saved);
+      if (made.how === "model") notes.push(`The model wrote ${c.name}'s Side Character Mode text; check it on their card.`);
+      else notes.push(`No model answered, so ${c.name}'s description was cut short for their Side Character Mode text; edit it on their card.`);
+      return saved;
+    };
+    return { save, withSide };
   }
 
   /** The campaign IDs stories use now. */
@@ -1533,6 +1585,7 @@ export const useStore = create<State>((rawSet, get) => {
     notice: null,
     campaign: emptyCampaign(),
     campaignStreaming: false,
+    campaignFilling: null,
     genreChat: emptyGenreDraft(),
     genreStreaming: false,
     sequel: null,
@@ -2616,14 +2669,15 @@ export const useStore = create<State>((rawSet, get) => {
 
     async campaignReroll() {
       const msgs = get().campaign.messages;
-      // The greeting is the app's own and can't be rewritten.
-      if (get().campaignStreaming || msgs.at(-1)?.role !== "assistant" || msgs.length < 3) return;
+      // The greeting (and a sequel chat's opening messages) are the app's own and can't be rewritten.
+      if (get().campaignStreaming || get().campaignFilling || msgs.at(-1)?.role !== "assistant" || msgs.at(-2)?.role !== "user") return;
       set({ campaign: { ...get().campaign, messages: msgs.slice(0, -1) } });
       await campaignReply();
     },
 
     campaignStop() {
       campaignAbort?.abort();
+      if (get().campaignFilling) fillStopped = sequelChatRun;
     },
 
     async saveCampaignCard(card) {
@@ -2657,7 +2711,61 @@ export const useStore = create<State>((rawSet, get) => {
 
     async resetCampaign() {
       campaignAbort?.abort();
-      set({ campaign: emptyCampaign() });
+      sequelChatRun++;
+      const wasSequel = !!get().campaign.sequel;
+      set({ campaign: wasSequel ? await unshelveCampaign() : emptyCampaign(), campaignFilling: null });
+      await saveCampaign();
+    },
+
+    async startSequelChat() {
+      const story = activeStory();
+      if (!story) return;
+      campaignAbort?.abort();
+      const { characters, cards, storyCardIds, cast } = get();
+      const attached = new Set(storyCardIds);
+      const subjects = sequelSubjects({ mainId: story.characterId, playerId: story.personaId, cast, characters, cards: cards.filter((c) => attached.has(c.id)), isNarrator });
+      const src = sequelSource();
+      const carried: Partial<Record<SequelPart, string>> = {};
+      for (const c of cards) if (c.sequelPart && attached.has(c.id) && c.content.trim()) carried[c.sequelPart] = c.content;
+      const carriedCards = subjects.map((x) => {
+        if (x.kind !== "character") return carriedCard(x);
+        const c = characters.find((y) => y.id === x.id);
+        const entry = cast.find((e) => e.characterId === x.id);
+        return carriedCard(x, { personality: c?.personality ?? "", side: c?.side ?? "", keywords: x.role === "side" ? [x.name, ...(entry?.keywords ?? [])] : [] });
+      });
+      await shelveCampaign();
+      const title = sequelTitle(story.title);
+      sequelChatRun++;
+      set({ campaign: sequelChatDraft({ originalId: story.id, originalTitle: story.title, title, carried: carriedCards }), view: { name: "campaign" } });
+      await saveCampaign();
+      await fillSequelChat(subjects, src, carried);
+    },
+
+    async setCampaignSequelTitle(title) {
+      const c = get().campaign;
+      if (!c.sequel) return;
+      set({ campaign: { ...c, sequel: { ...c.sequel, title } } });
+      await saveCampaign();
+    },
+
+    async sequelToChat() {
+      const sq = get().sequel;
+      if (!sq || sq.writing) return;
+      sequelRun++;
+      const { characters, cast } = get();
+      const carriedCards = sequelSubjectsNow.map((x) => {
+        const item = sq.items.find((i) => i.subjectId === x.id);
+        const c = characters.find((y) => y.id === x.id);
+        const entry = cast.find((e) => e.characterId === x.id);
+        const card = x.kind === "character" ? carriedCard(x, { personality: c?.personality ?? "", side: c?.side ?? "", keywords: x.role === "side" ? [x.name, ...(entry?.keywords ?? [])] : [] }) : carriedCard(x);
+        return item?.keep && item.text.trim() ? { ...card, details: item.text.trim() } : card;
+      });
+      const parts: Partial<Record<SequelPart, string>> = {};
+      for (const p of sq.parts) if (p.keep && p.text.trim()) parts[p.part] = p.text.trim();
+      await shelveCampaign();
+      sequelChatRun++;
+      const draft = sequelChatDraft({ originalId: sq.originalId, originalTitle: sq.originalTitle, title: sq.title, campaignId: sq.campaignId, carried: carriedCards, parts });
+      set({ campaign: { ...draft, messages: presentationMessages(draft.cards, sq.originalTitle, sq.title) }, sequel: null, campaignFilling: null, view: { name: "campaign" } });
       await saveCampaign();
     },
 
@@ -2734,31 +2842,11 @@ export const useStore = create<State>((rawSet, get) => {
       }
       const campaignId = draftCampaignId(get().campaign, takenCampaignIds());
       const notes: string[] = [];
-      /**
-       * Saves a planned character, or finds the library character it is, and adds
-       * this campaign's Campaign-Specific Details to them.
-       */
-      const save = async (p: PlannedCharacter, lore: Omit<NarrativeCard, "id">[] = []): Promise<Character> => {
-        const { libraryId, details, reuse, ...character } = p;
-        const found = libraryId ? await repo.getCharacter(libraryId) : null;
-        let c = found ?? (await repo.importCharacter({ spec: "v2", character, lore }));
-        if (details?.trim() || reuse?.length) {
-          c = { ...c, campaignDetails: addCampaignTo(c.campaignDetails, campaignId, reuse ?? [], details ?? "", newId) };
-          await repo.saveCharacter(c);
-        }
-        return c;
-      };
-      // Characters sent as their side version get one written by the model when the builder left it out.
-      const withSide = async (c: Character): Promise<Character> => {
-        if (c.side?.trim()) return c;
-        const src = sideSource(c);
-        const made = await get().writeSideVersion(src);
-        const saved = { ...c, side: made.text, sideBasis: sideBasisOf(src) };
-        await repo.saveCharacter(saved);
-        if (made.how === "model") notes.push(`The model wrote ${c.name}'s Side Character Mode text; check it on their card.`);
-        else notes.push(`No model answered, so ${c.name}'s description was cut short for their Side Character Mode text; edit it on their card.`);
-        return saved;
-      };
+      if (get().campaign.sequel) {
+        await createSequelFromChat(campaignId, notes);
+        return;
+      }
+      const { save, withSide } = await campaignSaver(campaignId, notes);
       // The one the player plays.
       let player: Character | null = null;
       if (plan.player) {
@@ -2965,6 +3053,195 @@ export const useStore = create<State>((rawSet, get) => {
     };
   }
 
+  /** Writes one of the sequel's own cards with the model: its text, or why it couldn't. */
+  async function composePart(part: SequelPart, src: SequelSource, title: string, people: string[], carried?: string): Promise<{ text: string; error?: string }> {
+    if (!get().profiles.find((p) => p.id === get().activeProfileId)?.model) return { text: "", error: "No model is connected" };
+    try {
+      return { text: cleanSequelPart(await backgroundCall(sequelPartTurns(part, src, title, people, carried), 700, 0.4), part) };
+    } catch (err) {
+      return { text: "", error: describe(err) };
+    }
+  }
+
+  /** Writes one character's or card's sequel details with the model; empty when nothing changed. */
+  async function composeItem(subject: SequelSubject, src: SequelSource, title: string): Promise<{ text: string; error?: string }> {
+    if (!needsSequelDetail(subject, src)) return { text: "" };
+    if (!get().profiles.find((p) => p.id === get().activeProfileId)?.model) return { text: "", error: "No model is connected" };
+    try {
+      return { text: cleanSequelDetail(await backgroundCall(sequelDetailTurns(subject, src, title), 600, 0.4), subject.name) };
+    } catch (err) {
+      return { text: "", error: describe(err) };
+    }
+  }
+
+  /** Puts a Quick start campaign in progress aside while the chat plans a sequel. */
+  async function shelveCampaign() {
+    const now = get().campaign;
+    if (now.sequel || (now.messages.length <= 1 && !now.cards.length)) return;
+    await (await getRepo()).setSetting(CAMPAIGN_SHELVED, JSON.stringify(now));
+  }
+
+  /** The campaign put aside for a sequel, or a fresh one; it's taken off the shelf. */
+  async function unshelveCampaign(): Promise<CampaignDraft> {
+    const repo = await getRepo();
+    const raw = await repo.getSetting(CAMPAIGN_SHELVED);
+    if (raw) await repo.setSetting(CAMPAIGN_SHELVED, "");
+    return readCampaign(raw || null);
+  }
+
+  /**
+   * Opens a sequel chat: writes the sequel's own cards and each carried
+   * character's and card's details, presenting each as Lacy's message as it
+   * comes, then asks what to change. Stop presents what's written so far.
+   */
+  async function fillSequelChat(subjects: SequelSubject[], src: SequelSource, carried: Partial<Record<SequelPart, string>>) {
+    const run = sequelChatRun;
+    const alive = () => run === sequelChatRun && !!get().campaign.sequel;
+    const stopped = () => fillStopped === run;
+    const say = (content: string) => set({ campaign: { ...get().campaign, messages: [...get().campaign.messages, { role: "assistant", content }] } });
+    const putCard = (match: (c: CampaignCard) => boolean, patch: Partial<CampaignCard>) =>
+      set({ campaign: { ...get().campaign, cards: get().campaign.cards.map((c) => (match(c) ? { ...c, ...patch } : c)) } });
+    const title = () => get().campaign.sequel?.title ?? "";
+    const originalTitle = src.title;
+    const people = ledgerPeople(subjects);
+    const failed: string[] = [];
+    try {
+      for (const part of SEQUEL_PARTS) {
+        if (!alive() || stopped()) break;
+        set({ campaignFilling: `Writing ${SEQUEL_PART_INFO[part].label === "Previously on…" ? "the recap" : SEQUEL_PART_INFO[part].label.toLowerCase()}…` });
+        const r = await composePart(part, src, title(), people, carried[part]);
+        if (!alive()) break;
+        if (r.error) failed.push(`${SEQUEL_PART_INFO[part].label} (${r.error})`);
+        putCard((c) => c.sequelPart === part, { content: r.text });
+        const msg = r.error && part !== "recap" ? null : partMessage(part, r.text, originalTitle);
+        if (msg) say(msg);
+        await saveCampaign();
+      }
+      for (const [i, subject] of subjects.entries()) {
+        if (!alive() || stopped()) break;
+        set({ campaignFilling: `Writing what changed for ${subject.name}… (${i + 1} of ${subjects.length})` });
+        const r = await composeItem(subject, src, title());
+        if (!alive()) break;
+        if (r.error) failed.push(`${subject.name} (${r.error})`);
+        if (r.text) putCard((c) => c.libraryId === subject.id && !c.sequelPart, { details: r.text });
+      }
+      if (!alive()) return;
+      say(detailsMessage(get().campaign.cards, originalTitle));
+      if (stopped()) say("I stopped there, so some sequel details weren't written. Ask me to write any of them, or write them on the right.");
+      if (failed.length) say(`I couldn't write these: ${failed.join("; ")}. Ask me to try them in the chat, or write them on the right.`);
+      say(askMessage());
+    } finally {
+      if (run === sequelChatRun) {
+        set({ campaignFilling: null });
+        await saveCampaign();
+      }
+    }
+  }
+
+  /**
+   * Makes the sequel a sequel chat planned: copies the original's cast and
+   * cards as Create sequel does, then follows the draft: the cast by its
+   * roles, the sequel details on each carried character and card, its own
+   * three cards, new characters and cards, and the opening.
+   */
+  async function createSequelFromChat(campaignId: string, notes: string[]) {
+    const draft = get().campaign;
+    const sq = draft.sequel!;
+    const repo = await getRepo();
+    const original = get().stories.find((x) => x.id === sq.originalId);
+    const known = new Set(get().characters.map((c) => c.id));
+    const plan = sequelChatPlan(draft, (id) => known.has(id));
+    const story = await repo.createSequelStory(sq.originalId, {
+      title: sq.title.trim() || sequelTitle(sq.originalTitle),
+      campaignId,
+      opening: plan.opening,
+      ...(original ? { currentLocationId: original.currentLocationId, currentGenreId: original.currentGenreId } : {}),
+    });
+    if (!story) {
+      set({ error: "The original story is gone, so the sequel can't be made." });
+      return;
+    }
+    const { save, withSide } = await campaignSaver(story.campaignId, notes);
+    const idOf = async (r: { id: string } | { planned: PlannedCharacter }, side = false) => {
+      if ("id" in r) return side ? (await withSide((await repo.getCharacter(r.id))!)).id : r.id;
+      const c = await save(r.planned);
+      return (side ? await withSide(c) : c).id;
+    };
+    // The cast, as the draft has it.
+    const copied = await repo.listCast(story.id);
+    const mains: string[] = [];
+    for (const m of plan.mains) mains.push(await idOf(m));
+    const player = plan.player ? await idOf(plan.player, true) : null;
+    const sides: { id: string; keywords: string[] }[] = [];
+    for (const x of plan.sides) sides.push({ id: await idOf(x, true), keywords: x.keywords });
+    // A story the Narrator tells keeps the Narrator, with every main character beside it.
+    const narrated = !original || isNarrator(original.characterId);
+    const first = narrated ? (original?.characterId ?? NARRATOR_ID) : (mains[0] ?? NARRATOR_ID);
+    for (const e of copied) await repo.removeCastEntry(story.id, e.characterId);
+    for (const id of mains.filter((m) => m !== first)) {
+      const was = copied.find((e) => e.characterId === id);
+      await repo.saveCastEntry(story.id, { characterId: id, role: "main", activation: "always", keywords: [], priority: was?.priority ?? 0 });
+    }
+    for (const x of sides) {
+      if (x.id === first || mains.includes(x.id) || x.id === player) continue;
+      const was = copied.find((e) => e.characterId === x.id && e.role !== "main");
+      await repo.saveCastEntry(story.id, was ? { ...was, keywords: x.keywords } : { characterId: x.id, activation: "keyword", keywords: x.keywords, priority: 0 });
+    }
+    await repo.updateStory(story.id, { characterId: first, personaId: player });
+    // Sequel details on carried characters and cards (new characters got theirs when saved).
+    let added = 0;
+    const allCards = await repo.listCards();
+    for (const d of plan.details) {
+      if (d.character) {
+        const c = await repo.getCharacter(d.id);
+        if (!c) continue;
+        await repo.saveCharacter({ ...c, campaignDetails: addCampaignTo(c.campaignDetails, story.campaignId, d.reuse, d.text.slice(0, SEQUEL_DETAIL_LIMIT), newId) });
+      } else {
+        const c = allCards.find((x) => x.id === d.id);
+        if (!c) continue;
+        await repo.saveCard({ ...c, campaignDetails: addCampaignTo(c.campaignDetails, story.campaignId, d.reuse, d.text.slice(0, SEQUEL_DETAIL_LIMIT), newId) });
+        // A card from the library that the original didn't have joins the sequel.
+        await repo.setStoryCard(story.id, c.id, true);
+      }
+      added++;
+    }
+    for (const id of plan.droppedCards) await repo.setStoryCard(story.id, id, false);
+    // New cards, the first new location being where the sequel starts.
+    let start: string | null = null;
+    for (const [i, c] of plan.cards.entries()) {
+      const id = newId();
+      await repo.saveCard({ ...c, id });
+      await repo.setStoryCard(story.id, id, true);
+      if (i === plan.startIndex) start = id;
+      if (c.type === "genre") await repo.updateStory(story.id, { currentGenreId: id });
+    }
+    const dropped = new Set(plan.droppedCards);
+    if (start) await repo.updateStory(story.id, { currentLocationId: start });
+    else if (story.currentLocationId && dropped.has(story.currentLocationId)) await repo.updateStory(story.id, { currentLocationId: null });
+    if (story.currentGenreId && dropped.has(story.currentGenreId) && !plan.cards.some((c) => c.type === "genre")) await repo.updateStory(story.id, { currentGenreId: null });
+    // Its own recap, relationships and open threads.
+    const made: string[] = [];
+    for (const p of plan.parts) {
+      const card = { id: newId(), ...sequelPartCard(p.part, p.text, sq.originalTitle) };
+      await repo.saveCard(card);
+      await repo.setStoryCard(story.id, card.id, true);
+      made.push(card.title);
+    }
+    await absorbNpcCards();
+    await Promise.all([refresh.library(), refresh.stories()]);
+    sequelChatRun++;
+    set({ campaign: await unshelveCampaign(), campaignFilling: null });
+    await saveCampaign();
+    await get().openStory(story.id);
+    const fresh = plan.cards.length + [...plan.mains, plan.player, ...plan.sides].filter((r) => r && "planned" in r).length;
+    set({
+      notice: {
+        text: `Created "${story.title}", a sequel to "${sq.originalTitle}" (campaign ID ${story.campaignId})${added ? `, with ${added} sequel detail ${added === 1 ? "entry" : "entries"}` : ""}${made.length ? `, ${made.length} sequel ${made.length === 1 ? "card" : "cards"} of its own` : ""}${fresh ? ` and ${fresh} new ${fresh === 1 ? "card or character" : "cards and characters"}` : ""}. The original is unchanged.${notes.length ? ` ${notes.join(" ")}` : ""}`,
+        actions: [{ label: `Open "${sq.originalTitle}"`, run: () => void get().openStory(sq.originalId) }],
+      },
+    });
+  }
+
   /** Writes the sequel's recap, relationships or open threads with the model. */
   async function writeSequelPart(part: SequelPart, run: number) {
     const src = sequelSourceNow;
@@ -3030,6 +3307,7 @@ function readCampaign(raw: string | null): CampaignDraft {
       messages: parsed.messages.length ? parsed.messages : emptyCampaign().messages,
       cards: parsed.cards.map(normalizeCampaignCard),
       ...(typeof parsed.campaignId === "string" && parsed.campaignId ? { campaignId: parsed.campaignId } : {}),
+      ...(parsed.sequel && typeof parsed.sequel.originalId === "string" ? { sequel: { ...parsed.sequel, carried: Array.isArray(parsed.sequel.carried) ? parsed.sequel.carried : [] } } : {}),
     };
   } catch {
     return emptyCampaign();

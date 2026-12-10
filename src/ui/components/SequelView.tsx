@@ -18,7 +18,7 @@ function kindLabel(i: SequelItem): string {
 export function SequelView() {
   const sq = useStore((s) => s.sequel);
   const stories = useStore((s) => s.stories);
-  const { setSequel, setSequelItem, rewriteSequelItem, setSequelPart, rewriteSequelPart, stopSequel, cancelSequel, createSequel } = useStore.getState();
+  const { setSequel, setSequelItem, rewriteSequelItem, setSequelPart, rewriteSequelPart, stopSequel, cancelSequel, createSequel, sequelToChat } = useStore.getState();
   if (!sq) {
     return (
       <section className="page">
@@ -51,6 +51,9 @@ export function SequelView() {
               Stop
             </button>
           )}
+          <button disabled={busy} title={busy ? "Wait for the details to be written, or press Stop" : "Talk these over with Lacy and let her write the changes"} onClick={() => void sequelToChat()}>
+            Discuss with Lacy
+          </button>
           <button className="primary" disabled={!!idProblem || busy} title={busy ? "Wait for the details to be written, or press Stop" : undefined} onClick={() => void createSequel()}>
             Create sequel
           </button>

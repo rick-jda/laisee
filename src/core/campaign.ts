@@ -8,6 +8,7 @@ import { joinNames } from "./storyCast";
 import { shortenAtSentence } from "./persona";
 import { SIDE_TARGET } from "./side";
 import { campaignIdFrom, normalizeCampaignId, uniqueCampaignId, type CampaignDetail } from "./campaignDetails";
+import { SEQUEL_PART_INFO, type SequelPart } from "./sequel";
 
 export { shortenAtSentence };
 
@@ -87,6 +88,27 @@ export interface CampaignCard {
   details?: string;
   /** Library characters only: ids of their existing Campaign-Specific Details entries that this campaign's ID joins. */
   reuse?: string[];
+  /**
+   * A sequel's own "Previously on…", relationships or open threads card
+   * (kind "custom"), made for the sequel alone (see core/sequel SEQUEL_PARTS).
+   */
+  sequelPart?: SequelPart;
+}
+
+/**
+ * Planning a sequel in Lacy's chat: the story it continues and what it
+ * carried over. In a sequel draft, cards with a libraryId are the original's
+ * own characters and cards (a narrative card's libraryId is its card id):
+ * their text is never changed, and their `details` are the sequel's
+ * Campaign-Specific Details for them.
+ */
+export interface SequelChat {
+  originalId: string;
+  originalTitle: string;
+  /** The sequel's title. */
+  title: string;
+  /** Ids of the original's characters and cards the draft started with, so the ones the player drops are left out of the sequel. */
+  carried: string[];
 }
 
 export interface CampaignMessage {
@@ -100,6 +122,8 @@ export interface CampaignDraft {
   cards: CampaignCard[];
   /** The campaign ID the player typed; empty or missing, one is made from the title (see draftCampaignId). */
   campaignId?: string;
+  /** Set while the chat plans a sequel instead of a new campaign. */
+  sequel?: SequelChat;
 }
 
 /**
@@ -107,9 +131,9 @@ export interface CampaignDraft {
  * made from the title the story will have, made unique against the IDs
  * stories already use.
  */
-export function draftCampaignId(draft: Pick<CampaignDraft, "cards" | "campaignId">, taken: string[]): string {
+export function draftCampaignId(draft: Pick<CampaignDraft, "cards" | "campaignId" | "sequel">, taken: string[]): string {
   const typed = normalizeCampaignId(draft.campaignId ?? "");
-  return typed || uniqueCampaignId(campaignIdFrom(campaignPlan(draft.cards).title), taken);
+  return typed || uniqueCampaignId(campaignIdFrom(draft.sequel ? draft.sequel.title || `${draft.sequel.originalTitle} II` : campaignPlan(draft.cards).title), taken);
 }
 
 /** Existing Campaign-Specific Details of a library character, by character id. */
@@ -192,7 +216,8 @@ export function parseDetailsBlock(body: string): WrittenDetails | null {
  */
 export function mergeDetails(cards: CampaignCard[], written: WrittenDetails[], entriesOf: EntriesOf): CampaignCard[] {
   return cards.map((c) => {
-    if (c.kind !== "character") return c;
+    // Characters, and a sequel's carried cards.
+    if (c.kind !== "character" && !c.libraryId) return c;
     let out = c;
     for (const w of written) {
       if (w.title.trim().toLowerCase() !== c.title.trim().toLowerCase()) continue;
@@ -413,8 +438,10 @@ export function parseCardBlock(body: string): WrittenCard | null {
     }
     content.push(line);
   }
-  const kind = kindOf(fields.type ?? "");
   const text = content.join("\n").trim();
+  const part = partOf(fields.type ?? "");
+  if (part && text) return { kind: "custom", title: SEQUEL_PART_INFO[part].label, content: text, personality: "", keywords: [], sequelPart: part };
+  const kind = kindOf(fields.type ?? "");
   if (!kind || !text) return null;
   const title = (fields.title ?? "").replace(/^["']|["']$/g, "").trim() || (kind === "opening" ? "Opening scene" : KIND_INFO[kind].label);
   const role = kind === "character" ? roleFromType(fields.type ?? "") : null;
@@ -433,9 +460,37 @@ export function parseCardBlock(body: string): WrittenCard | null {
   };
 }
 
-/** Whether two cards are the same card: same type and title (a character whatever their role), or the one premise, genre or opening. */
-export const sameCard = (a: Pick<CampaignCard, "kind" | "title">, b: Pick<CampaignCard, "kind" | "title">) =>
-  a.kind === b.kind && (SINGLE.includes(a.kind) || a.title.trim().toLowerCase() === b.title.trim().toLowerCase());
+/** Type names for a sequel's own cards. */
+const PART_ALIASES: Record<string, SequelPart> = {
+  "previously on": "recap",
+  previously: "recap",
+  recap: "recap",
+  "story so far": "recap",
+  relationships: "relationships",
+  relationship: "relationships",
+  "relationship ledger": "relationships",
+  "open threads": "threads",
+  threads: "threads",
+  "open thread": "threads",
+};
+
+/** The sequel card a block's type names, if any. */
+export function partOf(raw: string): SequelPart | null {
+  return PART_ALIASES[normalType(raw).replace(/[.…]+$/, "")] ?? null;
+}
+
+/** The type Lacy writes for each of a sequel's own cards. */
+export const PART_TYPES: Record<SequelPart, string> = { recap: "previously_on", relationships: "relationships", threads: "open_threads" };
+
+/**
+ * Whether two cards are the same card: same type and title (a character
+ * whatever their role), the one premise, genre or opening, or the same one
+ * of a sequel's own cards.
+ */
+export const sameCard = (a: Pick<CampaignCard, "kind" | "title" | "sequelPart">, b: Pick<CampaignCard, "kind" | "title" | "sequelPart">) =>
+  a.sequelPart || b.sequelPart
+    ? a.sequelPart === b.sequelPart
+    : a.kind === b.kind && (SINGLE.includes(a.kind) || a.title.trim().toLowerCase() === b.title.trim().toLowerCase());
 
 /**
  * Where a written card lands. A card typed just "character" keeps the role of
@@ -482,8 +537,10 @@ function keepDetails(c: CampaignCard): Pick<CampaignCard, "details" | "reuse"> {
 export interface BuilderContext {
   /** The ID the new campaign will have (see draftCampaignId). */
   campaignId?: string;
-  /** Existing Campaign-Specific Details of library characters. */
+  /** Existing Campaign-Specific Details of library characters (and, in a sequel, of the carried cards). */
   entriesOf?: EntriesOf;
+  /** Set when the chat plans a sequel. */
+  sequel?: Pick<SequelChat, "originalTitle" | "title">;
 }
 
 export function builderSystemPrompt(cards: CampaignCard[], ctx: BuilderContext = {}): string {
@@ -554,14 +611,20 @@ export function builderSystemPrompt(cards: CampaignCard[], ctx: BuilderContext =
     "- A character from the player's library may already have Campaign-Specific Details for other campaigns, listed below with numbers. Tell the player what they are and ask whether any should also apply here. To add this campaign's ID to an existing entry, write a campaign_details block with \"reuse:\" and the entry's number (for example \"reuse: 1\"), with no content. You can reuse an entry and write new content in the same block. Writing campaign_details again for the same character replaces the new content; \"content: none\" with no reuse removes what you wrote for them.",
     "- Characters from the player's library are used as they are: never rewrite their own card. Anything different about them in this campaign goes in their campaign details. To change their role, write them again with the other type and their name; their text stays as it is in the library.",
     "",
-    "- After each card, suggest what the campaign still needs: a genre, a premise, a starting location, an opening scene, perhaps a main character or two, a side character, or a player_character for the player to play. When it has those, tell the player they can start the story with the button on the right.",
+    "",
+    ctx.sequel
+      ? "- After each change, ask what else they'd like to adjust for the sequel. When they're happy, tell them they can create the sequel with the button on the right."
+      : "- After each card, suggest what the campaign still needs: a genre, a premise, a starting location, an opening scene, perhaps a main character or two, a side character, or a player_character for the player to play. When it has those, tell the player they can start the story with the button on the right.",
   ];
+  if (ctx.sequel) lines.splice(1, 0, "", ...sequelLines(ctx.sequel));
   if (cards.length) {
     lines.push("", "Cards written so far (the player may have edited or deleted some since; these versions are current, and a card missing from this list was deleted, so don't write it again unless the player asks):");
     for (const c of cards) {
       const role = roleOf(c);
       const extra = role ? `${c.personality ? `\npersonality: ${c.personality}` : ""}${c.side?.trim() ? `\nside: ${c.side.trim()}` : ""}` : "";
-      lines.push(`[${role ? ROLE_TYPES[role] : c.kind}${c.libraryId ? ", from the player's library" : ""}] ${c.title}${extra}\n${c.content}${role ? detailsSummary(c, ctx.entriesOf) : ""}`);
+      const from = c.libraryId ? (ctx.sequel ? `, carried from "${ctx.sequel.originalTitle}"` : ", from the player's library") : "";
+      const type = c.sequelPart ? PART_TYPES[c.sequelPart] : role ? ROLE_TYPES[role] : c.kind;
+      lines.push(`[${type}${from}] ${c.title}${extra}\n${c.content || "(empty)"}${role || c.libraryId ? detailsSummary(c, ctx.entriesOf, !!ctx.sequel) : ""}`);
     }
   } else {
     lines.push("", "No cards have been written yet.");
@@ -574,19 +637,45 @@ export function builderSystemPrompt(cards: CampaignCard[], ctx: BuilderContext =
  * prompt, so older chat can drop off when the context runs short.
  */
 export function builderTurns(draft: CampaignDraft, contextSize: number, maxTokens: number, ctx: BuilderContext = {}): ChatTurn[] {
-  return lacyTurns(builderSystemPrompt(draft.cards, ctx), draft.messages, contextSize, maxTokens);
+  const sequel = ctx.sequel ?? (draft.sequel ? { originalTitle: draft.sequel.originalTitle, title: draft.sequel.title } : undefined);
+  return lacyTurns(builderSystemPrompt(draft.cards, { ...ctx, ...(sequel ? { sequel } : {}) }), draft.messages, contextSize, maxTokens);
 }
 
-/** A character's campaign details as the builder sees them: existing entries numbered, and what applies here. */
-function detailsSummary(c: CampaignCard, entriesOf: EntriesOf | undefined): string {
+/** What Lacy is told when the chat plans a sequel. */
+function sequelLines(sq: Pick<SequelChat, "originalTitle" | "title">): string[] {
+  const o = sq.originalTitle.trim() || "the original story";
+  const t = sq.title.trim() || "the sequel";
+  return [
+    `This time the campaign is a sequel: "${t}" continues "${o}", a story the player has already played. The app has already shown the player, as your opening messages, what carries over from "${o}": its characters and cards (marked "carried from" below) with the sequel details written for each from how "${o}" ended, and the sequel's own Previously on…, Relationships and Open threads cards. It then asked the player what they'd like to adjust. Talk it over with them and write the changes.`,
+    "",
+    "Sequel rules:",
+    `- A carried character's or card's own text never changes, in "${o}" or in the sequel. What's different about them in the sequel goes in a campaign_details block with their exact name or title; it replaces the sequel details listed below, so write the whole new version. "content: none" removes them, so they carry over as they are.`,
+    '- To change one of the sequel\'s own cards, write it again in full with the type previously_on, relationships or open_threads (no title needed). Relationships are one line per pair of characters, "- Name and Name: how things stand"; open threads are one line each starting with "- ", most pressing first. For example:',
+    "",
+    `<${CARD_TAG}>`,
+    "type: open_threads",
+    "content:",
+    "- The bell's curse is broken, but the drowned sailors were never laid to rest.",
+    `</${CARD_TAG}>`,
+    "",
+    "- If the player wants time to pass between the stories, say how long, and update the sequel details, the relationships and the open threads to fit.",
+    "- New characters, places, items and lore are written as usual; they join the sequel only. To drop a carried character or card from the sequel, the player deletes it on the right; to swap the carried genre or premise for a new one, they delete the carried one first and you write the new card.",
+    "- Offer to write an opening scene that bridges from how the original ended into the sequel. Without one, the player writes the sequel's first message.",
+    "- Take one topic at a time, and keep your summaries short: the player can read every card on the right.",
+  ];
+}
+
+/** A character's (or carried card's) campaign details as the builder sees them: existing entries numbered, and what applies here. */
+function detailsSummary(c: CampaignCard, entriesOf: EntriesOf | undefined, sequel = false): string {
   const entries = c.libraryId && entriesOf ? entriesOf(c.libraryId) : [];
   const lines: string[] = [];
   if (entries.length) {
     lines.push("Existing Campaign-Specific Details:");
     for (const [i, e] of entries.entries()) lines.push(`  ${i + 1}. (campaigns: ${e.campaigns.join(", ") || "none"})${c.reuse?.includes(e.id) ? " [also applies to this campaign]" : ""} ${e.text.trim()}`);
   }
-  if (c.details?.trim()) lines.push(`Campaign-specific details for this campaign: ${c.details.trim()}`);
-  else if (!c.reuse?.length) lines.push("No campaign-specific details for this campaign yet.");
+  const what = sequel ? "Sequel details (campaign-specific details for the sequel)" : "Campaign-specific details for this campaign";
+  if (c.details?.trim()) lines.push(`${what}: ${c.details.trim()}`);
+  else if (!c.reuse?.length) lines.push(sequel ? "No sequel details: carried over as it is." : "No campaign-specific details for this campaign yet.");
   return `\n${lines.join("\n")}`;
 }
 

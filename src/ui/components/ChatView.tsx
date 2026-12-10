@@ -452,7 +452,7 @@ function MoreMenu({ onInspect }: { onInspect: () => void }) {
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label="More actions"
-        title={open ? undefined : "More: inspect prompt, create sequel, export"}
+        title={open ? undefined : "More: inspect prompt, create or plan a sequel, export"}
       >
         <MoreIcon />
       </button>
@@ -475,6 +475,20 @@ function MoreMenu({ onInspect }: { onInspect: () => void }) {
           >
             Create sequel…
             <span className="muted">A new story that continues this one</span>
+          </button>
+          <button
+            role="menuitem"
+            onClick={() =>
+              run(() => {
+                const st = useStore.getState();
+                // A sequel to this story already being planned with Lacy is reopened, not started again.
+                if (st.campaign.sequel && st.campaign.sequel.originalId === st.activeStoryId) st.setView({ name: "campaign" });
+                else void st.startSequelChat();
+              })
+            }
+          >
+            Plan sequel with Lacy…
+            <span className="muted">Talk over what carries into the sequel</span>
           </button>
           <div className="menu-sep" role="separator" />
           <button role="menuitem" onClick={() => run(() => void exportStory("md"))}>

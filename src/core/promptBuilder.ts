@@ -118,6 +118,8 @@ export interface BuiltPrompt {
   skippedCardIds: string[];
   /** Chronicle entries sent this turn. */
   recalledEntryIds: string[];
+  /** True when the "Story so far" recap went with this turn: only once older messages fall out of the window. */
+  recapSent: boolean;
   /** Tone and mood lines the player's switchers added, as sent. */
   overrides: string[];
   historyIncluded: number;
@@ -372,15 +374,20 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   if (playerTurn && newest?.role === "user") newest.content = `${fill(PLAYER_TURN_LABEL)}\n${newest.content}`;
 
   // 8b. Chronicle: what happened earlier that has scrolled out of view. The recap goes
-  // every turn; single entries come back when they matter now.
+  // only at the edge of the context window: once older messages no longer fit, so the
+  // model can't read them itself. Single entries come back when they matter now.
   let recalled: ChronicleEntry[] = [];
+  let recapSent = false;
   const recapText = input.recap?.text.trim() ? fill(input.recap.text.trim()) : "";
   if (input.chronicle?.length || recapText) {
     const room = Math.max(0, budget - sum(sections) - noteTokens);
     const cap = Math.min(Math.floor(input.contextSize * (input.chronicleShare ?? DESKTOP_PROFILE.chronicleShare)), room);
-    const recapBlock = recapText ? `## Story so far\n${recapText}` : "";
-    const recapTokens = recapBlock && count(recapBlock) <= cap ? count(recapBlock) : 0;
+    // What the window holds before the chronicle takes any room: if every message fits, nothing has fallen out.
     const provisional = fitNewest(history, room, count);
+    const trimmed = history.length > 0 && provisional.length < history.length;
+    const recapBlock = recapText && trimmed ? `## Story so far\n${recapText}` : "";
+    const recapTokens = recapBlock && count(recapBlock) <= cap ? count(recapBlock) : 0;
+    recapSent = recapTokens > 0;
     if (input.chronicle?.length) {
       recalled = recallEntries(input.chronicle, {
         scanText,
@@ -436,6 +443,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     firedCardIds: fired.map((c) => c.id),
     skippedCardIds: skipped,
     recalledEntryIds: recalled.map((e) => e.id),
+    recapSent,
     overrides,
     historyIncluded: kept.length,
     historyTotal: history.length,

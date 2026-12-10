@@ -245,7 +245,7 @@ describe("buildPrompt", () => {
 });
 
 describe("chronicle recap", () => {
-  it("sends the recap every turn, with relevant entries under it", () => {
+  it("sends the recap once older messages fall out of the window, with relevant entries under it", () => {
     const history = Array.from({ length: 30 }, (_, i) => ({
       role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
       content: i === 29 ? "Where is the lantern now?" : `line ${i} ${"w".repeat(40)}`,
@@ -263,9 +263,21 @@ describe("chronicle recap", () => {
     );
     const sys = systemOf(r);
     expect(sys).toContain("## Story so far\nAsh and Mira fled the city together.\n\nEarlier events that matter now:\n- Turn 2: Ash hid the lantern");
+    expect(r.recapSent).toBe(true);
     expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
-    // Without entries, the recap still goes.
-    expect(systemOf(buildPrompt(base({ recap: { text: "Ash met Mira.", uptoTurn: 0 } })))).toContain("## Story so far\nAsh met Mira.");
+    // Without entries, the recap still goes while older messages are out of the window.
+    const alone = buildPrompt(base({ history, contextSize: 2800, recap: { text: "Ash met Mira.", uptoTurn: 0 } }));
+    expect(alone.historyIncluded).toBeLessThan(history.length);
+    expect(systemOf(alone)).toContain("## Story so far\nAsh met Mira.");
+  });
+
+  it("leaves the recap out while every message still fits", () => {
+    const history = Array.from({ length: 6 }, (_, i) => ({ role: (i % 2 ? "assistant" : "user") as "user" | "assistant", content: `line ${i}` }));
+    const r = buildPrompt(base({ history, recap: { text: "Ash and Mira fled the city together.", uptoTurn: 2 } }));
+    expect(r.historyIncluded).toBe(history.length);
+    expect(r.recapSent).toBe(false);
+    expect(systemOf(r)).not.toContain("Story so far");
+    expect(r.sections.some((x) => x.name === "Chronicle")).toBe(false);
   });
 });
 

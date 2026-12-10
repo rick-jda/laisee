@@ -129,7 +129,7 @@ describe("chronicle upkeep", () => {
     expect(summaries()).toEqual([e!.summary, "Event 2 happened.", "Something new happened instead."]);
   });
 
-  it("condenses what scrolled out of view into a recap that goes with every reply", async () => {
+  it("condenses what scrolled out of view into a recap that goes only while older messages are out of view", async () => {
     await start(900);
     for (let i = 0; i < 24; i++) await s().send(`Message ${i} ${"x".repeat(80)}.`);
     expect(recapCalls).toHaveLength(1);
@@ -142,5 +142,11 @@ describe("chronicle upkeep", () => {
     expect(s().previewPrompt()!.turns[0]!.content).toContain("## Story so far\nAsh and Mira fled the city.");
     await s().openStory(s().activeStoryId!);
     expect(s().recap?.text).toBe("Ash and Mira fled the city.");
+    // With a bigger window the whole chat fits again, so the recap stays home.
+    useStore.setState({ profiles: s().profiles.map((p) => ({ ...p, contextSize: 32768 })) });
+    const roomy = s().previewPrompt()!;
+    expect(roomy.historyIncluded).toBe(roomy.historyTotal);
+    expect(roomy.recapSent).toBe(false);
+    expect(roomy.turns[0]!.content).not.toContain("## Story so far");
   });
 });

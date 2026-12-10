@@ -233,7 +233,7 @@ interface State {
   chronicleEvery: number;
   /** Every recap of the open story, on every branch. */
   allRecaps: Recap[];
-  /** The open branch's newest recap: older events condensed, sent every turn. */
+  /** The open branch's newest recap: older events condensed, sent only once older messages fall out of the window. */
   recap: Recap | null;
   /** Reply versions the chronicle has read (core/chronicle readKey). */
   chronicleReads: string[];

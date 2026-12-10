@@ -3,7 +3,7 @@ import { formatEntry, recallEntries, type ChronicleEntry, type Recap } from "./c
 import { EXPRESSION_REMINDER, expressionInstruction, expressionInstructionFor } from "./expressions";
 import { faceNames, hasSprites } from "./sprites";
 import { formById, formLines, formReminder, formsInstruction, withForm, type FormMap, type FormPicks, type FormTarget } from "./forms";
-import { matchesKeywords } from "./keywords";
+import { cardKeywords, matchesKeywords } from "./keywords";
 import { DESKTOP_PROFILE } from "./limits";
 import { fillMacros } from "./macros";
 import { DEFAULT_MOODS, moodLine, toneLine, type MoodMap } from "./mood";
@@ -293,7 +293,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     .map((m) => m.content)
     .join("\n");
   const fired = cards
-    .filter((c) => c.activation === "keyword" && matchesKeywords(scanText, c.keywords))
+    .filter((c) => c.activation === "keyword" && matchesKeywords(scanText, cardKeywords(c)))
     .sort((a, b) => b.priority - a.priority);
   const triggeredCap = Math.floor(input.contextSize * (input.triggeredShare ?? DESKTOP_PROFILE.triggeredShare));
   let triggeredTokens = 0;

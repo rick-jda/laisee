@@ -24,6 +24,9 @@ const blank = (type: CardType): NarrativeCard => ({
   priority: 0,
 });
 
+/** Types that are best sent by keyword; Always is still allowed, with a note about the cost. */
+const KEYWORD_FIRST = new Set<CardType>(["lore", "npc", "item", "custom"]);
+
 type Open =
   | { kind: "card"; card: NarrativeCard }
   | { kind: "character"; id: string }
@@ -596,8 +599,14 @@ function CardEditor({
       {c.activation === "keyword" && (
         <label className="stack">
           Keywords <span className="muted small">(comma separated, whole words, any case)</span>
-          <input value={keywordText} onChange={(e) => setKeywordText(e.target.value)} placeholder="lantern, silver lantern" />
+          <input value={keywordText} onChange={(e) => setKeywordText(e.target.value)} placeholder={c.title.trim() ? `None: uses the title, “${c.title.trim()}”` : "lantern, silver lantern"} />
+          {!keywordText.trim() && c.title.trim() && (
+            <span className="muted small">With no keywords, the card comes in when its title is mentioned.</span>
+          )}
         </label>
+      )}
+      {c.activation === "always" && KEYWORD_FIRST.has(c.type) && (
+        <p className="muted small">Sent with every reply, so it takes room in every prompt. “Sent when a keyword appears” keeps prompts shorter, which helps smaller models.</p>
       )}
       <div className="actions">
         <button className="primary" onClick={() => void save()}>

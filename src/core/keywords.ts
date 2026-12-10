@@ -22,3 +22,22 @@ export function keywordAt(text: string, keywords: string[]): number {
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+/**
+ * The words that bring a keyword card into the prompt: its own keywords, or,
+ * when it has none, its title (without a leading "the", "a" or "an" too, and an NPC's first name), so a card left
+ * without keywords still comes in when it's named rather than never.
+ */
+export function cardKeywords(card: { type?: string; title: string; keywords: string[] }): string[] {
+  const own = card.keywords.map((k) => k.trim()).filter(Boolean);
+  if (own.length) return own;
+  const title = card.title.trim();
+  if (!title) return [];
+  const out = [title];
+  // "The wreckers" also comes in on "wreckers".
+  const bare = title.replace(/^(the|a|an)\s+/i, "");
+  if (bare && bare !== title) out.push(bare);
+  const first = bare.split(/\s+/)[0] ?? "";
+  if (card.type === "npc" && first && first !== bare) out.push(first);
+  return out;
+}

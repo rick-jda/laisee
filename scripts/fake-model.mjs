@@ -61,6 +61,7 @@ const campaignCards = {
 function campaignAnswer(req) {
   const system = req.messages[0].content;
   const last = [...req.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  if (system.includes("Sequel rules")) return sequelChatAnswer(system, last);
   const written = (system.match(/^\[(\w+)\] /gm) ?? []).length;
   if (/^(yes|yep|sure|ok|please|go ahead)/i.test(last.trim())) {
     if (written === 0) return `Here they are.\n\n${campaignCards.first}\n\nNext: a side character and an opening scene. I'd suggest Odile, the lighthouse keeper, meeting you in the tavern. Shall I write those?`;
@@ -68,6 +69,16 @@ function campaignAnswer(req) {
     return "Everything's written. Press Create campaign whenever you're ready.";
   }
   return "So you'd like something gentle and mysterious by the sea. Here's an idea:\n\n- **Premise:** Gullhaven, a fishing village whose lighthouse blinks a pattern no one taught it.\n- **Starting place:** the Drowned Bell, a harbour tavern whose bell rings before storms.\n\nShall I write these two cards?";
+}
+
+// Planning a sequel with Lacy: a time skip rewrites a carried character's details and the open threads; asking for an opening writes one.
+function sequelChatAnswer(system, last) {
+  const who = /^\[(?:main|player|side)_character, carried from "[^"]*"\] (.+)$/m.exec(system)?.[1] ?? "Wren";
+  if (/opening|greeting|first message/i.test(last))
+    return `Here's an opening that picks up after the gap.\n\n<laisee-card>\ntype: opening\ncontent:\nThree winters have passed since the night the bell rang under the water. The harbour has a new lighthouse now, and a new harbourmaster, but the debt you owe has not been forgotten: this morning a sealed letter was waiting for you at the Drowned Bell.\n</laisee-card>\n\nAnything else to change, or shall we create the sequel?`;
+  if (/year|later|time|skip/i.test(last))
+    return `Three years later, then. I've moved ${who} on to match, and trimmed the threads that would have faded by now.\n\n<laisee-card>\ntype: campaign_details\ntitle: ${who}\ncontent:\nThree years after the storm on the docks, ${who} runs a small salvage boat out of the harbour and has spent every spare coin trying to find out who rang the drowned bell.\n</laisee-card>\n\n<laisee-card>\ntype: open_threads\ncontent:\n- Nobody knows who or what rang the bell under the water; ${who} is still looking.\n- The harbourmaster's favour is about to be called in.\n</laisee-card>\n\nWould you like an opening scene that bridges the three years?`;
+  return "Happy to. Tell me what should be different: how much time has passed, where someone stands now, or which threads to drop or add.";
 }
 
 // Genre chat: asks one question, then writes a genre card, and rewrites it on feedback.

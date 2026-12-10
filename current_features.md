@@ -1,6 +1,6 @@
 # Current features
 
-Everything LAISEE does today, as of PR #133 (10 December 2026). What's planned next is in `future_features.md`.
+Everything LAISEE does today, as of PR #134 (10 December 2026). What's planned next is in `future_features.md`.
 
 ## Models and connections
 
@@ -168,6 +168,7 @@ Everything LAISEE does today, as of PR #133 (10 December 2026). What's planned n
 - **Genre** cards from Lacy, one per campaign.
 - **Campaign ID and Campaign-Specific Details.** The side pane shows the new campaign's ID (typed, or made from its title) before it starts. **From your characters…** brings a Library character in as they are (main if there's no main yet, else side); their text isn't rewritten. Lacy asks about campaign-specific details for every new character and every one brought in, lists a Library character's existing details, and either adds the new campaign's ID to one of them or writes new details for this campaign (`type: campaign_details`, with `reuse:` and/or content). The same can be done by hand in each character's card. On start, the details are saved on the characters with the campaign's ID.
 - **Start the story** in one click ("Start talking to Ana and Ben"): every Main joins, side characters go in the side list, the one you play becomes Playing as, and all cards are saved to the Library.
+- **Plan a sequel with Lacy** (⋮ menu > Plan sequel with Lacy…, or **Discuss with Lacy** on the Create sequel review). The chat opens with messages of its own instead of the greeting: Lacy reads back through the story (along the branch on show) and presents, one message at a time as each is written, the "Previously on…" recap, where everyone stands with each other, the open threads, and what changed for each character and card (the same autofill as Create sequel), then asks what to change: a time skip, relationships, threads to resolve, drop or add, someone or somewhere new, or a bridging opening scene. Stop shows what's written so far. The side pane holds the sequel's three cards ("Sequel card") and every carried character and card ("From …"), whose own text is read-only and whose **Sequel details** can be edited; Lacy rewrites the three cards (`type: previously_on`, `relationships`, `open_threads`) and the details (`type: campaign_details`) as you decide, and can write new characters, cards and an opening. The pane also has the sequel's title and campaign ID. Deleting a carried card or character leaves it out of the sequel; role changes are followed. **Create sequel** makes it as the review does (cast, cards, location, genre, system prompt, Sequel to link), then applies the chat: sequel details with the sequel's ID, its own three cards, new characters and cards (a new location becomes the starting place), and the opening. The original story and cards never change. A Quick start campaign in progress is put aside while the sequel is planned and comes back afterwards (or on **Cancel sequel**).
 
 ## Appearance and settings
 

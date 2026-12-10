@@ -26,10 +26,10 @@ Features still to build, to revisit in later builds. Everything already built is
   - Open question: what the probability is measured per (each reply, each scene, or each arrival at a location), and whether a cooldown keeps two events from landing back to back.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
-- **Create sequel follow-ups.** Create sequel is built: a new story with its own campaign ID, sequel-only Campaign-Specific Details written from the original and reviewed by the player, its own "Previously on…", Relationships and Open threads cards, and Sequel to / Continued in links. Still to come:
+- **Create sequel follow-ups.** Create sequel is built: a new story with its own campaign ID, sequel-only Campaign-Specific Details written from the original and reviewed by the player, its own "Previously on…", Relationships and Open threads cards, and Sequel to / Continued in links, and the sequel can be planned in Lacy's chat. Still to come:
   - **Time skip.** A choice of "right after", "weeks later" or "years later" that the details and opening follow.
   - **Linked saga.** Chains of three or more stories kept in order, with the whole chain reachable from any part.
-  - **Bridging opening.** Lacy writes a fresh greeting that bridges the gap (today the opening is typed or left empty).
+  - **Bridging opening on the review screen.** Planning a sequel with Lacy can write a bridging opening; the review screen still has it typed or left empty.
   - **Keep an unfinished review.** The review screen is lost if the app closes; save it with the story.
   - **Carry the original's details.** Decide whether the original campaign's own Campaign-Specific Details should carry into the sequel by having its ID added to them.
 - **Genre card follow-ups.** Genre cards are built. Still to come:

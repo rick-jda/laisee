@@ -75,9 +75,11 @@ The view itself, sprites, lighting, fades, framing, the stage-change pause, the 
 
 ### Location travel and title cards
 
-- **Travel transition fix.** Moving to a new location is still buggy: the location's picture pops up mid-reply, behind the character sprites. Instead, when the move starts, briefly fade out every character sprite while the travel reply describes the move. The new location's picture fades in slowly and pans with a Ken Burns effect while the typewriter text fills in. Only after the text finishes and the player can send again do the sprites fade back in, with the new location's lighting already applied. (Builds on the "Move to X?" travel reply, the stage-change pause, sprite fades, per-location lighting and typewriter text.)
-- **Location title cards.** While the sprites are faded out during a move, show a title card announcing the new location, either just before the travel reply starts or just after it ends. A setting on each location card, off by default, also shows the location's description in a small font with the title card.
-- **Title card styles.** Several font and look choices for title cards, at least a minimalist modern style and an old fantasy style.
+The travel transition, title cards and their styles are built for moves made with "Move to X?". Still to come:
+
+- **Story-driven moves.** When the story itself moves the scene (the chronicle notices everyone went to the harbour), play the same transition; today the picture crossfades and the sprites stay.
+- **Title cards in the chat view.** A slim banner announcing the new place above the travel reply.
+- **More title card choices.** A subtitle line per location ("Three days' ride north"), a custom font per style, and a hand-drawn map style.
 
 ## RPG mode
 

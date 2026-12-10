@@ -40,6 +40,7 @@ import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
+import { readTitleCardsWhen, readTitleStyle, type TitleCardsWhen, type TitleStyle } from "../core/titleCards";
 
 const ACTIVE_PROFILE = "activeProfileId";
 const DEFAULT_PERSONA = "defaultPersonaId";
@@ -71,6 +72,8 @@ const SHOT_SHAPE = "shotShape";
 const VN_TEXT_SPEED = "vnTextSpeed";
 const VN_AUTO = "vnAuto";
 const VN_AUTO_WAIT = "vnAutoWait";
+const TITLE_CARDS = "titleCards";
+const TITLE_STYLE = "titleStyle";
 
 /** How dark the Visual Novel text box is over the scene, by default. */
 export const DEFAULT_VN_BOX_OPACITY = 0.55;
@@ -138,6 +141,14 @@ export type ThoughtsPlace = "composer" | "top";
  * pick from (RPG).
  */
 export type ChatMode = "chat" | "vn" | "rpg";
+
+/** A move under way in the VN or RPG view: the travel reply, the location it goes to, and when it began. */
+export interface Travel {
+  storyId: string;
+  messageId: string;
+  toId: string;
+  at: number;
+}
 /** How the Narrative cards screen lists its cards: compact rows, or tiles with each card's picture. */
 export type CardsLayout = "list" | "tiles";
 
@@ -302,6 +313,16 @@ interface State {
   vnAutoWait: VnAutoWait;
   /** The shape Dynamic Shots cut in as (a slanted triangle by default). */
   shotShape: ShotShape;
+  /** When a location's title card shows during a move in the VN and RPG views (before the travel reply by default), and its style. */
+  titleCards: TitleCardsWhen;
+  titleStyle: TitleStyle;
+  /**
+   * A move under way from the Scene pane's "Move to X?": the travel reply being
+   * written and where it goes. The VN and RPG stage play the move around that
+   * reply (see VisualNovel.tsx) and end it with endTravel.
+   */
+  travel: Travel | null;
+  endTravel(messageId: string): void;
   /** How the Narrative cards screen lists cards: rows (the default) or picture tiles. */
   cardsLayout: CardsLayout;
   setLayout(patch: {
@@ -318,6 +339,8 @@ interface State {
     vnAuto?: boolean;
     vnAutoWait?: VnAutoWait;
     shotShape?: ShotShape;
+    titleCards?: TitleCardsWhen;
+    titleStyle?: TitleStyle;
     cardsLayout?: CardsLayout;
   }): Promise<void>;
   /** Picture making (Draw Things): the server's address and the style added to every picture. */
@@ -1472,6 +1495,12 @@ export const useStore = create<State>((rawSet, get) => {
     vnAuto: false,
     vnAutoWait: "normal",
     shotShape: "triangle",
+    titleCards: "before",
+    titleStyle: "modern",
+    travel: null,
+    endTravel(messageId) {
+      if (get().travel?.messageId === messageId) set({ travel: null });
+    },
     cardsLayout: "list",
     imageServerUrl: DEFAULT_IMAGE_URL,
     imageStyle: DEFAULT_IMAGE_STYLE,
@@ -1495,7 +1524,7 @@ export const useStore = create<State>((rawSet, get) => {
         } else await repo.unifyCharacters(false);
         // Stories from before campaign IDs get one made from their title.
         await repo.ensureCampaignIds();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1528,6 +1557,8 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(VN_AUTO),
           repo.getSetting(VN_AUTO_WAIT),
           repo.getSetting(SAMPLER_PRESETS),
+          repo.getSetting(TITLE_CARDS),
+          repo.getSetting(TITLE_STYLE),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1555,6 +1586,8 @@ export const useStore = create<State>((rawSet, get) => {
           vnAuto: vnAuto === "1",
           vnAutoWait: readVnAutoWait(vnAutoWait),
           shotShape: readShotShape(shotShape),
+          titleCards: readTitleCardsWhen(titleCards),
+          titleStyle: readTitleStyle(titleStyle),
           cardsLayout: cardsLayout === "tiles" ? "tiles" : "list",
           imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
@@ -1801,6 +1834,8 @@ export const useStore = create<State>((rawSet, get) => {
       if (patch.vnAuto !== undefined) await repo.setSetting(VN_AUTO, patch.vnAuto ? "1" : "0");
       if (patch.vnAutoWait !== undefined) await repo.setSetting(VN_AUTO_WAIT, patch.vnAutoWait);
       if (patch.shotShape !== undefined) await repo.setSetting(SHOT_SHAPE, patch.shotShape);
+      if (patch.titleCards !== undefined) await repo.setSetting(TITLE_CARDS, patch.titleCards);
+      if (patch.titleStyle !== undefined) await repo.setSetting(TITLE_STYLE, patch.titleStyle);
       if (patch.cardsLayout !== undefined) await repo.setSetting(CARDS_LAYOUT, patch.cardsLayout);
     },
 
@@ -2387,10 +2422,15 @@ export const useStore = create<State>((rawSet, get) => {
       }
       const from = cards.find((c) => c.id === story.currentLocationId)?.title ?? null;
       const reply = await (await getRepo()).addMessage(story.id, "assistant", "", last.id);
-      set({ messages: [...get().messages, reply], error: null });
+      // The VN and RPG stage play the move around this reply; the chat view has nothing to play.
+      const staged = get().chatMode !== "chat";
+      set({ messages: [...get().messages, reply], error: null, travel: staged ? { storyId: story.id, messageId: reply.id, toId: dest.id, at: Date.now() } : null });
       await saveLeaf();
       const written = await generate(reply, "new", false, travelCue(from, dest.title, dest.content));
-      if (!written || get().activeStoryId !== story.id) return false;
+      if (!written || get().activeStoryId !== story.id) {
+        get().endTravel(reply.id);
+        return false;
+      }
       await get().updateStory({ currentLocationId: dest.id });
       // Landmarks the travel reply names already count toward the picture shown.
       await arriveAt(dest.id, reply.createdAt);

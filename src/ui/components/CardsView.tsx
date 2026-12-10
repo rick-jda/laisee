@@ -10,6 +10,8 @@ import { Avatar } from "./Avatar";
 import { ListIcon, PlusIcon, TilesIcon } from "./Icons";
 import { ShotsField } from "./ShotsView";
 import { CampaignDetailsField } from "./CampaignDetails";
+import { TitleCard } from "./TravelStage";
+import { TITLE_STYLE_INFO, TITLE_STYLES, type LocationTitleCard, type TitleStyle } from "../../core/titleCards";
 import { missingStarterGenres, STARTER_GENRES } from "../../core/genres";
 
 const blank = (type: CardType): NarrativeCard => ({
@@ -557,6 +559,7 @@ function CardEditor({
           </button>
         </div>
       )}
+      {c.type === "location" && <TitleCardField card={c} onChange={(titleCard) => update({ titleCard })} />}
       {c.type !== "genre" && <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />}
       <CampaignDetailsField card={c} onChange={(campaignDetails) => update({ campaignDetails })} />
       <div className="form two">
@@ -624,3 +627,51 @@ function CardEditor({
 
 /** Every sprite a card holds: Neutral, the core poses and the mood sprites. */
 const spriteCount = (c: { sprite?: string; sprites?: unknown[]; coreSprites?: object }) => (c.sprites?.length ?? 0) + (c.sprite ? 1 : 0) + Object.keys(c.coreSprites ?? {}).length;
+
+/**
+ * A location's title card, shown on the Visual Novel and RPG stage when the
+ * story travels there: whether its description shows in small print under the
+ * name, and its own style (or the app's, from Settings), with a still preview.
+ */
+function TitleCardField({ card, onChange }: { card: NarrativeCard; onChange: (t: NarrativeCard["titleCard"]) => void }) {
+  const appStyle = useStore((s) => s.titleStyle);
+  const when = useStore((s) => s.titleCards);
+  const t = card.titleCard ?? {};
+  const set = (patch: Partial<LocationTitleCard>) => {
+    const next = { ...t, ...patch };
+    if (!next.style) delete next.style;
+    if (!next.description) delete next.description;
+    onChange(Object.keys(next).length ? next : undefined);
+  };
+  const picture = card.avatar || card.expressions?.[0]?.image || "";
+  return (
+    <div className="title-card-field">
+      <div className="form two">
+        <label>
+          Title card style
+          <select value={t.style ?? ""} onChange={(e) => set({ style: (e.target.value || undefined) as TitleStyle | undefined })}>
+            <option value="">As in Settings ({TITLE_STYLE_INFO[appStyle].label})</option>
+            {TITLE_STYLES.map((s) => (
+              <option key={s} value={s}>
+                {TITLE_STYLE_INFO[s].label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="check title-card-check">
+          <input type="checkbox" checked={!!t.description} onChange={(e) => set({ description: e.target.checked })} />
+          Show its description on the title card
+        </label>
+      </div>
+      <div className="title-preview" aria-label="Title card preview">
+        {picture && <img src={picture} alt="" />}
+        <TitleCard card={card} style={t.style ?? appStyle} preview />
+      </div>
+      <p className="muted small">
+        {when === "off"
+          ? "Title cards are off in Settings > Appearance; turn them on there to see this one when the story travels here in the Visual Novel or RPG view."
+          : `Shown ${when === "before" ? "before" : "after"} the travel reply when the story moves here in the Visual Novel or RPG view (change when in Settings > Appearance). The description is the start of the card's text, up to a few sentences.`}
+      </p>
+    </div>
+  );
+}

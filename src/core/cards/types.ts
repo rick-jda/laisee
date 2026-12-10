@@ -1,4 +1,5 @@
 import type { CampaignDetail } from "../campaignDetails";
+import type { LocationTitleCard } from "../titleCards";
 export const CARD_TYPES = ["genre", "premise", "location", "lore", "npc", "item", "rule", "custom"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
@@ -32,6 +33,8 @@ export interface NarrativeCard {
   spriteFrame?: SpriteFrame;
   /** A location's sprite lighting for its main image (see core/lighting); its variants have their own. */
   light?: Lighting;
+  /** A location's title card choices (see core/titleCards): its description in small print, its own style. */
+  titleCard?: LocationTitleCard;
   /** Dynamic Shots: cut-in pictures for the Visual Novel view, fired by keywords (see core/dynamicShots). Any card type. */
   shots?: DynamicShot[];
   /**

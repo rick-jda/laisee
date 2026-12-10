@@ -4,6 +4,7 @@ import { readKey, type ChronicleEntry, type ChronicleKind, type Recap } from "..
 import { parseExpressions } from "../core/expressions";
 import { parseShots } from "../core/dynamicShots";
 import { parseLighting } from "../core/lighting";
+import { parseTitleCard, titleCardJson } from "../core/titleCards";
 import { frameJson, parseFrame, type SpriteFrame } from "../core/framing";
 import { coreField, parseCoreSprites, coreJson } from "../core/coreSprites";
 import { campaignDetailsJson, campaignIdFrom, normalizeCampaignId, parseCampaignDetails, renameCampaign, uniqueCampaignId } from "../core/campaignDetails";
@@ -770,13 +771,14 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
          expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites,
-         light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots, campaign_details = excluded.campaign_details`,
+         light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots, campaign_details = excluded.campaign_details,
+         title_card = excluded.title_card`,
       [
         c.id,
         c.type,
@@ -796,6 +798,7 @@ export class Repo {
         frameJson(c.spriteFrame),
         JSON.stringify(c.shots ?? []),
         campaignDetailsJson(c.campaignDetails),
+        titleCardJson(c.titleCard),
       ],
     );
   }
@@ -983,6 +986,7 @@ interface CardRow {
   sprite_frame?: string;
   shots?: string;
   campaign_details?: string;
+  title_card?: string;
 }
 
 interface ChronicleRow {
@@ -1178,6 +1182,7 @@ const toCard = (r: CardRow): NarrativeCard => {
   const link = parseLink(r.link);
   const expressions = parseExpressions(r.expressions);
   const light = parseLighting(r.light);
+  const titleCard = parseTitleCard(r.title_card);
   return {
     id: r.id,
     type: r.type as CardType,
@@ -1192,6 +1197,7 @@ const toCard = (r: CardRow): NarrativeCard => {
     ...(expressions.length ? { expressions } : {}),
     ...spriteFields(r.sprite, r.sprites, r.sprite_frame),
     ...(light ? { light } : {}),
+    ...(titleCard ? { titleCard } : {}),
     ...shotFields(r.shots),
     ...(() => {
       const campaignDetails = parseCampaignDetails(r.campaign_details);

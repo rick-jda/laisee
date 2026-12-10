@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { TitleCard } from "./TravelStage";
+import { TITLE_STYLE_INFO, TITLE_STYLES, type TitleCardsWhen, type TitleStyle } from "../../core/titleCards";
 import { contextAdvice } from "../../core/adapters/contextSize";
 import { backendLabel, KNOWN_BACKENDS } from "../../core/backends";
 import type { DetectedBackend } from "../../core/detect";
@@ -617,6 +619,7 @@ function AppearanceCard() {
           </select>
         </label>
       </div>
+      <TitleCardSettings />
       <div className="backdrop-settings">
         <label className="check">
           <input type="checkbox" checked={backdropOn} onChange={(e) => void setLayout({ backdropOn: e.target.checked })} />
@@ -890,4 +893,52 @@ function SamplersSection({
 
 function listJoin(items: string[]): string {
   return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
+}
+
+/** A made-up place, so the title card preview in Settings has something to announce. */
+const SAMPLE_PLACE = {
+  title: "Saltmarrow Village",
+  content: "A fishing village clinging to grey cliffs, its nets strung between the houses to dry. The bell on the harbour wall rings whenever a boat comes home.",
+  titleCard: { description: true },
+};
+
+/** When location title cards show during a move in the VN and RPG views, and how they look. */
+function TitleCardSettings() {
+  const when = useStore((s) => s.titleCards);
+  const style = useStore((s) => s.titleStyle);
+  const { setLayout } = useStore.getState();
+  return (
+    <div className="title-card-settings">
+      <div className="form two">
+        <label>
+          Location title cards
+          <select
+            value={when}
+            onChange={(e) => void setLayout({ titleCards: e.target.value as TitleCardsWhen })}
+            title="When the story moves to another location in the Visual Novel or RPG view, a card announcing the place shows while the sprites are away: before the travel reply starts, or after it has finished. Click a title card to move on sooner."
+          >
+            <option value="before">Before the travel reply</option>
+            <option value="after">After the travel reply</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label>
+          Title card style
+          <select value={style} onChange={(e) => void setLayout({ titleStyle: e.target.value as TitleStyle })} title={TITLE_STYLE_INFO[style].hint}>
+            {TITLE_STYLES.map((s) => (
+              <option key={s} value={s}>
+                {TITLE_STYLE_INFO[s].label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="title-preview" aria-label="Title card preview">
+        <TitleCard card={SAMPLE_PLACE} style={style} preview />
+      </div>
+      <p className="muted small">
+        {TITLE_STYLE_INFO[style].hint} Each location card can show its description with its title card, and pick its own style.
+      </p>
+    </div>
+  );
 }

@@ -206,6 +206,15 @@ describe("linked NPC cards", () => {
     expect("light" in cards.find((c) => c.id === "l2")!).toBe(false);
   });
 
+  it("stores a location's title card choices, and nothing for the defaults", async () => {
+    const r = repo();
+    await r.saveCard({ id: "l1", type: "location", title: "Inn", content: "", activation: "current", keywords: [], priority: 0, titleCard: { description: true, style: "fantasy" } });
+    await r.saveCard({ id: "l2", type: "location", title: "Road", content: "", activation: "current", keywords: [], priority: 0, titleCard: {} });
+    const cards = await r.listCards();
+    expect(cards.find((c) => c.id === "l1")!.titleCard).toEqual({ description: true, style: "fantasy" });
+    expect("titleCard" in cards.find((c) => c.id === "l2")!).toBe(false);
+  });
+
   it("stores a card's link, portrait and expressions, and reads plain cards without them", async () => {
     const r = repo();
     const link = { kind: "character" as const, id: "c1", basis: "abc" };

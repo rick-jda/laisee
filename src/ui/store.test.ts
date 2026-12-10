@@ -137,11 +137,31 @@ describe("moving from the location dropdown", () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  it("marks the move for the Visual Novel stage while its reply is written, not in the chat view", async () => {
+    await useStore.getState().send("We pack up.");
+    useStore.setState({ chatMode: "vn", travel: null });
+    const going = useStore.getState().travelTo("salt");
+    // Set before the reply streams, so the stage can send the sprites away first.
+    await new Promise((r) => setTimeout(r, 0));
+    const travel = useStore.getState().travel;
+    expect(travel).toMatchObject({ toId: "salt" });
+    await going;
+    expect(useStore.getState().travel?.messageId).toBe(useStore.getState().messages.at(-1)!.id);
+    useStore.getState().endTravel("someone else");
+    expect(useStore.getState().travel).not.toBeNull();
+    useStore.getState().endTravel(travel!.messageId);
+    expect(useStore.getState().travel).toBeNull();
+    useStore.setState({ chatMode: "chat" });
+    await useStore.getState().travelTo("camp");
+    expect(useStore.getState().travel).toBeNull();
+  });
+
   it("stays put when no reply comes back", async () => {
     await useStore.getState().send("We pack up.");
     server.close();
     expect(await useStore.getState().travelTo("salt")).toBe(false);
     expect(current()).toBe("camp");
+    expect(useStore.getState().travel).toBeNull();
     expect(useStore.getState().messages).toHaveLength(2);
   });
 });

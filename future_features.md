@@ -26,10 +26,7 @@ Features still to build, to revisit in later builds. Everything already built is
   - Open question: what the probability is measured per (each reply, each scene, or each arrival at a location), and whether a cooldown keeps two events from landing back to back.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
-- **Create sequel follow-ups.** Create sequel is built: a new story with its own campaign ID, sequel-only Campaign-Specific Details written from the original and reviewed by the player, and Sequel to / Continued in links. Still to come:
-  - **"Previously on…" recap card**, sent in the sequel and shown as an opening the player can read.
-  - **Relationship ledger.** A line per pair of characters, like "Wren trusts you, owes you a debt".
-  - **Open threads.** A card of unresolved plot hooks and promises.
+- **Create sequel follow-ups.** Create sequel is built: a new story with its own campaign ID, sequel-only Campaign-Specific Details written from the original and reviewed by the player, its own "Previously on…", Relationships and Open threads cards, and Sequel to / Continued in links. Still to come:
   - **Time skip.** A choice of "right after", "weeks later" or "years later" that the details and opening follow.
   - **Linked saga.** Chains of three or more stories kept in order, with the whole chain reachable from any part.
   - **Bridging opening.** Lacy writes a fresh greeting that bridges the gap (today the opening is typed or left empty).

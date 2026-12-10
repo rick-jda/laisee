@@ -1,7 +1,7 @@
 import { CARD_TYPE_INFO } from "../../core/cards/types";
 import { campaignIdProblem, normalizeCampaignId } from "../../core/campaignDetails";
-import { SEQUEL_DETAIL_LIMIT } from "../../core/sequel";
-import { useStore, type SequelItem } from "../store";
+import { SEQUEL_DETAIL_LIMIT, SEQUEL_PART_INFO } from "../../core/sequel";
+import { partKey, useStore, type SequelItem } from "../store";
 
 const ROLE_LABEL = { main: "Main character", player: "Played by you", side: "Side character" } as const;
 
@@ -18,7 +18,7 @@ function kindLabel(i: SequelItem): string {
 export function SequelView() {
   const sq = useStore((s) => s.sequel);
   const stories = useStore((s) => s.stories);
-  const { setSequel, setSequelItem, rewriteSequelItem, stopSequel, cancelSequel, createSequel } = useStore.getState();
+  const { setSequel, setSequelItem, rewriteSequelItem, setSequelPart, rewriteSequelPart, stopSequel, cancelSequel, createSequel } = useStore.getState();
   if (!sq) {
     return (
       <section className="page">
@@ -29,8 +29,10 @@ export function SequelView() {
     );
   }
   const idProblem = campaignIdProblem(sq.campaignId, null, stories);
-  const waiting = sq.items.filter((i) => !i.written).length;
+  const total = sq.items.length + sq.parts.length;
+  const waiting = sq.items.filter((i) => !i.written).length + sq.parts.filter((p) => !p.written).length;
   const kept = sq.items.filter((i) => i.keep && i.text.trim()).length;
+  const keptParts = sq.parts.filter((p) => p.keep && p.text.trim()).length;
   const busy = sq.writing !== null || waiting > 0;
 
   return (
@@ -39,7 +41,7 @@ export function SequelView() {
         <div>
           <h1 className="page-title">Create sequel</h1>
           <p className="page-subtitle muted">
-            Continues "{sq.originalTitle}" with the same cast and cards. What happened to each of them goes into a new Campaign-Specific Details entry for the sequel only; the original story and the cards' own text stay as they are.
+            Continues "{sq.originalTitle}" with the same cast and cards. The story so far, relationships and open threads become new cards for the sequel, and what happened to each character and card goes into a new Campaign-Specific Details entry for the sequel only; the original story and the cards' own text stay as they are.
           </p>
         </div>
         <div className="actions">
@@ -78,9 +80,55 @@ export function SequelView() {
 
         <div className="sequel-progress small muted" aria-live="polite">
           {busy
-            ? `Writing what changed for each character and card from the original's chronicle, recap and ending… ${sq.items.length - waiting} of ${sq.items.length} done.`
-            : `${kept} of ${sq.items.length} will get a sequel entry. Untick one to leave it out, or edit any text below.`}
+            ? `Writing the sequel's cards and what changed for each character and card from the original's chronicle, recap and ending… ${total - waiting} of ${total} done.`
+            : `${keptParts} of ${sq.parts.length} sequel cards and ${kept} of ${sq.items.length} sequel entries will be added. Untick one to leave it out, or edit any text below.`}
         </div>
+
+        <h2 className="sequel-section">Carried into the sequel</h2>
+        <p className="small muted sequel-section-note">New cards attached to the sequel only, sent with every reply. The recap is also shown at the top of the sequel.</p>
+        <ul className="sequel-items sequel-parts">
+          {sq.parts.map((p) => {
+            const info = SEQUEL_PART_INFO[p.part];
+            return (
+              <li key={p.part} className={`sequel-item ${p.keep ? "" : "dropped"}`}>
+                <div className="sequel-item-head">
+                  <label className="sequel-keep">
+                    <input type="checkbox" checked={p.keep} onChange={(e) => setSequelPart(p.part, { keep: e.target.checked })} />
+                    <strong>{info.label}</strong>
+                  </label>
+                  <span className="muted small" title={info.hint}>
+                    Card: {info.title(sq.originalTitle)}
+                  </span>
+                  <button className="small-btn" disabled={sq.writing !== null} onClick={() => void rewriteSequelPart(p.part)} title="Write this again from the original story">
+                    {p.text.trim() ? "Rewrite" : "Write"}
+                  </button>
+                </div>
+                {sq.writing === partKey(p.part) ? (
+                  <p className="field-note">Writing…</p>
+                ) : !p.written ? (
+                  <p className="field-note">Waiting…</p>
+                ) : (
+                  <>
+                    {p.error && <p className="field-note warn-text">{p.error}</p>}
+                    {p.unchanged && !p.text.trim() && !p.error && <p className="field-note">The original left nothing of the kind, so no card will be made. Write something to add one anyway.</p>}
+                    {p.keep && (
+                      <textarea
+                        rows={p.text.trim() ? (p.part === "recap" ? 7 : 5) : 2}
+                        maxLength={info.limit}
+                        aria-label={`${info.label} for the sequel`}
+                        value={p.text}
+                        placeholder={info.hint}
+                        onChange={(e) => setSequelPart(p.part, { text: e.target.value })}
+                      />
+                    )}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        <h2 className="sequel-section">Characters and cards</h2>
 
         <ul className="sequel-items">
           {sq.items.map((i) => (
@@ -118,7 +166,7 @@ export function SequelView() {
             </li>
           ))}
         </ul>
-        {!sq.items.length && <p className="muted">This story has no characters or cards to carry over; the sequel starts with its title and opening only.</p>}
+        {!sq.items.length && <p className="muted">This story has no characters or cards to carry over.</p>}
       </div>
     </section>
   );

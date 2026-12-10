@@ -277,7 +277,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     overrides.unshift(fill(tone));
   }
   // 7. Always-on lore, NPCs, items, custom
-  for (const c of cards.filter((c) => c.activation === "always" && ALWAYS_SENT_TYPES.has(c.type))) {
+  // A sequel's own cards go first, in story order: what happened, where everyone stands, what's still open.
+  const partOrder = (c: NarrativeCard) => (c.sequelPart ? ["recap", "relationships", "threads"].indexOf(c.sequelPart) : 3);
+  for (const c of cards.filter((c) => c.activation === "always" && ALWAYS_SENT_TYPES.has(c.type)).sort((a, b) => partOrder(a) - partOrder(b))) {
     add(`${c.title}`, cardText(c));
     sentNpcIds.push(c.id);
     if (npcMood(c)) overrides.push(fill(npcMood(c)));

@@ -51,6 +51,12 @@ export interface NarrativeCard {
    * a place, item or faction without changing the card (see core/campaignDetails).
    */
   campaignDetails?: CampaignDetail[];
+  /**
+   * A sequel's own card, written from the story it continues (see
+   * core/sequel): its "Previously on…" recap, relationship ledger or open
+   * threads. Attached to that sequel only; the recap is shown as its opening.
+   */
+  sequelPart?: "recap" | "relationships" | "threads";
 }
 
 /** The character card or persona a linked NPC follows. */

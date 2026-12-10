@@ -284,7 +284,12 @@ export class Repo {
       prequelId: original.id,
       opening: o.opening,
     });
-    await this.db.execute("INSERT OR IGNORE INTO story_cards (story_id, card_id) SELECT $1, card_id FROM story_cards WHERE story_id = $2", [story.id, original.id]);
+    // An earlier sequel's own recap, relationships and open threads stay with it; the new sequel gets fresh ones.
+    await this.db.execute(
+      `INSERT OR IGNORE INTO story_cards (story_id, card_id)
+       SELECT $1, sc.card_id FROM story_cards sc JOIN narrative_cards nc ON nc.id = sc.card_id WHERE sc.story_id = $2 AND nc.sequel_part = ''`,
+      [story.id, original.id],
+    );
     await this.db.execute(
       `INSERT OR IGNORE INTO story_cast (story_id, character_id, role, activation, keywords, priority, created_at)
        SELECT $1, character_id, role, activation, keywords, priority, created_at FROM story_cast WHERE story_id = $2`,
@@ -771,14 +776,14 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card, sequel_part)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19, $20)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
          expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites,
          light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots, campaign_details = excluded.campaign_details,
-         title_card = excluded.title_card`,
+         title_card = excluded.title_card, sequel_part = excluded.sequel_part`,
       [
         c.id,
         c.type,
@@ -799,6 +804,7 @@ export class Repo {
         JSON.stringify(c.shots ?? []),
         campaignDetailsJson(c.campaignDetails),
         titleCardJson(c.titleCard),
+        c.sequelPart ?? "",
       ],
     );
   }
@@ -987,6 +993,7 @@ interface CardRow {
   shots?: string;
   campaign_details?: string;
   title_card?: string;
+  sequel_part?: string;
 }
 
 interface ChronicleRow {
@@ -1198,6 +1205,7 @@ const toCard = (r: CardRow): NarrativeCard => {
     ...spriteFields(r.sprite, r.sprites, r.sprite_frame),
     ...(light ? { light } : {}),
     ...(titleCard ? { titleCard } : {}),
+    ...(r.sequel_part === "recap" || r.sequel_part === "relationships" || r.sequel_part === "threads" ? { sequelPart: r.sequel_part } : {}),
     ...shotFields(r.shots),
     ...(() => {
       const campaignDetails = parseCampaignDetails(r.campaign_details);

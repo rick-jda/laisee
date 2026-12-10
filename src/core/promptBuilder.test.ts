@@ -74,6 +74,21 @@ describe("buildPrompt", () => {
     expect(sys).not.toContain("<START>");
   });
 
+  it("sends a sequel's own cards first, as recap, relationships, then open threads", () => {
+    const cards = [
+      card({ type: "custom", title: "Aaa notes", content: "Notes.", activation: "always" }),
+      card({ type: "custom", title: "Open threads from Bell", content: "- The debt.", activation: "always", sequelPart: "threads" }),
+      card({ type: "custom", title: "Previously on Bell", content: "Ash raised the bell.", activation: "always", sequelPart: "recap" }),
+      card({ type: "custom", title: "Relationships after Bell", content: "- Wren and Ash: allies.", activation: "always", sequelPart: "relationships" }),
+    ];
+    const sys = systemOf(buildPrompt(base({ cards })));
+    const at = (t: string) => sys.indexOf(t);
+    expect(at("## Previously on Bell")).toBeGreaterThan(-1);
+    expect(at("## Previously on Bell")).toBeLessThan(at("## Relationships after Bell"));
+    expect(at("## Relationships after Bell")).toBeLessThan(at("## Open threads from Bell"));
+    expect(at("## Open threads from Bell")).toBeLessThan(at("## Aaa notes"));
+  });
+
   it("sends only the current location", () => {
     const a = card({ type: "location", title: "Harbor", activation: "current" });
     const b = card({ type: "location", title: "Market", activation: "current" });

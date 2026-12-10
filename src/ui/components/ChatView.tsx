@@ -14,6 +14,7 @@ import { formDisplayName, withForm } from "../../core/forms";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
 import { DeleteButton } from "./DeleteButton";
+import { PreviouslyOn } from "./PreviouslyOn";
 import { VisualNovel } from "./VisualNovel";
 import { ChatRail, ContextMeter } from "./ChatRail";
 import { ChevronIcon, MoreIcon, QuillIcon, SendIcon, SlidersIcon, StopIcon } from "./Icons";
@@ -187,7 +188,10 @@ export function ChatView() {
         {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
 
         {vn ? (
-          <VisualNovel key={rpg ? "rpg" : "vn"} rpg={rpg} />
+          <div className="vn-holder">
+            <VisualNovel key={rpg ? "rpg" : "vn"} rpg={rpg} />
+            <PreviouslyOn key={`stage:${story.id}`} stage />
+          </div>
         ) : (
         <div
           className={`messages-wrap ${backdropOn && backdrop ? "with-backdrop" : ""}`}
@@ -195,6 +199,7 @@ export function ChatView() {
         >
         {backdropOn && <SceneBackdrop image={backdrop} strength={backdropStrength} />}
         <div className={`messages ${messages.length > 1 ? "with-rail" : ""}`} ref={scrollerRef}>
+          <PreviouslyOn key={story.id} />
           {messages.length === 0 ? (
             <div className="empty">
               {isNarrator(character?.id) ? (

@@ -195,6 +195,21 @@ describe("Campaign IDs", () => {
     expect(await repo.createSequelStory("gone", { title: "x", campaignId: "x", opening: "" })).toBeNull();
   });
 
+  it("keeps a sequel's own recap card, and doesn't pass it on to the next sequel", async () => {
+    const repo = repoWithClock();
+    const a = await repo.createStory("The Drowned Bell");
+    const recap = { id: "r", type: "custom" as const, title: "Previously on The Drowned Bell", content: "Ash raised the bell.", activation: "always" as const, keywords: [], priority: 0, sequelPart: "recap" as const };
+    await repo.saveCard(recap);
+    await repo.saveCard({ id: "lore", type: "lore", title: "Guild", content: "Thieves.", activation: "keyword", keywords: ["guild"], priority: 0 });
+    await repo.setStoryCard(a.id, "r", true);
+    await repo.setStoryCard(a.id, "lore", true);
+    expect((await repo.listCards()).find((c) => c.id === "r")?.sequelPart).toBe("recap");
+    expect((await repo.listCards()).find((c) => c.id === "lore")?.sequelPart).toBeUndefined();
+    const b = (await repo.createSequelStory(a.id, { title: "II", campaignId: "bell-2", opening: "" }))!;
+    expect(await repo.storyCardIds(b.id)).toEqual(["lore"]);
+    expect((await repo.storyCardIds(a.id)).sort()).toEqual(["lore", "r"]);
+  });
+
   it("keeps narrative cards' details, and they follow a story's new ID too", async () => {
     const repo = repoWithClock();
     const a = await repo.createStory("Drowned Bell");

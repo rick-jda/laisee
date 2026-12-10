@@ -5,7 +5,7 @@ import { isLocalUrl } from "../core/backends";
 import { readCharacterFile } from "../core/cards/characterCard";
 import { builderTurns, campaignPlan, draftCampaignId, GREETING, libraryCampaignCard, normalizeCampaignCard, mergeCards, mergeDetails, ROLE_LABELS, splitCampaignReply, type CampaignCard, type CampaignDraft, type PlannedCharacter } from "../core/campaign";
 import { addCampaignTo, campaignDetailsMap, campaignIdFrom, campaignIdProblem, uniqueCampaignId } from "../core/campaignDetails";
-import { cleanSequelDetail, needsSequelDetail, sequelDetailTurns, sequelSubjects, sequelTitle, withSequelDetail, type SequelDetailDraft, type SequelRole, type SequelSource, type SequelSubject } from "../core/sequel";
+import { cleanSequelDetail, cleanSequelPart, ledgerPeople, needsSequelDetail, SEQUEL_PARTS, sequelDetailTurns, sequelPartCard, sequelPartTurns, sequelSubjects, sequelTitle, withSequelDetail, type SequelDetailDraft, type SequelPart, type SequelRole, type SequelSource, type SequelSubject } from "../core/sequel";
 import { CARD_TYPE_INFO } from "../core/cards/types";
 import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
@@ -504,6 +504,10 @@ interface State {
   startSequel(): Promise<void>;
   setSequel(patch: Partial<Pick<SequelDraft, "title" | "campaignId" | "opening">>): void;
   setSequelItem(subjectId: string, patch: Partial<Pick<SequelItem, "text" | "keep">>): void;
+  /** The sequel's own recap, relationships or open threads: edit the text, or tick or untick it. */
+  setSequelPart(part: SequelPart, patch: Partial<Pick<SequelPartItem, "text" | "keep">>): void;
+  /** Writes the recap, relationships or open threads again from the original. */
+  rewriteSequelPart(part: SequelPart): Promise<void>;
   /** Writes one entry again. */
   rewriteSequelItem(subjectId: string): Promise<void>;
   /** Stops writing; what's written so far stays. */
@@ -523,6 +527,21 @@ export interface SequelItem extends SequelDetailDraft {
   written: boolean;
 }
 
+/** The sequel's own "Previously on…", relationships or open threads card, as the player reviews it. */
+export interface SequelPartItem {
+  part: SequelPart;
+  text: string;
+  /** Made into a card for the sequel when it's made. */
+  keep: boolean;
+  written: boolean;
+  /** The model found nothing of the kind. */
+  unchanged?: boolean;
+  error?: string;
+}
+
+/** What SequelDraft.writing holds while a part is written. */
+export const partKey = (part: SequelPart) => `part:${part}`;
+
 export interface SequelDraft {
   originalId: string;
   originalTitle: string;
@@ -530,7 +549,9 @@ export interface SequelDraft {
   campaignId: string;
   opening: string;
   items: SequelItem[];
-  /** The subject being written now, or null. */
+  /** The sequel's own recap, relationships and open threads. */
+  parts: SequelPartItem[];
+  /** The subject (or partKey) being written now, or null. */
   writing: string | null;
 }
 
@@ -539,6 +560,8 @@ let abort: AbortController | null = null;
 let sequelRun = 0;
 let sequelSubjectsNow: SequelSubject[] = [];
 let sequelSourceNow: SequelSource | null = null;
+/** An earlier sequel's own parts, when the original was itself a sequel. */
+let sequelCarriedNow: Partial<Record<SequelPart, string>> = {};
 let impersonateAbort: AbortController | null = null;
 /**
  * The Author's note kept with a message of yours: only when it holds *mood*
@@ -2804,13 +2827,21 @@ export const useStore = create<State>((rawSet, get) => {
           campaignId: uniqueCampaignId(campaignIdFrom(title), takenCampaignIds()),
           opening: "",
           items: subjects.map((x) => ({ subjectId: x.id, kind: x.kind, name: x.name, text: "", keep: true, written: false, ...(x.role ? { role: x.role } : {}) })),
+          parts: SEQUEL_PARTS.map((part) => ({ part, text: "", keep: true, written: false })),
           writing: null,
         },
         view: { name: "sequel" },
       });
       sequelSubjectsNow = subjects;
       sequelSourceNow = sequelSource();
+      sequelCarriedNow = {};
+      for (const c of cards) if (c.sequelPart && attached.has(c.id) && c.content.trim()) sequelCarriedNow[c.sequelPart] = c.content;
       const run = sequelRun;
+      // The story so far, relationships and open threads first, then each character and card.
+      for (const part of SEQUEL_PARTS) {
+        if (run !== sequelRun || !get().sequel) return;
+        await writeSequelPart(part, run);
+      }
       for (const subject of subjects) {
         if (run !== sequelRun || !get().sequel) return;
         await writeSequelItem(subject, run);
@@ -2828,6 +2859,17 @@ export const useStore = create<State>((rawSet, get) => {
       if (sq) set({ sequel: { ...sq, items: sq.items.map((i) => (i.subjectId === subjectId ? { ...i, ...patch, ...(patch.text?.trim() ? { unchanged: false } : {}) } : i)) } });
     },
 
+    setSequelPart(part, patch) {
+      const sq = get().sequel;
+      if (sq) set({ sequel: { ...sq, parts: sq.parts.map((p) => (p.part === part ? { ...p, ...patch, ...(patch.text?.trim() ? { unchanged: false } : {}) } : p)) } });
+    },
+
+    async rewriteSequelPart(part) {
+      if (!get().sequel || get().sequel!.writing) return;
+      await writeSequelPart(part, sequelRun);
+      if (get().sequel) set({ sequel: { ...get().sequel!, writing: null } });
+    },
+
     async rewriteSequelItem(subjectId) {
       const subject = sequelSubjectsNow.find((x) => x.id === subjectId);
       if (!subject || !get().sequel || get().sequel!.writing) return;
@@ -2838,7 +2880,8 @@ export const useStore = create<State>((rawSet, get) => {
     stopSequel() {
       sequelRun++;
       const sq = get().sequel;
-      if (sq) set({ sequel: { ...sq, writing: null, items: sq.items.map((i) => (i.written ? i : { ...i, written: true, error: "Stopped before it was written." })) } });
+      const stopped = <T extends { written: boolean }>(i: T): T => (i.written ? i : { ...i, written: true, error: "Stopped before it was written." });
+      if (sq) set({ sequel: { ...sq, writing: null, items: sq.items.map(stopped), parts: sq.parts.map(stopped) } });
     },
 
     cancelSequel() {
@@ -2882,12 +2925,22 @@ export const useStore = create<State>((rawSet, get) => {
         }
         added++;
       }
+      // Its own recap, relationships and open threads: new cards, attached to the sequel only.
+      const made: string[] = [];
+      for (const p of sq.parts) {
+        if (!p.keep || !p.text.trim()) continue;
+        const card = { id: newId(), ...sequelPartCard(p.part, p.text, sq.originalTitle) };
+        await repo.saveCard(card);
+        await repo.setStoryCard(story.id, card.id, true);
+        made.push(card.title);
+      }
       await Promise.all([refresh.library(), refresh.stories()]);
       set({ sequel: null });
       await get().openStory(story.id);
+      const parts = made.length ? ` Its own ${made.length === 1 ? "card" : "cards"}: ${made.map((t) => `"${t}"`).join(", ")}, sent with every reply.` : "";
       set({
         notice: {
-          text: `Created "${story.title}", a sequel to "${sq.originalTitle}" (campaign ID ${story.campaignId})${added ? `, with ${added} sequel detail ${added === 1 ? "entry" : "entries"} on its characters and cards` : ""}. The original is unchanged.`,
+          text: `Created "${story.title}", a sequel to "${sq.originalTitle}" (campaign ID ${story.campaignId})${added ? `, with ${added} sequel detail ${added === 1 ? "entry" : "entries"} on its characters and cards` : ""}.${parts} The original is unchanged.`,
           actions: [{ label: `Open "${sq.originalTitle}"`, run: () => void get().openStory(sq.originalId) }],
         },
       });
@@ -2910,6 +2963,31 @@ export const useStore = create<State>((rawSet, get) => {
       entries: chronicle,
       messages: messages.map((m) => ({ speaker: m.role === "user" ? player?.name || "Player" : teller, text: messageText(m) })),
     };
+  }
+
+  /** Writes the sequel's recap, relationships or open threads with the model. */
+  async function writeSequelPart(part: SequelPart, run: number) {
+    const src = sequelSourceNow;
+    const sq = get().sequel;
+    if (!src || !sq) return;
+    const put = (patch: Partial<SequelPartItem>) => {
+      const now = get().sequel;
+      if (run !== sequelRun || !now) return;
+      set({ sequel: { ...now, parts: now.parts.map((p) => (p.part === part ? { ...p, ...patch } : p)) } });
+    };
+    if (!get().profiles.find((p) => p.id === get().activeProfileId)?.model) {
+      put({ written: true, error: "No model is connected, so this wasn't written. Write it yourself, or connect a model in Settings and press Write again." });
+      return;
+    }
+    set({ sequel: { ...sq, writing: partKey(part) } });
+    put({ error: undefined });
+    try {
+      const raw = await backgroundCall(sequelPartTurns(part, src, get().sequel?.title ?? "", ledgerPeople(sequelSubjectsNow), sequelCarriedNow[part]), 700, 0.4);
+      const text = cleanSequelPart(raw, part);
+      put({ written: true, text, unchanged: !text, error: undefined });
+    } catch (err) {
+      put({ written: true, error: `Couldn't write this: ${describe(err)}.` });
+    }
   }
 
   /** Writes one character's or card's sequel details with the model, or marks it untouched. */

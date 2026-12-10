@@ -165,6 +165,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0026_title_cards.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 27,
+            description: "sequel recap, relationships and open threads cards",
+            sql: include_str!("../migrations/0027_sequel_parts.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

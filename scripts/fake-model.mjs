@@ -112,6 +112,14 @@ function answerFor(body) {
     if (/\(nothing recorded\)/.test(req.messages?.[1]?.content ?? "") && !system.includes("main character") && !system.includes("the player plays")) return "NOTHING";
     return `${name} came through the night at the harbour changed: dragged from the tavern by dockhands as the ship cast off, ${name} now owes the harbourmaster a favour and no longer trusts the bell's warnings. That debt is still unpaid.`;
   }
+  // Create sequel: the sequel's own recap, relationships and open threads.
+  if (system.startsWith("You write the bridge between a finished roleplay story")) {
+    if (system.includes('"Previously on…" recap'))
+      return "Ash came to the harbour town looking for the bell that drowned with the old chapel. With Wren's help Ash found the map in the tavern cellar and slipped past the harbourmaster's men.\n\nThe night ended in a storm on the docks: the bell rang once beneath the water, the lighthouse went dark, and Ash was dragged aboard a departing ship owing the harbourmaster a favour.";
+    if (system.includes("relationship ledger"))
+      return "- Wren and Ash: Wren trusts Ash and owes Ash a debt for the rescue in the cellar.\n- Ash and the harbourmaster: Ash owes the harbourmaster a favour that has not been named yet.";
+    return "- The bell rang once under the water; nobody knows who or what rang it.\n- Ash still owes the harbourmaster an unnamed favour.\n- Wren promised to find out who put out the lighthouse.";
+  }
   if (system.startsWith("You write reference cards")) {
     const term = /Term: (.*)/.exec(req.messages?.[1]?.content ?? "")?.[1] ?? "it";
     return `${term} is a brass compass that points toward whatever its holder fears most. Mira keeps it behind the bar and won't say where she got it.`;

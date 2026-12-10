@@ -1479,3 +1479,19 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .title-card-settings { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
 .title-card-field { display: flex; flex-direction: column; gap: 8px; }
 .form .title-card-check { flex-direction: row; align-items: center; align-self: end; padding-bottom: 10px; color: var(--text); }
+
+/* A sequel's "Previously on…" recap (PreviouslyOn.tsx). */
+.previously { align-self: center; width: 100%; max-width: 760px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 10px 14px; margin-bottom: 4px; }
+.previously-head { display: flex; align-items: center; gap: 10px; }
+.previously-toggle { font-weight: 600; font-style: italic; color: var(--text); }
+.previously-edit { margin-left: auto; color: var(--muted); }
+.previously-text { margin-top: 8px; line-height: 1.6; white-space: pre-wrap; }
+.vn-holder { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.previously-stage { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 8, 12, 0.72); }
+.previously-card { max-width: 640px; max-height: 100%; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 22px 26px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4); }
+.previously-title { margin: 0 0 6px; font-size: 20px; font-style: italic; }
+.previously-actions { justify-content: flex-end; align-items: center; gap: 12px; margin-top: 12px; }
+.sequel-section { font-size: 15px; margin: 18px 0 2px; }
+.sequel-section-note { margin: -4px 0 8px; }
+.messages .previously button.link { color: var(--text); text-decoration: none; }
+.messages .previously button.link.previously-edit { color: var(--muted); text-decoration: underline; }

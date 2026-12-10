@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChronicleEntry } from "./chronicle";
-import { alwaysFilled, sequelSubjects, cleanSequelDetail, endingOf, entriesAbout, needsSequelDetail, NOTHING_CHANGED, SEQUEL_DETAIL_LIMIT, SEQUEL_ENDING_CHARS, sequelDetailTurns, sequelTitle, withSequelDetail, type SequelSource, type SequelSubject } from "./sequel";
+import { alwaysFilled, sequelSubjects, cleanSequelDetail, endingOf, entriesAbout, needsSequelDetail, NOTHING_CHANGED, SEQUEL_DETAIL_LIMIT, SEQUEL_ENDING_CHARS, sequelDetailTurns, sequelTitle, withSequelDetail, cleanSequelPart, ledgerPeople, sequelPartCard, sequelPartTurns, SEQUEL_PART_INFO, type SequelSource, type SequelSubject } from "./sequel";
 
 const entry = (id: string, summary: string, more: Partial<ChronicleEntry> = {}): ChronicleEntry => ({
   id,
@@ -152,5 +152,66 @@ describe("sequelSubjects", () => {
       ["loc1", "location", ""],
       ["lore1", "lore", ""],
     ]);
+  });
+});
+
+describe("the sequel's own cards", () => {
+  it("writes the recap from the chronicle without outdated entries, with the ending", () => {
+    const [sys, user] = sequelPartTurns("recap", src(), "The Drowned Bell II", ["Mira Vale", "Ash"]);
+    expect(sys!.content).toContain('"Previously on…" recap');
+    expect(sys!.content).toContain('"The Drowned Bell II"');
+    expect(user!.content).toContain("Mira healed at the chapel.");
+    expect(user!.content).not.toContain("was wounded");
+    expect(user!.content).toContain("Characters: Mira Vale, Ash");
+    expect(user!.content).toContain("How the story ended:");
+  });
+
+  it("passes an earlier sequel's card on, so the saga's history isn't lost", () => {
+    const user = sequelPartTurns("threads", src(), "III", [], "- The bell's maker is still missing.")[1]!.content;
+    expect(user).toContain("it was itself a sequel");
+    expect(user).toContain("bell's maker");
+    expect(sequelPartTurns("threads", src(), "III", [])[1]!.content).not.toContain("itself a sequel");
+  });
+
+  it("asks for one line per pair, and NOTHING when there's none", () => {
+    const sys = sequelPartTurns("relationships", src(), "II", ["Mira", "Ash"])[0]!.content;
+    expect(sys).toContain("One line per pair");
+    expect(sys).toContain(NOTHING_CHANGED);
+    expect(sequelPartTurns("recap", src(), "II", [])[0]!.content).not.toContain(NOTHING_CHANGED);
+  });
+
+  it("tidies lists into dash lines, drops headings, and keeps whole lines within the limit", () => {
+    expect(cleanSequelPart("## Relationships\n1. Mira and Ash: allies.\n* Ash and Wren: rivals.", "relationships")).toBe("- Mira and Ash: allies.\n- Ash and Wren: rivals.");
+    expect(cleanSequelPart("Open threads:\n- The debt.", "threads")).toBe("- The debt.");
+    expect(cleanSequelPart("NOTHING.", "threads")).toBe("");
+    const long = Array.from({ length: 80 }, (_, i) => `- Thread number ${i} is still open and unresolved.`).join("\n");
+    const out = cleanSequelPart(long, "threads");
+    expect(out.length).toBeLessThanOrEqual(SEQUEL_PART_INFO.threads.limit);
+    expect(out.split("\n").every((l) => l.endsWith("unresolved."))).toBe(true);
+    expect(cleanSequelPart("Previously on The Drowned Bell:\nAsh raised the bell.", "recap")).toBe("Ash raised the bell.");
+  });
+
+  it("makes an always-sent card marked with its part", () => {
+    expect(sequelPartCard("recap", " Ash raised the bell. ", "The Drowned Bell")).toEqual({ type: "custom", title: "Previously on The Drowned Bell", content: "Ash raised the bell.", activation: "always", keywords: [], priority: 0, sequelPart: "recap" });
+    expect(sequelPartCard("threads", "x", "Bell").title).toBe("Open threads from Bell");
+  });
+
+  it("lists the characters for the ledger, and leaves an earlier sequel's cards out of the subjects", () => {
+    const subjects = sequelSubjects({
+      mainId: "m",
+      playerId: "p",
+      cast: [],
+      characters: [
+        { id: "m", name: "Mira", description: "" },
+        { id: "p", name: "Ash", description: "" },
+      ],
+      cards: [
+        { id: "r", type: "custom", title: "Previously on X", content: "x", keywords: [], sequelPart: "recap" },
+        { id: "c", type: "custom", title: "Notes", content: "x", keywords: [] },
+      ],
+      isNarrator: () => false,
+    });
+    expect(subjects.map((x) => x.id)).toEqual(["m", "p", "c"]);
+    expect(ledgerPeople(subjects)).toEqual(["Mira", "Ash"]);
   });
 });

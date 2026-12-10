@@ -11,6 +11,7 @@ Features still to build, to revisit in later builds. Everything already built is
 - **Group chat follow-ups.** A story can already hold several Main characters with no lead, plus side characters. Still to come:
   - **Turn order.** Let the player choose who answers next, or have the Mains take turns in separate replies instead of one shared reply.
   - **Narrator alongside characters.** Let the built-in Narrator join a story that has Main characters, to describe the world and voice passing people, while the character cards speak for themselves. Today adding a Main to a Narrator story replaces the Narrator.
+- **Always-sent check.** Keyword-first sending is built for new cards. Still to come: a line in the Scene pane or Inspect prompt saying how many tokens the always-sent cards of the open story take, with a one-click "Send by keyword" for Lore, NPC, Item and Custom cards still set to Always (older cards and imported lorebooks keep their setting today).
 - **Recursive lore triggers.** Let a fired card's text trigger further cards.
 - **Chronicle follow-ups.** A full rewrite of the recap from every entry (today it's extended from the previous one), a catch-up pass when swiping to an older reply version the chronicle never read, and re-reading the reply after an edited player message.
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.

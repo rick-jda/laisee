@@ -112,6 +112,15 @@ describe("buildPrompt", () => {
     expect(systemOf(r)).not.toContain("The Wren.");
   });
 
+  it("brings in a keyword card with no keywords when its title is mentioned", () => {
+    const bell = card({ title: "Drowned Bell", content: "It rings at low tide.", keywords: [] });
+    const quiet = buildPrompt(base({ cards: [bell], history: [{ role: "user", content: "I walk the shore." }] }));
+    expect(quiet.firedCardIds).toEqual([]);
+    const named = buildPrompt(base({ cards: [bell], history: [{ role: "user", content: "Is the drowned bell real?" }] }));
+    expect(named.firedCardIds).toEqual([bell.id]);
+    expect(systemOf(named)).toContain("It rings at low tide.");
+  });
+
   it("caps keyword cards at their share, keeping higher priority first", () => {
     const big = card({ title: "Low", content: "x".repeat(300), keywords: ["door"], priority: 1 });
     const important = card({ title: "High", content: "y".repeat(300), keywords: ["door"], priority: 9 });

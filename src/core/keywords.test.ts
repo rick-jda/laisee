@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { matchesKeywords } from "./keywords";
+import { cardKeywords, matchesKeywords } from "./keywords";
 
 it.each([
   ["Mira waves.", ["mira"], true],
@@ -12,4 +12,13 @@ it.each([
   ["anything", ["  ", ""], false],
 ])("%s / %j → %s", (text, keys, expected) => {
   expect(matchesKeywords(text, keys)).toBe(expected);
+});
+
+it("falls back to the title (and an NPC's first name) when a card has no keywords", () => {
+  expect(cardKeywords({ type: "lore", title: "Silver Lantern", keywords: ["lamp"] })).toEqual(["lamp"]);
+  expect(cardKeywords({ type: "lore", title: "Silver Lantern", keywords: [" "] })).toEqual(["Silver Lantern"]);
+  expect(cardKeywords({ type: "npc", title: "Tamsin Hale", keywords: [] })).toEqual(["Tamsin Hale", "Tamsin"]);
+  expect(cardKeywords({ type: "item", title: " ", keywords: [] })).toEqual([]);
+  expect(cardKeywords({ type: "lore", title: "The wreckers", keywords: [] })).toEqual(["The wreckers", "wreckers"]);
+  expect(cardKeywords({ type: "npc", title: "The Grey Abbot", keywords: [] })).toEqual(["The Grey Abbot", "Grey Abbot", "Grey"]);
 });

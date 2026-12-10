@@ -543,10 +543,11 @@ function NpcPortrait({ card, mood }: { card: NarrativeCard; mood: string }) {
 
 /**
  * The running recap of older events: written by the model as events scroll out
- * of view, sent every turn, and editable by the player.
+ * of view, sent only while older messages are out of the window, and editable by the player.
  */
 function RecapBox() {
   const recap = useStore((s) => s.recap);
+  const lastPrompt = useStore((s) => s.lastPrompt);
   const busy = useStore((s) => s.busy);
   const streaming = useStore((s) => Boolean(s.streamingId));
   const { saveRecapText, refreshRecap } = useStore.getState();
@@ -560,6 +561,17 @@ function RecapBox() {
       <div className="entry-head">
         <span className="muted small">
           Story so far{recap?.uptoTurn ? ` · up to turn ${recap.uptoTurn}` : ""}
+          {recap?.text && lastPrompt && (
+            <span
+              title={
+                lastPrompt.recapSent
+                  ? "Older messages no longer fit in the model's window, so the recap went with the last reply"
+                  : "Every message still fits in the model's window, so the recap wasn't needed and wasn't sent"
+              }
+            >
+              {lastPrompt.recapSent ? " · sent" : " · not needed yet"}
+            </span>
+          )}
         </span>
         <span className="entry-tools">
           <button className="ghost" aria-label="Edit recap" title="Edit the recap" onClick={() => setEditing((v) => !v)}>
@@ -591,7 +603,7 @@ function RecapBox() {
       ) : recap?.text ? (
         <p className="small">{recap.text}</p>
       ) : (
-        <p className="muted small">Once older events scroll out of the model&apos;s view, they&apos;re condensed into a short recap here and sent with every reply.</p>
+        <p className="muted small">Once older events scroll out of the model&apos;s view, they&apos;re condensed into a short recap here. It&apos;s sent only while older messages are out of the model&apos;s view, so it costs nothing until then.</p>
       )}
     </div>
   );

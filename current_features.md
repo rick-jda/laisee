@@ -1,6 +1,6 @@
 # Current features
 
-Everything LAISEE does today, as of PR #128 (9 December 2026). What's planned next is in `future_features.md`.
+Everything LAISEE does today, as of PR #132 (10 December 2026). What's planned next is in `future_features.md`.
 
 ## Models and connections
 
@@ -141,6 +141,9 @@ Everything LAISEE does today, as of PR #128 (9 December 2026). What's planned ne
 - **Stage-change pause.** The text box steps aside for a moment when someone changes or arrives, and the prompt box waits.
 - **Typewriter text.** A new reply appears a letter at a time (Settings > Appearance: Off, Slow, Normal, Fast; Normal by default) and stops at the bottom of each page. Click the text or press Space to show the rest of the page at once, then again to turn it. Your own line shows at once, earlier messages and versions already written show whole, and typing waits during the stage-change pause. Reduce motion shows the words at once.
 - **Auto-advance.** The **Auto** button in the top row (off by default, remembered) turns each finished page by itself after a pause (Settings > Appearance: Short, Normal, Long wait; longer when the words weren't typed out). It stops on the last page and waits during the stage-change pause.
+- **Travel transition.** Choosing Yes on "Move to X?" plays the move on the stage: every sprite fades away, the new location's picture fades in slowly and keeps drifting (a Ken Burns zoom and pan) while the travel reply types out, and once it has finished and you can write again, the sprites fade back in already lit for the new place. Reduce motion keeps the steps but drops the fades and drift.
+- **Location title cards.** While the sprites are away, a card announces the new place, before the travel reply or after it (Settings > Appearance: Before, After or Off; Before by default). Click it to move on sooner. Each location card can also show **its description** in small print on its title card (off by default), and pick its own style.
+- **Title card styles.** **Minimal modern** (thin spaced capitals and a fine rule), **Old fantasy** (Cinzel Decorative capitals between ornaments on a warm glow) and **Cinematic** (letterbox bars, name at the lower left), with a preview in Settings and on each location card.
 - **Sprite framing.** A Frame stage with composition lines to move, zoom, crop and set distance, with others standing beside for comparison. **Auto** framing finds the figure and puts every sprite at the same height. Snap ticks, typed values, and **Save for all**.
 
 ## RPG mode

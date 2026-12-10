@@ -23,6 +23,8 @@ import { currentShot, storyShots } from "../../core/dynamicShots";
 import { VnShot } from "./VnShot";
 import { splitReply } from "../../core/thoughts";
 import { RpgChoices } from "./RpgChoices";
+import { TitleCard, useTravelStage } from "./TravelStage";
+import { TRAVEL_MS, TRAVEL_MS_REDUCED } from "../../core/titleCards";
 
 
 /**
@@ -66,11 +68,8 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const impersonate = useImpersonate(draft, setDraft);
   const pictures = usePictures();
   const thinkingOfChoices = useStore((s) => s.busy?.startsWith("Thinking of choices") ?? false);
-  const place = useCurrentLocation();
-  const picture = useLocationPicture(place);
-  const backdrop = picture?.image ?? "";
-  // The location's light on the sprites: the variant in view has its own, else the main image's.
-  const light = locationLighting(place, picture?.variant ?? "");
+  const here = useCurrentLocation();
+  const picture = useLocationPicture(here);
   // Sprites still being relit after the lighting changed, for the "Relighting…" note.
   const [relighting, setRelighting] = useState<Record<string, boolean>>({});
   const onBusy = useCallback((key: string, busy: boolean) => setRelighting((r) => (!!r[key] === busy ? r : { ...r, [key]: busy })), []);
@@ -88,9 +87,11 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const pauseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const editingNow = useRef(editing);
   editingNow.current = editing;
+  // A move plays its own pauses (see TravelStage), so the stage changes during it don't add one.
+  const travelingNow = useRef(false);
   const onStageChange = useCallback(() => {
     // A message being edited keeps its box.
-    if (!pauseMs || editingNow.current) return;
+    if (!pauseMs || editingNow.current || travelingNow.current) return;
     const { setStagePaused } = useStore.getState();
     setStagePaused(true);
     clearTimeout(pauseTimer.current);
@@ -147,6 +148,21 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const index = messages.length - 1;
   const isUser = shown?.role === "user";
   const text = shown ? fillMacros(messageText(shown), names) : "";
+
+  // A move from "Move to X?" plays on the stage around its travel reply (see TravelStage): the
+  // sprites step away, a title card may show, the new place fades in drifting while the reply
+  // types out, and the sprites come back lit for it once the player can write on.
+  const [settled, setSettled] = useState(false);
+  const anyRelighting = Object.values(relighting).some(Boolean);
+  const travel = useTravelStage({ storyId: story.id, shownId: shown?.id, live, settled, relighting: anyRelighting, reducedMotion });
+  travelingNow.current = !!travel.phase;
+  const travelMs = reducedMotion ? TRAVEL_MS_REDUCED : TRAVEL_MS;
+  const place = travel.dest ?? here;
+  const backdrop = travel.backdrop ?? picture?.image ?? "";
+  // The location's light on the sprites: the variant in view has its own, else the main image's.
+  // During a move it's the new place's already, while the sprites are away.
+  const light = travel.dest ? locationLighting(travel.dest, "") : locationLighting(here, picture?.variant ?? "");
+  const held = paused || travel.holdText;
   // A reply opens with the line you wrote just before it, as the first words in the box, so
   // the scene reads as one passage. Only the reply that answers you carries it: a Continue that
   // adds a new reply, or a greeting, starts on its own, and Reroll or another version keeps it once.
@@ -218,8 +234,10 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
     <PagedText
       key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"}
       live={live}
+      fresh={!isUser && !text}
       cps={cps}
-      held={paused}
+      held={held}
+      onSettled={setSettled}
       auto={auto && !editing}
       autoWait={autoWait}
       reducedMotion={reducedMotion}
@@ -341,27 +359,47 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
       </div>
 
       <div className={`vn-stage ${backdrop ? "" : "no-picture"}`}>
-        <SceneBackdrop image={backdrop} strength={1} />
-        <VnFigures key={story.id} figures={figures} light={light} fadeMs={fadeMs} onBusy={onBusy} onStageChange={onStageChange} />
-        <RelightingNote on={figures.some((f) => relighting[f.key])} />
+        <SceneBackdrop image={backdrop} strength={1} arrive={!!travel.phase} arriveMs={travelMs.pictureIn} />
+        <VnFigures
+          key={story.id}
+          figures={figures}
+          light={light}
+          fadeMs={fadeMs}
+          away={travel.spritesAway}
+          awayMs={travel.phase === "back" ? travelMs.back : travelMs.out}
+          onBusy={onBusy}
+          onStageChange={onStageChange}
+        />
+        <RelightingNote on={!travel.spritesAway && figures.some((f) => relighting[f.key])} />
         <VnShot key={`shot:${story.id}`} shot={shot} shape={shotShape} fadeMs={fadeMs} onFire={onStageChange} />
 
+        {travel.title && (
+          <TitleCard
+            key={`${travel.phase}:${travel.title.card.id}`}
+            card={travel.title.card}
+            style={travel.title.style}
+            names={names}
+            onSkip={travel.skipTitle}
+            timing={{ in: travelMs.titleIn, hold: travelMs.titleHold, out: travelMs.titleOut }}
+          />
+        )}
+
         {!boxHidden && !logOpen && !rpg && (
-          <div className={`vn-box ${paused ? "paused" : ""}`} aria-label={speaker || undefined} aria-hidden={paused || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
+          <div className={`vn-box ${held ? "paused" : ""}`} aria-label={speaker || undefined} aria-hidden={held || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
             {editBox || words}
           </div>
         )}
 
         {!boxHidden && !logOpen && rpg && (
           // A column, so the choices always stand above the text and never over it.
-          <div className={`rpg-overlay ${paused ? "paused" : ""}`} aria-hidden={paused || undefined} style={rpgShade(boxOpacity)}>
+          <div className={`rpg-overlay ${held ? "paused" : ""}`} aria-hidden={held || undefined} style={rpgShade(boxOpacity)}>
             {!editBox && (
               <RpgChoices
                 options={options}
                 draft={draft}
                 onDraft={setDraft}
                 streaming={busy}
-                waiting={paused}
+                waiting={held}
                 thinking={thinkingOfChoices && options.length === 0}
                 onPick={(t, images) => void authorNote.commit().then(() => send(t, images))}
                 note={authorNote}
@@ -412,6 +450,10 @@ const READ_MS_PER_CHAR = 35;
 type PagedTextProps = {
   children: React.ReactNode;
   live: boolean;
+  /** An empty reply about to be written: it types out like one that's being written. */
+  fresh?: boolean;
+  /** Told whether the words have all arrived and typed out as far as they go without the player. */
+  onSettled?: (settled: boolean) => void;
   cps?: number;
   held?: boolean;
   auto?: boolean;
@@ -419,7 +461,7 @@ type PagedTextProps = {
   reducedMotion?: boolean;
 };
 
-function PagedText({ children, live, cps = 0, held = false, auto = false, autoWait = 3000, reducedMotion = false }: PagedTextProps) {
+function PagedText({ children, live, fresh = false, onSettled, cps = 0, held = false, auto = false, autoWait = 3000, reducedMotion = false }: PagedTextProps) {
   const ref = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const frostTop = useRef<HTMLDivElement>(null);
@@ -428,7 +470,7 @@ function PagedText({ children, live, cps = 0, held = false, auto = false, autoWa
   // Only a reply that arrives while the box is open types out; one already there shows whole.
   // The choice is made once, when the box opens on this message, so the speed setting changing
   // mid-reply (or Reduce motion) can still turn it off.
-  const [typeFromStart] = useState(live);
+  const [typeFromStart] = useState(live || fresh);
   const typing = cps > 0;
   const tw = useTypewriter({ textRef: ref, typing, typeFromStart, cps, live, held });
 
@@ -492,6 +534,12 @@ function PagedText({ children, live, cps = 0, held = false, auto = false, autoWa
     if (tw.finishPage()) return;
     if (more) go(1);
   };
+
+  // Settled: nothing more is coming, and the typing has gone as far as it can on its own.
+  const settledNow = !live && !fresh && tw.pageDone;
+  useEffect(() => {
+    onSettled?.(settledNow);
+  }, [settledNow, onSettled]);
 
   // Auto-advance: once the page in view is finished, wait, then turn it. Any change (another
   // page, more text, the stage pausing) starts the wait again.

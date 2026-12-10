@@ -72,17 +72,23 @@ export function useReducedMotion(): boolean {
  * fades into the new one, and a figure that leaves fades out where it stood.
  * `onStageChange` is told the moment a sprite changes picture or a new figure
  * steps on; the figures already there when the stage first showed don't count.
+ * With `away` (a move under way) every sprite fades off the stage over
+ * `awayMs`, staying in place (and being relit) until it fades back in.
  */
 export function VnFigures({
   figures,
   light,
   fadeMs,
+  away = false,
+  awayMs = 700,
   onBusy,
   onStageChange,
 }: {
   figures: Figure[];
   light: Lighting | null;
   fadeMs: number;
+  away?: boolean;
+  awayMs?: number;
   onBusy: (key: string, busy: boolean) => void;
   onStageChange?: () => void;
 }) {
@@ -129,7 +135,12 @@ export function VnFigures({
   );
 
   return (
-    <div className="vn-figures" ref={row} aria-hidden={!figures.length} style={{ "--vn-fade": `${fadeMs}ms` } as CSSProperties}>
+    <div
+      className={`vn-figures${away ? " away" : ""}`}
+      ref={row}
+      aria-hidden={!figures.length || away}
+      style={{ "--vn-fade": `${fadeMs}ms`, "--vn-away": `${awayMs}ms` } as CSSProperties}
+    >
       {figures.map((f) => (
         <Sprite key={f.key} figure={f} count={figures.length} light={light} onBusy={onBusy} fade={fadeMs > 0} onLeave={onLeave} onShow={onShow} />
       ))}

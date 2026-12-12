@@ -68,6 +68,13 @@ describe("buildPrompt", () => {
     expect(plain.sections.some((s) => s.name === "Relationship mode")).toBe(false);
   });
 
+  it("carries a beat-named pace into the relationship section and holds it", () => {
+    const r = buildPrompt(base({ relationship: { heat: "steady", pace: "swift" } }));
+    expect(systemOf(r)).toContain("current pace is swift");
+    // Without a pace beat the line is simply absent.
+    expect(systemOf(buildPrompt(base({ relationship: { heat: "steady" } })))).not.toContain("current pace");
+  });
+
   it("orders the system message as the spec sets out and fills names", () => {
     const harbor = card({ type: "location", title: "Harbor", content: "Wet docks.", activation: "current" });
     const r = buildPrompt(

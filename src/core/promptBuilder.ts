@@ -80,7 +80,7 @@ export interface PromptInput {
   /** RPG mode: ask for up to three options for the player's next move at the end of each reply. */
   choices?: boolean;
   /** Tête-à-tête mode's heat level; present only in that mode (see core/relationship). */
-  relationship?: { heat: RelationshipHeat };
+  relationship?: { heat: RelationshipHeat; pace?: string };
   /** Everyone in the story with Forms: the story's character, NPC cards that follow a character card, and the player's character (player: true). */
   formTargets?: FormTarget[];
   /** The Form each of them is in now, by id. */
@@ -374,7 +374,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const choicesTokens = choicesText ? count(choicesText) : 0;
   // Tête-à-tête mode's standing contract and its heat directive. The two modes
   // are mutually exclusive (one chatMode), so this never shares the reply with Choices.
-  const relationshipText = input.relationship && !imp ? fill(relationshipInstruction(input.relationship.heat)) : "";
+  const relationshipText = input.relationship && !imp ? fill(relationshipInstruction(input.relationship.heat, input.relationship.pace)) : "";
   const relationshipTokens = relationshipText ? count(relationshipText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
   const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id) || (t === playerTarget && !!input.persona?.description.trim()));

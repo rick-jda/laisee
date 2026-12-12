@@ -44,7 +44,9 @@ describe("hidden reroll", () => {
       temperature: 0.8,
     };
     await repo.ensureNarrator();
-    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false });
+    // Reset the flag the tests below set: leaking it true would double every
+    // later describe's replies and keep only the second pass.
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
     await useStore.getState().newStory();
   });
   afterEach(() => server.close());
@@ -1017,4 +1019,127 @@ describe("the staging layer", () => {
     useStore.getState().toggleTheater(); // pause
     await vi.waitFor(() => expect(useStore.getState().theater).toBe(false), { timeout: 8000 });
   });
+});
+
+describe("scene plans", () => {
+  // The planning pass carries "## Scene plan" in its prompt; the mock answers
+  // it with whatever `planText` holds and everything else with a story reply —
+  // the first one carrying a pace beat, so the steering can be watched arrive.
+  let server: Awaited<ReturnType<typeof startServer>>;
+  let requests: string[];
+  let planText = "Escalate toward the storm; wind down before dawn.";
+  let firstReply = true;
+  beforeEach(async () => {
+    requests = [];
+    planText = "Escalate toward the storm; wind down before dawn.";
+    firstReply = true;
+    server = await startServer((req, body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      requests.push(body);
+      if (body.includes("Scene plan")) {
+        streamReply(res, [planText]);
+        return;
+      }
+      const text = firstReply ? " The story turns.<laisee-beats>\npace: swift\n</laisee-beats>" : " The reply.";
+      firstReply = false;
+      streamReply(res, [text]);
+    });
+    const profile: ConnectionProfile = { id: "p1", name: "Test", kind: "lmstudio", baseUrl: server.url, model: "test-model", contextSize: 8192, maxTokens: 200, temperature: 0.8 };
+    await repo.ensureNarrator();
+    // hiddenReroll leaks true from the "hidden reroll" describe above unless
+    // reset here: a leaked reroll keeps only the SECOND pass of a reply, and
+    // this describe's mock answers passes differently on purpose.
+    useStore.setState({ hiddenReroll: false });
+    // The file's DB is shared, and scene-plan cards are always-sent custom
+    // cards: a stale plan card from an earlier test would ride into this
+    // test's prompts — and, since the mock routes on the title, hijack its
+    // routing. Clear the table's plan cards and the state that carries them.
+    for (const c of await repo.listCards()) if (c.title === "Scene plan") await repo.deleteCard(c.id);
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, theater: false, theaterUserDraft: "", theaterNudge: false, theaterAutoStop: "off", chatMode: "relationship", relationshipHeat: "steady", cards: [], storyCardIds: [] });
+  });
+  afterEach(() => server.close());
+
+  const settle = () => new Promise((r) => setTimeout(r, 400));
+  const cast = <T,>(c: T) => c as unknown as T;
+  const savePlainElinor = () =>
+    useStore.getState().saveCharacter(cast({
+      id: "elinor", name: "Elinor", description: "A noblewoman.", personality: "", scenario: "", firstMessage: "",
+      alternateGreetings: [], exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "",
+      creator: "", characterVersion: "", tags: [], avatar: "", expressions: [], sprites: [], pronouns: "she/her",
+      forms: [], sourceData: {},
+    }));
+  const saveSpriteElinor = () =>
+    useStore.getState().saveCharacter(cast({
+      id: "elinor", name: "Elinor", description: "A noblewoman.", personality: "", scenario: "", firstMessage: "",
+      alternateGreetings: [], exampleDialogue: "", systemPrompt: "", postHistoryInstructions: "", creatorNotes: "",
+      creator: "", characterVersion: "", tags: [], avatar: "",
+      expressions: [{ name: "happy", image: "face-happy" }], sprites: [{ name: "happy", image: "body-happy" }],
+      pronouns: "she/her", forms: [], sourceData: {},
+    }));
+  const planCard = () => useStore.getState().cards.find((c) => c.title === "Scene plan");
+  const planCalls = () => requests.filter((b) => b.includes("Scene plan"));
+  const storyCalls = () => requests.filter((b) => !b.includes("Scene plan") && !b.includes("Staging direction"));
+
+  it("drafts a plan card after the story's first reply and attaches it", async () => {
+    await savePlainElinor();
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().send("Hello.");
+    await vi.waitFor(() => expect(planCard()).toBeTruthy(), { timeout: 8000 });
+    expect(planCard()!.content).toContain("wind down before dawn");
+    expect(useStore.getState().storyCardIds).toContain(planCard()!.id);
+  }, 15000);
+
+  it("plans once, not after every reply", async () => {
+    await savePlainElinor();
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().send("Hello.");
+    await vi.waitFor(() => expect(planCalls().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    await vi.waitFor(() => expect(planCard()).toBeTruthy(), { timeout: 8000 });
+    await settle();
+    await useStore.getState().send("Again.");
+    await vi.waitFor(() => expect(storyCalls().length).toBeGreaterThanOrEqual(2), { timeout: 8000 });
+    await settle();
+    expect(planCalls().length).toBe(1);
+  }, 15000);
+
+  it("redraws the plan when the scene moves, on the same card", async () => {
+    await savePlainElinor();
+    await useStore.getState().saveCard(cast({ id: "loc1", type: "location", title: "The greenhouse", content: "Glass and rain.", activation: "current", keywords: [], priority: 0 }));
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().updateStory({ currentLocationId: "loc1" });
+    await vi.waitFor(() => expect(planCalls().length).toBe(1), { timeout: 8000 });
+    await vi.waitFor(() => expect(planCard()?.content ?? "").toContain("wind down"), { timeout: 8000 });
+    await settle();
+    planText = "A new arc after the move.";
+    await useStore.getState().updateStory({ currentLocationId: null });
+    await vi.waitFor(() => expect(planCalls().length).toBe(2), { timeout: 8000 });
+    await vi.waitFor(() => expect(planCard()?.content ?? "").toContain("new arc after the move"), { timeout: 8000 });
+    // One card, redrawn: the boundary replaces the draft, it doesn't stack.
+    expect(useStore.getState().cards.filter((c) => c.title === "Scene plan").length).toBe(1);
+  }, 15000);
+
+  it("gives the staging check the plan as one of its criteria", async () => {
+    await saveSpriteElinor();
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().saveCard(cast({ id: "plan0", type: "custom", title: "Scene plan", content: "The arc: envy opens the door.", activation: "always", keywords: [], priority: 0 }));
+    await useStore.getState().setStoryCard("plan0", true);
+    await useStore.getState().send("Hello.");
+    await vi.waitFor(() => expect(requests.filter((b) => b.includes("Staging direction")).length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    const stagingReq = requests.find((b) => b.includes("Staging direction"))!;
+    expect(stagingReq).toContain("envy opens the door");
+  }, 15000);
+
+  it("steers the next prompt with a pace beat the reply named", async () => {
+    await savePlainElinor();
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().send("Hello.");
+    await vi.waitFor(() => expect(useStore.getState().messages.some((m) => rawMessageText(m).includes("laisee-beats"))).toBe(true), { timeout: 8000 });
+    await useStore.getState().send("Again.");
+    await vi.waitFor(() => expect(storyCalls().length).toBeGreaterThanOrEqual(2), { timeout: 8000 });
+    // The second story request holds the pace the first reply's beats named.
+    expect(storyCalls()[1]).toContain("current pace is swift");
+  }, 15000);
 });

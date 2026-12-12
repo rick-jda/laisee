@@ -21,5 +21,19 @@ export function memoryDb(): Db {
     async execute(sql: string, params: unknown[] = []) {
       return prep(sql).run(...(params as never[]));
     },
+    async transaction(statements: string[]) {
+      db.exec("BEGIN");
+      try {
+        for (const sql of statements) prep(sql).run();
+        db.exec("COMMIT");
+      } catch (err) {
+        try {
+          db.exec("ROLLBACK");
+        } catch {
+          // The failed statement already ended the transaction.
+        }
+        throw err;
+      }
+    },
   };
 }

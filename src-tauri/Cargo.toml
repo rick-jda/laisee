@@ -21,6 +21,9 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-fs = "2.8.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Transactions for the repository's multi-statement writes (src/db.rs). The
+# feature set matches tauri-plugin-sql's own sqlx so nothing compiles twice.
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
 
 # API keys for model servers live in the system keychain, not the database.
 [target.'cfg(target_os = "macos")'.dependencies]

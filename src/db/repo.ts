@@ -19,6 +19,20 @@ import { DEFAULT_SAMPLERS, parseSamplers, serializeSamplers } from "../core/samp
 import { visibleText } from "../core/thoughts";
 import type { Db } from "./types";
 
+/**
+ * Quotes a value as a SQL literal for transaction statements, which carry no
+ * parameter binding: text has its single quotes doubled ('' is SQL's escape),
+ * numbers go as themselves, booleans as 1/0, nothing as NULL. Only for values
+ * the repository builds itself — generated ids, indices, JSON documents and
+ * titles; ordinary queries keep their $1… binding.
+ */
+function lit(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "NULL";
+  if (typeof value === "boolean") return value ? "1" : "0";
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
 export interface Story {
   id: string;
   title: string;
@@ -374,28 +388,34 @@ export class Repo {
     if (row.campaign_id === id) return id;
     const [clash] = await this.db.select<{ id: string }[]>("SELECT id FROM stories WHERE campaign_id = $1 AND id <> $2", [id, storyId]);
     if (clash) return null;
-    await this.db.execute("UPDATE stories SET campaign_id = $2, updated_at = $3 WHERE id = $1", [storyId, id, this.now()]);
+    const stmts: string[] = [`UPDATE stories SET campaign_id = ${lit(id)}, updated_at = ${lit(this.now())} WHERE id = ${lit(storyId)}`];
     if (row.campaign_id) {
       for (const table of ["characters", "narrative_cards"]) {
         const rows = await this.db.select<{ id: string; campaign_details: string }[]>(`SELECT id, campaign_details FROM ${table} WHERE campaign_details <> ''`);
         for (const c of rows) {
           const renamed = renameCampaign(parseCampaignDetails(c.campaign_details), row.campaign_id, id);
-          if (renamed) await this.db.execute(`UPDATE ${table} SET campaign_details = $2 WHERE id = $1`, [c.id, campaignDetailsJson(renamed)]);
+          if (renamed) stmts.push(`UPDATE ${table} SET campaign_details = ${lit(campaignDetailsJson(renamed))} WHERE id = ${lit(c.id)}`);
         }
       }
     }
+    // One transaction: the story's new ID and the details that named it land
+    // together, or not at all.
+    await this.db.transaction(stmts);
     return id;
   }
 
   async deleteStory(id: string): Promise<void> {
-    await this.db.execute("DELETE FROM chronicle_entries WHERE story_id = $1", [id]);
-    await this.db.execute("DELETE FROM chronicle_reads WHERE story_id = $1", [id]);
-    await this.db.execute("DELETE FROM chronicle_recaps WHERE story_id = $1", [id]);
-    await this.db.execute("DELETE FROM messages WHERE story_id = $1", [id]);
-    await this.db.execute("DELETE FROM story_cards WHERE story_id = $1", [id]);
-    await this.db.execute("DELETE FROM story_cast WHERE story_id = $1", [id]);
-    await this.db.execute("UPDATE stories SET prequel_id = NULL WHERE prequel_id = $1", [id]);
-    await this.db.execute("DELETE FROM stories WHERE id = $1", [id]);
+    // One transaction: a crash between the deletes used to leave orphan rows.
+    await this.db.transaction([
+      `DELETE FROM chronicle_entries WHERE story_id = ${lit(id)}`,
+      `DELETE FROM chronicle_reads WHERE story_id = ${lit(id)}`,
+      `DELETE FROM chronicle_recaps WHERE story_id = ${lit(id)}`,
+      `DELETE FROM messages WHERE story_id = ${lit(id)}`,
+      `DELETE FROM story_cards WHERE story_id = ${lit(id)}`,
+      `DELETE FROM story_cast WHERE story_id = ${lit(id)}`,
+      `UPDATE stories SET prequel_id = NULL WHERE prequel_id = ${lit(id)}`,
+      `DELETE FROM stories WHERE id = ${lit(id)}`,
+    ]);
   }
 
   // Messages
@@ -478,27 +498,28 @@ export class Repo {
     const forms = message.forms && padForms(message.forms, message.swipes.length).filter((_, i) => i !== index);
     const a = message.activeSwipe;
     const activeSwipe = a > index ? a - 1 : Math.min(a, swipes.length - 1);
-    // The chronicle's ties to this reply's versions move down with them.
-    await this.db.execute("DELETE FROM chronicle_entries WHERE message_id = $1 AND swipe = $2", [message.id, index]);
-    await this.db.execute("UPDATE chronicle_entries SET swipe = swipe - 1 WHERE message_id = $1 AND swipe > $2", [message.id, index]);
-    await this.db.execute("DELETE FROM chronicle_reads WHERE message_id = $1 AND swipe = $2", [message.id, index]);
-    await this.db.execute("UPDATE chronicle_reads SET swipe = swipe - 1 WHERE message_id = $1 AND swipe > $2", [message.id, index]);
-    await this.db.execute("DELETE FROM chronicle_recaps WHERE message_id = $1 AND swipe = $2", [message.id, index]);
-    await this.db.execute("UPDATE chronicle_recaps SET swipe = swipe - 1 WHERE message_id = $1 AND swipe > $2", [message.id, index]);
-    await this.db.execute("UPDATE messages SET swipes = $2, active_swipe = $3, meta = $4 WHERE id = $1", [
-      message.id,
-      JSON.stringify(swipes),
-      activeSwipe,
-      metaJson(moods, forms, message.note, message.images),
+    // The chronicle's ties to this reply's versions move down with them. One
+    // transaction: a crash between the deletes and the shifts used to leave
+    // the surviving versions' entries attributed to the wrong reply forever.
+    await this.db.transaction([
+      `DELETE FROM chronicle_entries WHERE message_id = ${lit(message.id)} AND swipe = ${lit(index)}`,
+      `UPDATE chronicle_entries SET swipe = swipe - 1 WHERE message_id = ${lit(message.id)} AND swipe > ${lit(index)}`,
+      `DELETE FROM chronicle_reads WHERE message_id = ${lit(message.id)} AND swipe = ${lit(index)}`,
+      `UPDATE chronicle_reads SET swipe = swipe - 1 WHERE message_id = ${lit(message.id)} AND swipe > ${lit(index)}`,
+      `DELETE FROM chronicle_recaps WHERE message_id = ${lit(message.id)} AND swipe = ${lit(index)}`,
+      `UPDATE chronicle_recaps SET swipe = swipe - 1 WHERE message_id = ${lit(message.id)} AND swipe > ${lit(index)}`,
+      `UPDATE messages SET swipes = ${lit(JSON.stringify(swipes))}, active_swipe = ${lit(activeSwipe)}, meta = ${lit(metaJson(moods, forms, message.note, message.images))} WHERE id = ${lit(message.id)}`,
     ]);
     return { ...message, swipes, activeSwipe, ...(moods ? { moods } : {}), ...(forms ? { forms } : {}) };
   }
 
   async deleteMessage(id: string): Promise<void> {
     // Whatever followed it, on every branch, now follows the message before it.
-    await this.db.execute("UPDATE messages SET parent_id = (SELECT parent_id FROM messages WHERE id = $1) WHERE parent_id = $1", [id]);
-    await this.db.execute("DELETE FROM messages WHERE id = $1", [id]);
-    await this.db.execute("DELETE FROM chronicle_reads WHERE message_id = $1", [id]);
+    await this.db.transaction([
+      `UPDATE messages SET parent_id = (SELECT parent_id FROM messages WHERE id = ${lit(id)}) WHERE parent_id = ${lit(id)}`,
+      `DELETE FROM messages WHERE id = ${lit(id)}`,
+      `DELETE FROM chronicle_reads WHERE message_id = ${lit(id)}`,
+    ]);
   }
   // Characters
 
@@ -597,11 +618,13 @@ export class Repo {
    */
   async deleteCharacter(id: string): Promise<void> {
     if (id === NARRATOR_ID) throw new Error("The Narrator is built in and can't be deleted.");
-    await this.db.execute("UPDATE stories SET character_id = NULL WHERE character_id = $1", [id]);
-    await this.db.execute("UPDATE stories SET player_id = NULL WHERE player_id = $1", [id]);
-    await this.db.execute("DELETE FROM story_cast WHERE character_id = $1", [id]);
-    await this.db.execute("DELETE FROM character_cards WHERE character_id = $1", [id]);
-    await this.db.execute("DELETE FROM characters WHERE id = $1", [id]);
+    await this.db.transaction([
+      `UPDATE stories SET character_id = NULL WHERE character_id = ${lit(id)}`,
+      `UPDATE stories SET player_id = NULL WHERE player_id = ${lit(id)}`,
+      `DELETE FROM story_cast WHERE character_id = ${lit(id)}`,
+      `DELETE FROM character_cards WHERE character_id = ${lit(id)}`,
+      `DELETE FROM characters WHERE id = ${lit(id)}`,
+    ]);
   }
 
   async characterCardIds(characterId: string): Promise<string[]> {
@@ -810,11 +833,13 @@ export class Repo {
   }
 
   async deleteCard(id: string): Promise<void> {
-    await this.db.execute("UPDATE stories SET current_location_id = NULL WHERE current_location_id = $1", [id]);
-    await this.db.execute("UPDATE stories SET current_genre_id = NULL WHERE current_genre_id = $1", [id]);
-    await this.db.execute("DELETE FROM story_cards WHERE card_id = $1", [id]);
-    await this.db.execute("DELETE FROM character_cards WHERE card_id = $1", [id]);
-    await this.db.execute("DELETE FROM narrative_cards WHERE id = $1", [id]);
+    await this.db.transaction([
+      `UPDATE stories SET current_location_id = NULL WHERE current_location_id = ${lit(id)}`,
+      `UPDATE stories SET current_genre_id = NULL WHERE current_genre_id = ${lit(id)}`,
+      `DELETE FROM story_cards WHERE card_id = ${lit(id)}`,
+      `DELETE FROM character_cards WHERE card_id = ${lit(id)}`,
+      `DELETE FROM narrative_cards WHERE id = ${lit(id)}`,
+    ]);
   }
 
   async storyCardIds(storyId: string): Promise<string[]> {

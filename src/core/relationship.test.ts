@@ -18,7 +18,9 @@ describe("relationship mode directives", () => {
       const text = relationshipInstruction(heat);
       expect(text).toContain("## Tête-à-tête mode");
       expect(text).toContain("tête-à-tête");
-      expect(text).toContain("spoken lines in double quotes");
+      expect(text).toContain("speaker's name and a colon");
+      expect(text).toContain('{{char}}: "Like this."');
+      expect(text).toContain("Never write {{user}}'s words");
       expect(text).toContain("third person about {{char}}");
       expect(text).toContain("second person about {{user}}");
       expect(text).toContain("Pace the buildup");

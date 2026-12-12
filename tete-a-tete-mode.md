@@ -39,20 +39,30 @@ state is ephemeral.
 
 ## Layout — the manual view (default)
 
-A minimalist variant of RPG: no dialogue-options blocks, no narrator chrome.
+**The stage is Visual Novel's stage.** The current location's picture fills the whole view
+and the sprites stand in front of it, exactly as in Visual Novel and RPG mode — same
+backdrop, same figures, lighting, fades, Dynamic Shots and travel. Only the text boxes
+change: instead of VN's one box, three see-through boxes sit over the scene (they follow
+VN's Box darkness setting):
 
-- **Top — LOVER box.** The character's lines for the current exchange, stacked in order.
-  Their inner thoughts render here too, styled as inner monologue (the existing thoughts
-  system: focus and spoiler settings apply as they are).
-- **Center — NARRATOR box.** Third-person prose for the current exchange. It appears only
-  when there is any; a pure-dialogue turn never shows it.
-- **Bottom — USER box.** The composer in manual view: an always first-person prompt box.
-  The player mixes dialogue and thoughts in it as they choose.
-- **Log button** at the top of the UI pulls up the full history of the story.
+- **Top — LOVER box.** The character's spoken lines, with a name plate. Their inner
+  thoughts render here too, styled as inner monologue (the existing thoughts system: focus
+  and spoiler settings apply as they are).
+- **Center — NARRATOR box.** Third-person prose, in the middle of the stage. It appears only
+  when the exchange has any; a pure-dialogue turn never shows it. Lines spoken by anyone
+  other than the lover or the player (a side character walking in) show here too, under
+  that speaker's name, so they never land in the lover's box.
+- **Bottom — USER box.** The player's side: their line the reply answers, and the prompt box
+  itself (always first person). In Theater the protagonist's turn types out here.
+- **The VN bar** stays on top: Log, versions, Reroll, Continue, Edit, Delete, Box, Hide
+  text, plus the mode's own Theater, Blur and Heat controls.
 
-**Segmentation:** each box holds the *current turn's* segments only; everything older is one
-log-click away. The stage stays readable, the log is the memory. Example of one exchange
-filling the boxes in sequence:
+**Segmentation and order:** a reply is played **in the order it was written**. Each segment
+goes to its box as it arrives, and each box holds its newest segment, so the stage reads
+LOVER → NARRATOR → LOVER the way the reply does, instead of every quote stacked on top and
+the leftover prose underneath. A small ‹ n / N › stepper on the stage replays the reply a
+segment at a time. Everything older is one Log click away. Example of one exchange filling
+the boxes in sequence:
 
 > LOVER: "Ah, you're so beautiful…" → NARRATOR: *His hand slides down the curve of your
 > back. Your breath hitches as it flicks against the tail of your spine.* → LOVER: "You
@@ -64,17 +74,29 @@ the player types).
 
 ## Voice channels
 
-The hardened LOVER / NARRATOR / USER distinction lives in a parser module
-(`src/core/voices.ts`, suggested) built on the patterns the codebase already proves:
+The hardened LOVER / NARRATOR / USER distinction lives in `src/core/voices.ts`:
 
 - **USER is user by construction.** In manual view it is the player's input; in Theater it
-  is the impersonate pass's output. It never needs classification.
-- **LOVER vs NARRATOR** splits on the natural signal: **quoted segments are dialogue,
-  prose is narration.** Optional lightweight voice tags reinforce the split; the quote
-  heuristic is the fallback, so small models that ignore tags still route correctly.
+  is the impersonate pass's output. The model is told **never to write the player's words**:
+  the player speaks only in their own turns. When a model does it anyway, the parser
+  routes the line to the USER side, never to the lover.
+- **Speaker labels are the primary signal (tag reinforcement).** The mode's prompt asks
+  for every paragraph with speech to start with the speaker's name and a colon —
+  `Wren: "A second light."` — and pure narration to carry no name. A labelled paragraph's
+  quoted words belong to that speaker and the prose around them is narration. Labels are
+  hidden on the stage.
+- **The quote heuristic is the fallback**, for models that skip labels: quoted spans are
+  dialogue, prose is narration, and each quote is attributed from its speech tag ("…,"
+  Tamsin calls / You whisper, "…") or the sentence before it: the lover's name or he/she →
+  lover, the player's name or "you" → user, another cast name → that speaker in the
+  narrator box. Unattributed quotes default to the lover.
+- **Paragraph bounded.** A quote never runs past the end of its paragraph unless the next
+  paragraph opens with a quote (the multi-paragraph speech convention), so one stray or
+  unclosed mark cannot flip the rest of the reply.
+- **Asterisk style** (`*leans in* Tell me.`) is understood too: asterisked text is
+  narration, the words outside it are speech.
 - The parser follows `core/choices.ts`'s contract: robust to half-written tags mid-stream,
-  fully tested, never throws on garbage. "Hardened" means it is tested at the core layer,
-  not scattered through the store.
+  fully tested, never throws on garbage. Segments come back in order.
 
 ## Theater
 
@@ -185,6 +207,7 @@ measured routing failures.
 - [x] `relationship` as a fourth `chatMode` value, with validation and mode switcher UI ("tête-à-tête")
 - [x] Three-box layout (LOVER top / NARRATOR center, conditional / USER bottom) + log button + per-turn segmentation
 - [x] Voice-channel parser in `core/voices.ts` (quote-vs-prose with tag reinforcement), fully tested, choices.ts-style streaming robustness
+- [x] Rework (2026-12-12): boxes over the full VN stage, segments in written order, speaker labels + attribution so the player's and side characters' lines stay out of the lover box, model never writes the player's lines
 - [x] Relationship-mode prompt section + heat setting (directives only)
 - [x] Thoughts rendering in the LOVER box (existing focus/spoiler settings)
 - [x] POV setting disabled/hidden in this mode

@@ -48,4 +48,18 @@ describe("the light-beat convention", () => {
       for (const name of Object.keys(LIGHT_PRESETS)) expect(text).toContain(name);
     }
   });
+
+  it("teaches the pace key beside the light one", () => {
+    for (const h of RELATIONSHIP_HEATS) {
+      expect(relationshipInstruction(h)).toContain("pace: one word");
+    }
+  });
+});
+
+describe("the pace steering", () => {
+  it("holds a beat-named pace and omits the line without one", () => {
+    expect(relationshipInstruction("steady", "swift")).toContain("current pace is swift");
+    expect(relationshipInstruction("steady", "  ")).not.toContain("current pace");
+    expect(relationshipInstruction("steady")).not.toContain("current pace");
+  });
 });

@@ -25,6 +25,7 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { userPov } from "../core/pov";
 import { heatDirective, parseHeat, type RelationshipHeat } from "../core/relationship";
 import { STAGING_MAX_TOKENS, parseStagingVerdict, stagingFormId, stagingInventory, stagingTurns } from "../core/staging";
+import { SCENE_PLAN_TITLE, scenePlanTurns, tidyScenePlan } from "../core/scenePlan";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
 import { THEATER_NUDGE_AFTER, THEATER_USER_GUIDE, parseAutoStop, theaterPlayerNext } from "../core/theater";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
@@ -630,6 +631,9 @@ let theaterExit: Promise<void> = Promise.resolve();
 let stagingAbort: AbortController | null = null;
 /** The newest staging check's promise: Theater awaits it before its next written turn, so a Form switch lands in the prompt that follows it. */
 let stagingPending: Promise<void> | null = null;
+let planAbort: AbortController | null = null;
+/** The scene-plan pass in flight, if any: a boundary during a pass is skipped, not doubled. */
+let planPending: Promise<void> | null = null;
 /**
  * The Author's note kept with a message of yours: only when it holds *mood*
  * actions or [bracketed] words, which then work as if typed in the message.
@@ -905,6 +909,14 @@ export const useStore = create<State>((rawSet, get) => {
       // mode only; the function guards). Theater holds the promise in
       // stagingPending and awaits it before the next written turn.
       if (get().chatMode === "relationship") stagingPending = runStaging(finalMsg);
+      // A story without its plan card gets one drafted after a committed
+      // reply: the scene's plan is its start, a failed pass simply leaves the
+      // card absent, and the next reply would try again.
+      if (get().chatMode === "relationship") {
+        const attached = new Set(get().storyCardIds);
+        const hasPlan = get().cards.some((c) => attached.has(c.id) && c.title === SCENE_PLAN_TITLE);
+        if (!hasPlan) startScenePlan(finalMsg.storyId, "opening");
+      }
       return messageText(finalMsg);
     } catch (err) {
       // Saving the reply failed after the stream finished: clear the stream
@@ -974,6 +986,81 @@ export const useStore = create<State>((rawSet, get) => {
   }
 
   /**
+   * The scene-plan pass: drafts the rough arc at scene boundaries — a story's
+   * first committed reply ("opening") or a move to a new place ("move") — and
+   * lands it as the always-sent plan card the later turns and the staging
+   * check read. Background by design: it never blocks the scene, it fails
+   * silently into "no plan" (the next reply retries, which is the retry), and
+   * it keeps its own abort so Stop reaches it.
+   */
+  async function scenePlanPass(storyId: string, reason: "opening" | "move"): Promise<void> {
+    try {
+      if (get().chatMode !== "relationship") return;
+      const story = activeStory();
+      if (!story || story.id !== storyId) return;
+      const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+      if (!profile?.model) return;
+      const character = storyCharacter(story.characterId, get().characters);
+      // A narrator scene has no lover's arc to plan.
+      if (!character || isNarrator(character.id)) return;
+      const here = get().cards.find((c) => c.id === story.currentLocationId && c.type === "location");
+      const recent = get()
+        .messages.slice(-12)
+        .map((m) => `${m.role === "user" ? "Player" : character.name}: ${messageText(m)}`)
+        .join("\n");
+      const turns = scenePlanTurns({
+        charName: character.name,
+        locationTitle: here?.title,
+        heatLine: heatDirective(get().relationshipHeat),
+        reason,
+        recent,
+      });
+      const room = { ...profile, maxTokens: Math.min(profile.maxTokens, 300) };
+      planAbort = new AbortController();
+      let out = "";
+      try {
+        for await (const piece of streamChat(room, turns, { fetch: httpFetch, signal: planAbort.signal })) out += piece;
+      } finally {
+        planAbort = null;
+      }
+      const plan = tidyScenePlan(out);
+      if (!plan) return;
+      // The story may have moved on while the pass ran: land nothing on a
+      // story that is no longer the one on show.
+      const now = activeStory();
+      if (!now || now.id !== storyId) return;
+      const attached = new Set(get().storyCardIds);
+      const existing = get().cards.find((c) => attached.has(c.id) && c.title === SCENE_PLAN_TITLE);
+      const card: NarrativeCard = existing
+        ? { ...existing, content: plan }
+        : { id: newId(), type: "custom", title: SCENE_PLAN_TITLE, content: plan, activation: CARD_TYPE_INFO.custom.defaultActivation, keywords: [], priority: 0 };
+      // The store's own save path, so the cards state carries it; a replan
+      // replaces the draft — a boundary is exactly when the arc is redrawn.
+      await get().saveCard(card);
+      if (!existing) await get().setStoryCard(card.id, true);
+    } catch {
+      // No plan is a fine outcome: the scene proceeds on its directives alone.
+    }
+  }
+
+  /** Starts a plan pass unless one is already in flight; a boundary during a pass is skipped, not doubled. */
+  function startScenePlan(storyId: string, reason: "opening" | "move") {
+    if (planPending) return;
+    planPending = scenePlanPass(storyId, reason).finally(() => {
+      planPending = null;
+    });
+  }
+
+  /** The pace the newest committed reply's beats named, for the mode's next prompt. */
+  function latestBeatPace(messages: Message[]): string | undefined {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role === "assistant") return splitReply(rawMessageText(m)).beats?.pace;
+    }
+    return undefined;
+  }
+
+  /**
    * The staging check for one committed reply: the small, focused call that
    * decides the character's visual state for the turn that was just written
    * (see core/staging). It runs only in tête-à-tête mode and only for a
@@ -996,12 +1083,16 @@ export const useStore = create<State>((rawSet, get) => {
       // plans join the criteria when the mode's plans land.
       const parsed = splitReply(rawMessageText(reply));
       const firedForms = story.forms[character.id] ?? "";
+      // The scene's plan, when the story has one: the check's pacing criterion.
+      const attached = new Set(get().storyCardIds);
+      const plan = get().cards.find((c) => attached.has(c.id) && c.title === SCENE_PLAN_TITLE)?.content;
       const turns = stagingTurns({
         charName: character.name,
         inv,
         currentForm: firedForms && firedForms !== DEFAULT_FORM ? formDisplayName(character, firedForms) : "",
         heatLine: heatDirective(get().relationshipHeat),
         pace: parsed.beats?.pace,
+        plan,
         excerpt: parsed.text,
       });
       const room = { ...profile, maxTokens: Math.min(profile.maxTokens, STAGING_MAX_TOKENS) };
@@ -2569,6 +2660,8 @@ export const useStore = create<State>((rawSet, get) => {
         await repo.setSetting(key, JSON.stringify(noteScene(scenes, get().messages.at(-1)?.id ?? null, story.currentLocationId, fields.currentLocationId)));
         // A new location starts on its main image; only what's said from now on picks a variant.
         await arriveAt(fields.currentLocationId, Date.now());
+        // A move is a scene boundary: the plan is redrawn for the new place.
+        if (get().chatMode === "relationship") startScenePlan(story.id, "move");
       }
       await refresh.stories();
     },
@@ -2764,7 +2857,10 @@ export const useStore = create<State>((rawSet, get) => {
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens + extraReplyTokens(),
         choices: get().chatMode === "rpg",
-        relationship: get().chatMode === "relationship" ? { heat: get().relationshipHeat } : undefined,
+        relationship:
+          get().chatMode === "relationship"
+            ? { heat: get().relationshipHeat, pace: latestBeatPace(messages) }
+            : undefined,
         chronicle,
         recap,
         impersonate,
@@ -3150,6 +3246,7 @@ export const useStore = create<State>((rawSet, get) => {
       impersonateAbort?.abort();
       backgroundAbort?.abort();
       stagingAbort?.abort();
+      planAbort?.abort();
     },
 
     async campaignSend(text) {

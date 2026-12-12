@@ -44,7 +44,8 @@ export function ChatView() {
   const showScene = useStore((s) => s.scenePaneOpen);
   const showToneMood = useStore((s) => s.toneMoodShown);
   // Visual Novel and RPG both show the stage; RPG's write-in option takes the prompt box's place.
-  const vn = useStore((s) => s.chatMode !== "chat");
+  // The tête-à-tête view has no stage, so it's neither.
+  const vn = useStore((s) => s.chatMode === "vn" || s.chatMode === "rpg");
   const rpg = useStore((s) => s.chatMode === "rpg");
   const relationship = useStore((s) => s.chatMode === "relationship");
   // The stage pausing for a sprite change: the prompt box waits until the text box is back.

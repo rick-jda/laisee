@@ -398,9 +398,12 @@ export function isRepeat(a: string, b: string): boolean {
 
 const NEGATION_WORDS = new Set(["not", "never", "no", "nor", "nothing", "nobody", "none", "nowhere", "without", "cannot", "cant", "wont"]);
 
-/** Counts negation markers; apostrophes keep contractions ("didn't") whole. */
+/**
+ * Counts negation markers; apostrophes keep contractions ("didn't") whole.
+ * Models often write a curly apostrophe ("didn’t"), so those count too.
+ */
 function negationCount(s: string): number {
-  const tokens = s.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
+  const tokens = s.toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
   return tokens.filter((w) => NEGATION_WORDS.has(w) || w.endsWith("n't")).length;
 }
 

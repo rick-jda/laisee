@@ -228,6 +228,9 @@ describe("recap", () => {
     expect(isRepeat("The debt was not settled before the storm arrived at the harbor that night.", "The debt was never settled before the storm arrived at the harbor that night.")).toBe(true);
     // Extra wording around a flip doesn't hide it.
     expect(isRepeat("Ash paid the debt.", "Ash did not pay the debt, not yet.")).toBe(false);
+    // Contractions count with a curly apostrophe too, the way models often write them.
+    expect(isRepeat("Mira did leave the guild at dawn.", "Mira didn\u2019t leave the guild at dawn.")).toBe(false);
+    expect(isRepeat("Mira didn\u2019t leave the guild at dawn.", "Mira didn't leave the guild at dawn.")).toBe(true);
   });
 
   it("gates recaps that don't match the story they claim to cover", () => {

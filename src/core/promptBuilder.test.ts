@@ -52,6 +52,22 @@ const base = (over: Partial<PromptInput> = {}): PromptInput => ({
 const systemOf = (r: ReturnType<typeof buildPrompt>) => r.turns[0]!.content;
 
 describe("buildPrompt", () => {
+  it("carries the relationship mode's directives and skips the POV section for it", () => {
+    const r = buildPrompt(base({ relationship: { heat: "intense" } }));
+    expect(r.sections.some((s) => s.name === "Relationship mode")).toBe(true);
+    const system = systemOf(r);
+    expect(system).toContain("## Tête-à-tête mode");
+    expect(system).toContain("This story is a tête-à-tête between Mira and Ash");
+    expect(system).toContain("Heat: intense");
+    // The mode disables the global point of view: its own section carries the contract.
+    expect(system).not.toContain("## Point of view");
+    expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
+    // Without the mode, the POV section is there as usual and no relationship block ships.
+    const plain = buildPrompt(base());
+    expect(systemOf(plain)).toContain("## Point of view");
+    expect(plain.sections.some((s) => s.name === "Relationship mode")).toBe(false);
+  });
+
   it("orders the system message as the spec sets out and fills names", () => {
     const harbor = card({ type: "location", title: "Harbor", content: "Wet docks.", activation: "current" });
     const r = buildPrompt(

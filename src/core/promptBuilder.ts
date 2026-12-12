@@ -23,6 +23,7 @@ import { estimateTokens, MESSAGE_OVERHEAD } from "./tokens";
 import { limitPictures, pictureTokens } from "./pictures";
 import { impersonateOverride, impersonateSystem } from "./impersonate";
 import { effectiveMainPov, mainPovLocked, povSection, userPov, type MainPov } from "./pov";
+import { relationshipInstruction, type RelationshipHeat } from "./relationship";
 import { arcPosition, arcSection, filledBeats, lightTropes, tropeMode, tropeSection, type PlotState, type TropeMode } from "./plot";
 import type { ChatTurn, Role } from "./types";
 
@@ -78,6 +79,8 @@ export interface PromptInput {
   sideFaces?: Record<string, string[]>;
   /** RPG mode: ask for up to three options for the player's next move at the end of each reply. */
   choices?: boolean;
+  /** Tête-à-tête mode's heat level; present only in that mode (see core/relationship). */
+  relationship?: { heat: RelationshipHeat };
   /** Everyone in the story with Forms: the story's character, NPC cards that follow a character card, and the player's character (player: true). */
   formTargets?: FormTarget[];
   /** The Form each of them is in now, by id. */
@@ -231,7 +234,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // 1e. Lead: the player's newest turn sets the direction.
   if (!imp) add("Lead", LEAD_INSTRUCTION);
   // 1f. Point of view: the Main's (picked per story) and the player's (from Playing as).
-  if (!imp) add("Point of view", povSection({ main: effectiveMainPov(input.mainPov, locked), locked, user: playerPov }));
+  // Tête-à-tête mode skips it: the mode's own section carries the perspective contract.
+  if (!imp && !input.relationship) add("Point of view", povSection({ main: effectiveMainPov(input.mainPov, locked), locked, user: playerPov }));
   // 2. Rules, 2b. genre and 3. premise
   const always = (type: string) => cards.filter((c) => c.type === type && c.activation === "always");
   const rules = always("rule");
@@ -366,6 +370,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // RPG mode's options come last of all in the reply, so they're asked for last.
   const choicesText = input.choices && !imp ? fill(choicesInstruction({ afterThoughts: input.thoughts })) : "";
   const choicesTokens = choicesText ? count(choicesText) : 0;
+  // Tête-à-tête mode's standing contract and its heat directive. The two modes
+  // are mutually exclusive (one chatMode), so this never shares the reply with Choices.
+  const relationshipText = input.relationship && !imp ? fill(relationshipInstruction(input.relationship.heat)) : "";
+  const relationshipTokens = relationshipText ? count(relationshipText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
   const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id) || (t === playerTarget && !!input.persona?.description.trim()));
   const formsText = imp ? "" : fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
@@ -381,7 +389,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // Impersonating, the cue is the only note: the Author's note waits for the reply it was written for.
   const noteText = imp ? `\n\n${fill(input.impersonate!)}` : notes.length ? `\n\n[${notes.join(" ")}]` : "";
   const overrideText = imp ? fill(impersonateOverride(playerPov)) : "";
-  const noteTokens = (noteText ? count(noteText) : 0) + (overrideText ? count(overrideText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens;
+  const noteTokens = (noteText ? count(noteText) : 0) + (overrideText ? count(overrideText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens + relationshipTokens;
 
   // 9 and 10. Example dialogue and history share what's left. Examples go first when space runs short.
   // <START> lines only separate example chats in the card format; the model doesn't need them.
@@ -461,6 +469,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   if (thoughtsText) {
     blocks.push(thoughtsText);
     sections.push({ name: "Inner thoughts", tokens: thoughtsTokens });
+  }
+  if (relationshipText) {
+    blocks.push(relationshipText);
+    sections.push({ name: "Relationship mode", tokens: relationshipTokens });
   }
   if (choicesText) {
     blocks.push(choicesText);

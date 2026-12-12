@@ -650,3 +650,42 @@ describe("Stop during a background pass", () => {
     expect(rawMessageText(reply)).toBe("You reach the door.");
   });
 });
+
+describe("relationship mode plumbing", () => {
+  beforeEach(async () => {
+    vi.stubGlobal("document", { documentElement: { dataset: {} } });
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [], activeProfileId: null, activeStoryId: null, messages: [], error: null });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    // The file stubs requestAnimationFrame at module level for the streaming
+    // tests that run after this describe; unstubbing here would take it down.
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
+  });
+
+  it("keeps the mode and the heat across a reload, and falls back on junk", async () => {
+    await repo.setSetting("chatMode", "relationship");
+    await repo.setSetting("relationshipHeat", "intense");
+    await useStore.getState().init();
+    expect(useStore.getState().chatMode).toBe("relationship");
+    expect(useStore.getState().relationshipHeat).toBe("intense");
+
+    await repo.setSetting("relationshipHeat", "nonsense");
+    await useStore.getState().init();
+    expect(useStore.getState().relationshipHeat).toBe("steady");
+
+    await repo.setSetting("chatMode", "bogus-mode");
+    await useStore.getState().init();
+    expect(useStore.getState().chatMode).toBe("chat");
+  });
+
+  it("saves the mode and the heat through setLayout", async () => {
+    await useStore.getState().setLayout({ chatMode: "relationship", relationshipHeat: "subtle" });
+    expect(useStore.getState().chatMode).toBe("relationship");
+    expect(useStore.getState().relationshipHeat).toBe("subtle");
+    expect(await repo.getSetting("chatMode")).toBe("relationship");
+    expect(await repo.getSetting("relationshipHeat")).toBe("subtle");
+  });
+});

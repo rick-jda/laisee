@@ -24,6 +24,7 @@ import { useStore } from "../store";
 /** The story's scene: who's playing, where, which cards shape replies, and how much room they take. */
 export function ScenePanel({ onHide }: { onHide: () => void }) {
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
+  const chatMode = useStore((s) => s.chatMode);
   const cards = useStore((s) => s.cards);
   const personas = useStore((s) => s.personas);
   const storyCardIds = useStore((s) => s.storyCardIds);
@@ -218,6 +219,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
           )}
           {player && <p className="muted small">Sent with every reply as {player.side?.trim() ? "their Side Character Mode text" : "their description cut short (give them a side version on their card)"}.</p>}
           {player && hasForms(player) && <p className="muted small">They have Forms: pick the one you play them in with Form in the Tone and Mood bar. A Form's own side version is sent in its place.</p>}
+          {chatMode !== "relationship" && (
           <div className="pov" role="group" aria-label="Point of view">
             <div className="pov-row">
               <span className="pov-label" id="pov-main-label">Refers to Main character as</span>
@@ -251,6 +253,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
               {player ? "You're \"you\" while you play someone; playing as no one, you're in third person." : "Playing as no one, the story is told in third person; play someone to be \"you\"."}
             </p>
           </div>
+          )}
         </div>
 
         <div className="sub">
@@ -723,9 +726,9 @@ function LocationPicture({ card }: { card: NarrativeCard }) {
 }
 
 /**
- * Chat, Visual Novel or RPG: how the story is shown. In the Visual Novel and RPG views a
- * switch puts your own sprite on the stage too, and a note points to where
- * sprites are added when the story's character has none.
+ * Chat, Visual Novel, RPG or tête-à-tête: how the story is shown. In the Visual
+ * Novel and RPG views a switch puts your own sprite on the stage too, and a
+ * note points to where sprites are added when the story's character has none.
  */
 function ViewSwitch() {
   const mode = useStore((s) => s.chatMode);
@@ -734,10 +737,11 @@ function ViewSwitch() {
   const character = useStore((s) => storyCharacter(story.characterId, s.characters));
   const persona = useStore((s) => s.personas.find((p) => p.id === story.personaId));
   const { setLayout, setView } = useStore.getState();
-  // RPG mode is the Visual Novel stage with choices, so it has the same options here.
-  const vn = mode !== "chat";
+  // RPG mode is the Visual Novel stage with choices, so it has the same options here;
+  // the tête-à-tête view has no stage, so it keeps neither option.
+  const vn = mode === "vn" || mode === "rpg";
   return (
-    <Category id="view" title="View" summary={mode === "chat" ? "Chat" : mode === "vn" ? "Visual novel" : "RPG"}>
+    <Category id="view" title="View" summary={mode === "chat" ? "Chat" : mode === "vn" ? "Visual novel" : mode === "rpg" ? "RPG" : "tête-à-tête"}>
       <div className="segmented" role="radiogroup" aria-label="How the story is shown">
         <button role="radio" aria-checked={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => void setLayout({ chatMode: "chat" })}>
           Chat
@@ -753,6 +757,15 @@ function ViewSwitch() {
           title="The scene with up to three choices for your next move, offered by the model each turn, and your own move written in beside them"
         >
           RPG
+        </button>
+        <button
+          role="radio"
+          aria-checked={mode === "relationship"}
+          className={mode === "relationship" ? "on" : ""}
+          onClick={() => void setLayout({ chatMode: "relationship" })}
+          title="The intimate two-hander: their lines and the narration in boxes of their own above, your prompt below"
+        >
+          Tête-à-tête
         </button>
       </div>
       {vn && (

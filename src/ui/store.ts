@@ -23,6 +23,7 @@ import type { LibraryFilter } from "../core/library";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { userPov } from "../core/pov";
+import { parseHeat, type RelationshipHeat } from "../core/relationship";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
@@ -69,6 +70,7 @@ const BACKDROP_ON = "backdropOn";
 const BACKDROP_STRENGTH = "backdropStrength";
 const BUBBLE_OPACITY = "bubbleOpacity";
 const CHAT_MODE = "chatMode";
+const RELATIONSHIP_HEAT = "relationshipHeat";
 const VN_SHOW_ME = "vnShowMe";
 const VN_BOX_OPACITY = "vnBoxOpacity";
 const VN_FADE = "vnFade";
@@ -141,10 +143,11 @@ export type TextSize = "small" | "medium" | "large";
 export type ThoughtsPlace = "composer" | "top";
 /**
  * How a story is shown: chat bubbles, one text box over the scene with sprites
- * (Visual Novel), or the scene with the text on a soft shade and choices to
- * pick from (RPG).
+ * (Visual Novel), the scene with the text on a soft shade and choices to
+ * pick from (RPG), or the intimate two-hander with their lines and the
+ * narration in boxes of their own (tête-à-tête, internal key "relationship").
  */
-export type ChatMode = "chat" | "vn" | "rpg";
+export type ChatMode = "chat" | "vn" | "rpg" | "relationship";
 
 /** A move under way in the VN or RPG view: the travel reply, the location it goes to, and when it began. */
 export interface Travel {
@@ -308,6 +311,8 @@ interface State {
   bubbleOpacity: number;
   /** Chat or Visual Novel view (chat by default), whether your own sprite stands on the VN stage (off by default), and how dark the VN text box is. */
   chatMode: ChatMode;
+  /** Tête-à-tête mode's heat dial: the explicitness its prompt directives aim for. */
+  relationshipHeat: RelationshipHeat;
   vnShowMe: boolean;
   vnBoxOpacity: number;
   /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
@@ -338,6 +343,7 @@ interface State {
     backdropStrength?: number;
     bubbleOpacity?: number;
     chatMode?: ChatMode;
+    relationshipHeat?: RelationshipHeat;
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
     vnFade?: VnFade;
@@ -1672,6 +1678,7 @@ export const useStore = create<State>((rawSet, get) => {
     backdropStrength: DEFAULT_BACKDROP_STRENGTH,
     bubbleOpacity: DEFAULT_BUBBLE_OPACITY,
     chatMode: "chat",
+    relationshipHeat: "steady",
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
     vnFade: "normal",
@@ -1717,7 +1724,7 @@ export const useStore = create<State>((rawSet, get) => {
         } else await repo.unifyCharacters(false);
         // Stories from before campaign IDs get one made from their title.
         await repo.ensureCampaignIds();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1752,6 +1759,7 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(SAMPLER_PRESETS),
           repo.getSetting(TITLE_CARDS),
           repo.getSetting(TITLE_STYLE),
+          repo.getSetting(RELATIONSHIP_HEAT),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1771,7 +1779,8 @@ export const useStore = create<State>((rawSet, get) => {
           backdropOn: backdropOn !== "0",
           backdropStrength: readFraction(backdropStrength, DEFAULT_BACKDROP_STRENGTH),
           bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
-          chatMode: chatMode === "vn" || chatMode === "rpg" ? chatMode : "chat",
+          chatMode: chatMode === "vn" || chatMode === "rpg" || chatMode === "relationship" ? chatMode : "chat",
+          relationshipHeat: parseHeat(relationshipHeatSaved),
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           vnFade: readVnFade(vnFade),
@@ -2021,6 +2030,7 @@ export const useStore = create<State>((rawSet, get) => {
       if (patch.backdropStrength !== undefined) await repo.setSetting(BACKDROP_STRENGTH, String(patch.backdropStrength));
       if (patch.bubbleOpacity !== undefined) await repo.setSetting(BUBBLE_OPACITY, String(patch.bubbleOpacity));
       if (patch.chatMode !== undefined) await repo.setSetting(CHAT_MODE, patch.chatMode);
+      if (patch.relationshipHeat !== undefined) await repo.setSetting(RELATIONSHIP_HEAT, patch.relationshipHeat);
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
       if (patch.vnFade !== undefined) await repo.setSetting(VN_FADE, patch.vnFade);
@@ -2475,6 +2485,7 @@ export const useStore = create<State>((rawSet, get) => {
         contextSize: profile.contextSize,
         maxTokens: profile.maxTokens + extraReplyTokens(),
         choices: get().chatMode === "rpg",
+        relationship: get().chatMode === "relationship" ? { heat: get().relationshipHeat } : undefined,
         chronicle,
         recap,
         impersonate,
@@ -2677,8 +2688,8 @@ export const useStore = create<State>((rawSet, get) => {
       }
       const from = cards.find((c) => c.id === story.currentLocationId)?.title ?? null;
       const reply = await (await getRepo()).addMessage(story.id, "assistant", "", last.id);
-      // The VN and RPG stage play the move around this reply; the chat view has nothing to play.
-      const staged = get().chatMode !== "chat";
+      // The VN and RPG stage play the move around this reply; the chat and tête-à-tête views have nothing to play.
+      const staged = get().chatMode === "vn" || get().chatMode === "rpg";
       set({ messages: [...get().messages, reply], error: null, travel: staged ? { storyId: story.id, messageId: reply.id, toId: dest.id, at: Date.now() } : null });
       await saveLeaf();
       const written = await generate(reply, "new", false, travelCue(from, dest.title, dest.content));

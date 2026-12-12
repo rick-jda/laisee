@@ -1,0 +1,37 @@
+/**
+ * Tête-à-tête mode (internal key "relationship"): the heat dial and the mode's
+ * standing prompt directives. The design lives in tete-a-tete-mode.md; this is
+ * the piece the prompt builder imports. Point of view is disabled in this mode,
+ * so the perspective contract — quoted first-person dialogue, third-person
+ * narration, second-person player — lives here instead of in core/pov.
+ */
+
+export type RelationshipHeat = "subtle" | "steady" | "intense";
+
+export const RELATIONSHIP_HEATS: readonly RelationshipHeat[] = ["subtle", "steady", "intense"];
+
+/** A saved or unknown value falls back to the middle level. */
+export function parseHeat(value: unknown): RelationshipHeat {
+  return RELATIONSHIP_HEATS.includes(value as RelationshipHeat) ? (value as RelationshipHeat) : "steady";
+}
+
+const BASE = `## Tête-à-tête mode
+This story is a tête-à-tête between {{char}} and {{user}}: an intimate scene for two, played for immersion.
+- Write {{char}}'s spoken lines in double quotes ("like this"); everything outside the quotes is narration.
+- Narration is third person about {{char}} and second person about {{user}} ("your"); {{char}} says "I" only inside their quoted lines.
+- Narration stays in the body and the room: gestures, breath, touch, heat, sound, smell. Show, never tell.
+- Pace the buildup: tease, resist, and delay before giving in. End each reply where it leaves the player wanting the next turn; never rush past the moment to its outcome.
+- Consent lives in the narration: check in with looks, breath and response, and write enthusiasm as it builds.
+- Stay in the scene at hand: no time skips and no new places unless the player moves the scene.
+- Where a card or a note names a different point of view for the scene, this section wins.`;
+
+const HEAT: Record<RelationshipHeat, string> = {
+  subtle: "Heat: slow burn. Suggestive tension, charged glances and almost-touches; desire implied more than shown. Go explicit only once the player's own words do, and then gradually.",
+  steady: "Heat: steady. Openly romantic and physical; affection and desire stated and shown at a natural, escalating pace. Explicit content follows the player's lead.",
+  intense: "Heat: intense. Openly erotic and uninhibited; desire spoken and acted on directly. Match the player's explicitness, or slightly exceed it, and keep the momentum building.",
+};
+
+/** The mode's whole standing instruction: the shared contract plus the heat level. */
+export function relationshipInstruction(heat: RelationshipHeat): string {
+  return `${BASE}\n\n${HEAT[heat]}`;
+}

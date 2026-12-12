@@ -25,6 +25,7 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { userPov } from "../core/pov";
 import { parseHeat, type RelationshipHeat } from "../core/relationship";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
+import { THEATER_USER_GUIDE } from "../core/theater";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import { readVision } from "../core/adapters/vision";
@@ -442,6 +443,10 @@ interface State {
   send(text: string, images?: string[]): Promise<void>;
   /** True while the model writes the player's next turn for them (Impersonate). */
   impersonating: boolean;
+  /** Theater: tête-à-tête mode's auto-play. Session-only — a reload never resumes it. */
+  theater: boolean;
+  /** The player's turn typing into the box during Theater's Impersonate pass. */
+  theaterUserDraft: string;
   /**
    * Impersonate: the model writes the player's next turn as their character,
    * in their current Form and mood. Text already typed is a direction to write
@@ -481,6 +486,8 @@ interface State {
   /** Folds what has scrolled out of view into the recap now, without waiting for enough to pile up. */
   refreshRecap(): Promise<void>;
   stop(): void;
+  /** Theater: start or pause the auto-play (the stage's own toggle). */
+  toggleTheater(): void;
 
   /** Quick Campaign Creator: the chat and the cards written in it so far. Kept until the campaign is created. */
   campaign: CampaignDraft;
@@ -605,6 +612,8 @@ let sequelSourceNow: SequelSource | null = null;
 /** An earlier sequel's own parts, when the original was itself a sequel. */
 let sequelCarriedNow: Partial<Record<SequelPart, string>> = {};
 let impersonateAbort: AbortController | null = null;
+/** Bumped whenever a Theater run is retired (pause, stop, toggle): stale loops exit at their next check. */
+let theaterRun = 0;
 /**
  * The Author's note kept with a message of yours: only when it holds *mood*
  * actions or [bracketed] words, which then work as if typed in the message.
@@ -898,6 +907,86 @@ export const useStore = create<State>((rawSet, get) => {
       }
       return null;
     }
+  }
+
+  /**
+   * Theater's auto-play: alternate the written turn (the usual reply
+   * pipeline) with the player's turn (the Impersonate pass, committed to the
+   * branch instead of landed in the box), until the player pauses, stops, or
+   * an error ends the run. Every turn is its own call on the usual trimmed
+   * context, so a long run never becomes one giant prompt. The generation
+   * counter retires a paused run so its stale iterations exit at their next
+   * check; an exit the player didn't ask for still disengages, so the
+   * composer never stays locked with nothing writing.
+   */
+  async function theaterLoop(run: number) {
+    const startStory = get().activeStoryId;
+    const alive = () => get().theater && theaterRun === run && get().activeStoryId === startStory;
+    const dropReply = async (id: string) => {
+      const repo = await getRepo();
+      await repo.deleteMessage(id);
+      set({ messages: get().messages.filter((m) => m.id !== id), allMessages: get().allMessages.filter((m) => m.id !== id) });
+      await saveLeaf();
+    };
+    try {
+      while (alive()) {
+        const story = activeStory();
+        if (!story) break;
+        const repo = await getRepo();
+        // The written turn answers the player's newest message; an empty story opens with none.
+        const lastUser = [...get().messages].reverse().find((m) => m.role === "user");
+        const reply = await repo.addMessage(story.id, "assistant", "", lastUser?.id ?? null);
+        if (!alive()) {
+          await dropReply(reply.id);
+          break;
+        }
+        set({ messages: [...get().messages, reply], error: null });
+        await saveLeaf();
+        if (!alive()) {
+          await dropReply(reply.id);
+          break;
+        }
+        const written = await generate(reply, "new");
+        if (written) {
+          await refresh.stories();
+          await afterReply("", written, []);
+        }
+        if (!alive() || !written) break;
+        if (!(await theaterUserTurn(run, story.id))) break;
+      }
+    } finally {
+      // Only this run's exit clears the theater state: a newer run (or the
+      // player's pause, which retires the generation) already did its own.
+      if (theaterRun === run) {
+        if (get().theater) set({ theater: false });
+        set({ theaterUserDraft: "" });
+      }
+    }
+  }
+
+  /**
+   * The player's turn in Theater: the Impersonate pass under the mode's guide,
+   * typed into the player's box as it arrives (the illusion is the box being
+   * written), then committed as a real user message so the next turn answers
+   * it. A turn that outlives its run — paused, stopped or switched away
+   * mid-write — is dropped rather than half-committed; unlike a written turn,
+   * which Stop keeps as far as it got (the app's standing Stop semantics).
+   */
+  async function theaterUserTurn(run: number, storyId: string): Promise<boolean> {
+    set({ theaterUserDraft: "" });
+    const text = await get().impersonate(THEATER_USER_GUIDE, (t) => {
+      if (theaterRun === run) set({ theaterUserDraft: t });
+    });
+    set({ theaterUserDraft: "" });
+    if (!text || theaterRun !== run || get().activeStoryId !== storyId) return false;
+    const repo = await getRepo();
+    const lastReply = [...get().messages].reverse().find((m) => m.role === "assistant");
+    const userMsg = await repo.addMessage(storyId, "user", text, lastReply?.id ?? null);
+    if (get().activeStoryId === storyId) {
+      set({ messages: [...get().messages, userMsg], error: null });
+      await saveLeaf();
+    }
+    return true;
   }
 
   /**
@@ -1651,6 +1740,8 @@ export const useStore = create<State>((rawSet, get) => {
     streamingId: null,
     lastReplyCut: null,
     impersonating: false,
+    theater: false,
+    theaterUserDraft: "",
     stagePaused: false,
     setStagePaused(on) {
       if (get().stagePaused !== on) set({ stagePaused: on });
@@ -2538,6 +2629,24 @@ export const useStore = create<State>((rawSet, get) => {
       return text || null;
     },
 
+    /**
+     * Theater on or off. Off is the takeover the mode promises, with Stop's
+     * own semantics: the run is retired and whatever was mid-write is dealt
+     * with the way Stop deals with it (a written turn is kept as far as it
+     * got; a player's turn in flight is dropped). On starts the auto-play
+     * loop when the stage is idle; the UI disables the button while busy.
+     */
+    toggleTheater() {
+      if (get().theater) {
+        get().stop();
+        return;
+      }
+      if (get().streamingId || get().impersonating) return;
+      theaterRun++;
+      set({ theater: true, theaterUserDraft: "" });
+      void theaterLoop(theaterRun);
+    },
+
     async send(rawText, images) {
       const { activeProfileId, profiles, streamingId } = get();
       const profile = profiles.find((p) => p.id === activeProfileId);
@@ -2849,6 +2958,12 @@ export const useStore = create<State>((rawSet, get) => {
 
     stop() {
       if (get().streamingId === PENDING_STREAM) pendingSendStopped = true;
+      // Stop is a pause for Theater too: retire the run so its loop exits at
+      // the next check, and drop whatever was typing into the player's box.
+      if (get().theater) {
+        theaterRun++;
+        set({ theater: false, theaterUserDraft: "" });
+      }
       abort?.abort();
       impersonateAbort?.abort();
       backgroundAbort?.abort();

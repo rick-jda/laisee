@@ -689,3 +689,102 @@ describe("relationship mode plumbing", () => {
     expect(await repo.getSetting("relationshipHeat")).toBe("subtle");
   });
 });
+
+describe("theater auto-play", () => {
+  // A server that answers the story's turns and the Impersonate pass
+  // differently: the cue's marker tells them apart, and `fail` makes the
+  // next call error out once.
+  let server: Awaited<ReturnType<typeof startServer>>;
+  let requests: string[];
+  let fail = false;
+  beforeEach(async () => {
+    requests = [];
+    fail = false;
+    server = await startServer((req, body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      requests.push(body);
+      if (fail) {
+        fail = false;
+        res.writeHead(500).end("boom");
+        return;
+      }
+      // The cue's macro is filled at build time ({{user}} becomes the player's
+      // name, or nothing), so the wire text carries "'s next turn" — a fragment
+      // only the Impersonate pass puts in a request.
+      const isUserTurn = body.includes("'s next turn");
+      streamReply(res, [isUserTurn ? " I step closer and *take your hand*." : ` The story goes on, turn ${requests.length}.`]);
+    });
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false });
+    await useStore.getState().newStory();
+  });
+  afterEach(() => server.close());
+
+  const settle = () => new Promise((r) => setTimeout(r, 400));
+  const userTurns = () => useStore.getState().messages.filter((m) => m.role === "user");
+
+  it("alternates the written turn with the player's until paused, and commits the player's turns", async () => {
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(2), { timeout: 8000 });
+    useStore.getState().toggleTheater(); // pause: the takeover the mode promises
+    await vi.waitFor(() => expect(useStore.getState().theater).toBe(false));
+    await settle();
+    const count = requests.length;
+    await settle();
+    expect(requests.length).toBe(count); // a paused run writes nothing more
+
+    const msgs = useStore.getState().messages;
+    // Every player turn answers a written one, and the text that went in is
+    // what the Impersonate pass returned (tidied).
+    for (let i = 1; i < msgs.length; i++) {
+      if (msgs[i].role === "user") expect(msgs[i - 1].role).toBe("assistant");
+    }
+    expect(userTurns().map((m) => rawMessageText(m))[0]).toContain("take your hand");
+    // The player's turns went through the Impersonate pass under the mode's guide.
+    const userCalls = requests.filter((b) => b.includes("'s next turn"));
+    expect(userCalls.length).toBeGreaterThanOrEqual(2);
+    expect(userCalls[0]).toContain("rough sketch");
+    expect(useStore.getState().theaterUserDraft).toBe("");
+  });
+
+  it("Stop disengages Theater and halts the run", async () => {
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(useStore.getState().messages.some((m) => m.role === "assistant")).toBe(true), { timeout: 8000 });
+    useStore.getState().stop();
+    await vi.waitFor(() => {
+      const s = useStore.getState();
+      expect(s.theater).toBe(false);
+      expect(s.streamingId).toBeFalsy();
+    });
+    await settle();
+    const count = requests.length;
+    await settle();
+    expect(requests.length).toBe(count);
+  });
+
+  it("an error disengages Theater instead of spinning", async () => {
+    fail = true;
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => {
+      const s = useStore.getState();
+      expect(s.theater).toBe(false);
+      expect(s.error).toBeTruthy();
+    }, { timeout: 8000 });
+    await settle();
+    // The failed call is the only one: the loop disengages instead of retrying.
+    expect(requests.length).toBe(1);
+  });
+});

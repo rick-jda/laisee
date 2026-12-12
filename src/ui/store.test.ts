@@ -728,7 +728,7 @@ describe("theater auto-play", () => {
       temperature: 0.8,
     };
     await repo.ensureNarrator();
-    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, theater: false, theaterUserDraft: "", theaterNudge: false, theaterAutoStop: "off" });
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, theater: false, theaterUserDraft: "", theaterNudge: false, theaterAutoStop: "off", hiddenReroll: false, noteOnce: false });
     await useStore.getState().newStory();
   });
   afterEach(() => server.close());
@@ -786,6 +786,101 @@ describe("theater auto-play", () => {
     await settle();
     // The failed call is the only one: the loop disengages instead of retrying.
     expect(requests.length).toBe(1);
+  });
+
+  // Every message on show follows the one before it: one unbroken branch, no fork.
+  const expectOneChain = () => {
+    const msgs = useStore.getState().messages;
+    expect(msgs[0]?.parentId ?? null).toBeNull();
+    for (let i = 1; i < msgs.length; i++) expect(msgs[i]!.parentId).toBe(msgs[i - 1]!.id);
+  };
+  const pauseAndSettle = async () => {
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => {
+      const s = useStore.getState();
+      expect(s.theater).toBe(false);
+      expect(s.streamingId).toBeFalsy();
+      expect(s.impersonating).toBe(false);
+    });
+    await settle();
+  };
+
+  it("started after a reply, writes the player's turn first and never forks the branch", async () => {
+    await useStore.getState().send("Hello there.");
+    await vi.waitFor(() => expect(useStore.getState().streamingId).toBeFalsy(), { timeout: 8000 });
+    const before = requests.length;
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(3), { timeout: 8000 });
+    await pauseAndSettle();
+    // The run's first call was the player's turn, not a second reply.
+    expect(requests[before]).toContain("'s next turn");
+    expectOneChain();
+    // The saved tree agrees: no message has two children.
+    const saved = await repo.listMessages(useStore.getState().activeStoryId!);
+    const parents = saved.map((m) => m.parentId);
+    expect(new Set(parents).size).toBe(parents.length);
+  });
+
+  it("paused and resumed, picks up whoever is next on the same branch", async () => {
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    await pauseAndSettle();
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(3), { timeout: 8000 });
+    await pauseAndSettle();
+    expectOneChain();
+    const roles = useStore.getState().messages.map((m) => m.role);
+    for (let i = 1; i < roles.length; i++) {
+      // A pause mid-reply keeps the reply (Stop's contract), so two replies in a
+      // row may only come from that; two player turns in a row never happen.
+      if (roles[i] === "user") expect(roles[i - 1]).toBe("assistant");
+    }
+  });
+
+  it("a story that holds only its opening starts with the player's turn, not a second opening", async () => {
+    const story = useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!;
+    const opening = await repo.addMessage(story.id, "assistant", "The lantern gutters.", null);
+    useStore.setState({ messages: [opening], allMessages: [opening] });
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    await pauseAndSettle();
+    expect(useStore.getState().messages[1]!.role).toBe("user");
+    expectOneChain();
+    const roots = (await repo.listMessages(story.id)).filter((m) => m.parentId === null);
+    expect(roots).toHaveLength(1);
+  });
+
+  it("saves the player's turn like a typed send: the note's cues, and the story's title", async () => {
+    await useStore.getState().updateStory({ authorNote: "*shy* Take it slow." });
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    await pauseAndSettle();
+    const first = userTurns()[0]!;
+    expect(first.note).toBe("*shy* Take it slow.");
+    const story = useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!;
+    expect(story.title).not.toBe("New story");
+    expect(story.title.toLowerCase()).toContain("step closer");
+  });
+
+  it("spends a one-time Author's note on its first written turn", async () => {
+    useStore.setState({ noteOnce: true });
+    await useStore.getState().updateStory({ authorNote: "Keep it short." });
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(useStore.getState().messages.some((m) => m.role === "assistant" && rawMessageText(m))).toBe(true), { timeout: 8000 });
+    await pauseAndSettle();
+    const story = useStore.getState().stories.find((x) => x.id === useStore.getState().activeStoryId)!;
+    expect(story.authorNote).toBe("");
+  });
+
+  it("honors the hidden reroll setting on the written turn", async () => {
+    useStore.setState({ hiddenReroll: true });
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    await pauseAndSettle();
+    // The opening reply was written twice (the hidden pass, then the kept one)
+    // before the first player's turn.
+    const firstUserCall = requests.findIndex((b) => b.includes("'s next turn"));
+    expect(firstUserCall).toBe(2);
   });
 
   it("ignores a hand-typed send while Theater drives", async () => {

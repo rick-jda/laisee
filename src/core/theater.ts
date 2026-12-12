@@ -17,6 +17,17 @@ export const THEATER_USER_GUIDE =
   "Theater is writing this turn for me. Settle the rough sketch first — what I say and do — then write it out in my voice. Move the scene forward and give {{char}} something new to answer; never stall and never hand the whole scene back. Keep the length and voice of my earlier turns.";
 
 /**
+ * Whose turn Theater writes next on a branch: the player's when the branch
+ * ends on a reply (the story's opening, a reply to a typed line, or a run
+ * paused after the story's turn); the story's otherwise, including an empty
+ * story, which Theater opens. Starting from the wrong side would write a
+ * second reply onto the same line and fork the branch.
+ */
+export function theaterPlayerNext(messages: readonly { role: string }[]): boolean {
+  return messages.at(-1)?.role === "assistant";
+}
+
+/**
  * Turns a Theater run writes before the advisory nudge asks about pausing —
  * after a stretch like this, asking is courtesy; the loop keeps running
  * either way. One of the design's soft brakes, beside the heat ceiling and
@@ -35,3 +46,4 @@ export function parseAutoStop(raw: string | null | undefined): number {
   const n = Number(t);
   return Number.isInteger(n) && n > 0 && n <= 10000 ? n : 0;
 }
+

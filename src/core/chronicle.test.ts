@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanRecap, entriesForRecap, extractionTurns, findLocation, isRepeat, latestRecap, parseExtraction, RECAP_AFTER, RECAP_LIMIT, recallEntries, type ChronicleEntry } from "./chronicle";
+import { cleanRecap, entriesForRecap, extractionTurns, findLocation, isRepeat, latestRecap, parseExtraction, RECAP_AFTER, RECAP_LIMIT, recapLooksSane, recallEntries, type ChronicleEntry } from "./chronicle";
 
 const cards = [
   { id: "harbor", title: "The Harbor", type: "location" },
@@ -218,5 +218,35 @@ describe("recap", () => {
     expect(cjk.length).toBeLessThanOrEqual(RECAP_LIMIT);
     expect(cjk.endsWith("。")).toBe(true);
     expect(cjkLong.startsWith(cjk)).toBe(true);
+  });
+
+  it("keeps corrections that flip an event out of the dedupe", () => {
+    // Word overlap is ~1.0 here; the flip is the whole point of the correction.
+    expect(isRepeat("Mira did not leave the guild.", "Mira did leave the guild.")).toBe(false);
+    expect(isRepeat("Mira left the guild.", "Mira left the guild.")).toBe(true);
+    // Synonymous negations in otherwise identical sentences still dedupe.
+    expect(isRepeat("The debt was not settled before the storm arrived at the harbor that night.", "The debt was never settled before the storm arrived at the harbor that night.")).toBe(true);
+    // Extra wording around a flip doesn't hide it.
+    expect(isRepeat("Ash paid the debt.", "Ash did not pay the debt, not yet.")).toBe(false);
+    // Contractions count with a curly apostrophe too, the way models often write them.
+    expect(isRepeat("Mira did leave the guild at dawn.", "Mira didn\u2019t leave the guild at dawn.")).toBe(false);
+    expect(isRepeat("Mira didn\u2019t leave the guild at dawn.", "Mira didn't leave the guild at dawn.")).toBe(true);
+  });
+
+  it("gates recaps that don't match the story they claim to cover", () => {
+    const covered = [e(1, { summary: "Mira met Ash at the dock." }), e(2, { summary: "Captain Vey betrayed the guild." })];
+    // A garbage answer shares no content word with the entries it claims to cover.
+    expect(recapLooksSane(null, covered, "Sure! Here is a summary of the conversation.")).toBe(false);
+    // A real recap of the same entries passes.
+    expect(recapLooksSane(null, covered, "Mira met Ash at the dock, and Captain Vey betrayed the guild.")).toBe(true);
+    // An empty answer never passes.
+    expect(recapLooksSane(null, covered, "   ")).toBe(false);
+    // A substantial previous recap collapsing to a fraction of itself is rejected
+    // even when it mentions the right things.
+    const prev = "Mira met Ash at the dock. ".repeat(30);
+    expect(recapLooksSane(prev, covered, "Mira met Ash at the dock.")).toBe(false);
+    expect(recapLooksSane(prev, covered, `${prev}More later.`)).toBe(true);
+    // Entries with too few content words to judge: only the shrink rule applies.
+    expect(recapLooksSane(null, [e(1, { summary: "It went bad." })], "Something went wrong.")).toBe(true);
   });
 });

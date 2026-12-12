@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Repo } from "../db/repo";
+import { rawMessageText, Repo } from "../db/repo";
 import { memoryDb } from "../test/sqlite";
 import { startServer, streamReply } from "../test/mockServer";
 import type { ConnectionProfile } from "../core/types";
@@ -480,5 +480,173 @@ describe("planning a sequel with Lacy", () => {
     await useStore.getState().startSequelChat();
     await useStore.getState().resetCampaign();
     expect(useStore.getState().campaign.messages.at(-1)?.content).toBe("A heist");
+  });
+});
+
+describe("launch recovery", () => {
+  beforeEach(async () => {
+    // init() applies the appearance to document.documentElement; the node test
+    // environment has no document.
+    vi.stubGlobal("document", { documentElement: { dataset: {} } });
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [], activeProfileId: null, activeStoryId: null, messages: [], error: null });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    // The file stubs requestAnimationFrame at module level for the streaming
+    // tests that run after this describe; unstubbing here would take it down.
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
+  });
+
+  it("a failing character move warns instead of bricking the launch", async () => {
+    // The flag starts unset on a fresh database; make the one-time move fail.
+    await repo.setSetting("charactersUnified", "");
+    vi.spyOn(repo, "unifyCharacters").mockRejectedValueOnce(new Error("bad row"));
+    await useStore.getState().init();
+    const s = useStore.getState();
+    expect(s.ready).toBe(true);
+    expect(s.error).toContain("bad row");
+    // The move is unfinished, so the next launch tries it again.
+    expect(await repo.getSetting("charactersUnified")).toBeFalsy();
+  });
+});
+
+describe("truncation signal", () => {
+  const requests: { messages: { role: string; content: string }[] }[] = [];
+  let server: Awaited<ReturnType<typeof startServer>>;
+  // The mock handler reads this when a request arrives, so a test can flip it
+  // after the server started.
+  let finishReason = "length";
+  beforeEach(async () => {
+    requests.length = 0;
+    finishReason = "length";
+    server = await startServer((req, body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      requests.push(JSON.parse(body));
+      // A reply that ends on a full stop: the punctuation guess calls it finished.
+      streamReply(res, ["Reply ", String(requests.length), "."], finishReason);
+    });
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory();
+  });
+  afterEach(async () => {
+    await server.close();
+  });
+
+  it("continues a reply the server cut even when it reads as finished", async () => {
+    await useStore.getState().send("Hello.");
+    expect(useStore.getState().lastReplyCut).toBeTruthy();
+    const before = useStore.getState().messages.length;
+    await useStore.getState().continueReply();
+    // Continue mode writes into the same reply instead of adding a new one.
+    expect(useStore.getState().messages).toHaveLength(before);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("lets a reply that finished on its own take the new-reply path", async () => {
+    finishReason = "stop";
+    await useStore.getState().send("Hello.");
+    expect(useStore.getState().lastReplyCut).toBe(null);
+    await useStore.getState().continueReply();
+    // The finished reply gets a new one that moves the scene forward.
+    expect(useStore.getState().messages).toHaveLength(3);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("forgets the cut once the player edits that reply", async () => {
+    await useStore.getState().send("Hello.");
+    const reply = useStore.getState().messages.at(-1)!;
+    await useStore.getState().editMessage(reply.id, "A reply the player finished by hand.");
+    expect(useStore.getState().lastReplyCut).toBe(null);
+    await useStore.getState().continueReply();
+    // The edited reply reads as finished, so Continue adds a new reply.
+    expect(useStore.getState().messages).toHaveLength(3);
+  });
+
+  it("doesn't let the cut follow the story to an earlier reply", async () => {
+    finishReason = "stop";
+    await useStore.getState().send("Hello.");
+    finishReason = "length";
+    await useStore.getState().continueReply();
+    // The newest reply was cut; deleting it leaves the finished one last.
+    const cut = useStore.getState().messages.at(-1)!;
+    expect(useStore.getState().lastReplyCut?.messageId).toBe(cut.id);
+    await useStore.getState().deleteMessage(cut.id);
+    const before = useStore.getState().messages.length;
+    finishReason = "stop";
+    await useStore.getState().continueReply();
+    // A new reply, not more words added to the finished one.
+    expect(useStore.getState().messages).toHaveLength(before + 1);
+  });
+});
+
+describe("Stop during a background pass", () => {
+  let server: Awaited<ReturnType<typeof startServer>>;
+  let calls = 0;
+  let choicesStarted: () => void = () => {};
+  beforeEach(async () => {
+    calls = 0;
+    server = await startServer((req, _body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      calls++;
+      if (calls === 1) {
+        // The reply, with no choices block: RPG mode asks for them separately.
+        streamReply(res, ["You reach the door."]);
+        return;
+      }
+      // The choices pass: two options arrive, then the server hangs.
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "1. Open the door\n2. Knock" } }] })}\n\n`);
+      choicesStarted();
+    });
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false, chatMode: "rpg" });
+    await useStore.getState().newStory();
+  });
+  afterEach(async () => {
+    useStore.setState({ chatMode: "chat" });
+    await server.close();
+  });
+
+  it("saves nothing from a pass that was stopped partway", async () => {
+    const started = new Promise<void>((resolve) => (choicesStarted = resolve));
+    const sending = useStore.getState().send("I walk on.");
+    await started;
+    // Let the first piece reach the store before stopping.
+    await new Promise((r) => setTimeout(r, 50));
+    useStore.getState().stop();
+    await sending;
+    const reply = useStore.getState().messages.at(-1)!;
+    // The half-written options are dropped, not tucked onto the reply.
+    expect(reply.role).toBe("assistant");
+    expect(rawMessageText(reply)).toBe("You reach the door.");
   });
 });

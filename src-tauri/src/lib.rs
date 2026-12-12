@@ -1,5 +1,6 @@
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+mod db;
 mod legacy;
 mod secrets;
 
@@ -196,6 +197,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            db::db_transaction,
             secrets::get_api_key,
             secrets::set_api_key,
         ])

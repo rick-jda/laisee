@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryDb } from "../test/sqlite";
+import type { Db } from "./types";
 import { messageMood, messageText, Repo } from "./repo";
 
 function repoWithClock() {
@@ -36,6 +37,29 @@ describe("Repo", () => {
     await db.execute("UPDATE connection_profiles SET samplers = NULL", []);
     const [p] = await repo.listProfiles();
     expect(p).toMatchObject({ samplers: { minP: 0.05, dryMultiplier: 0.8 }, presetId: "balanced" });
+  });
+
+  it("rolls a whole deletion back when one statement fails", async () => {
+    const base = memoryDb();
+    const failing: Db = {
+      select: base.select,
+      execute: base.execute,
+      async transaction(statements: string[]) {
+        // Fail after the first statement, like a constraint or a closed file.
+        await base.transaction([statements[0]!, "SELECT * FROM no_such_table", ...statements.slice(1)]);
+      },
+    };
+    const repo = new Repo(failing, () => 1);
+    const story = await repo.createStory("Doomed");
+    await repo.addMessage(story.id, "user", "hello", null);
+    await expect(repo.deleteStory(story.id)).rejects.toThrow();
+    // Nothing went: the story and its message are still there.
+    expect(await repo.listStories()).toHaveLength(1);
+    expect(await repo.listMessages(story.id)).toHaveLength(1);
+    // And a healthy database deletes the same story completely.
+    const healthy = new Repo(base, () => 1);
+    await healthy.deleteStory(story.id);
+    expect(await healthy.listStories()).toHaveLength(0);
   });
 
   it("stores settings", async () => {

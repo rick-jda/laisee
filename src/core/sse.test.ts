@@ -40,6 +40,14 @@ describe("readSse", () => {
     expect(await collect([": ping\r\n\r\ndata: one\r\ndata: two\r\n\r\n"])).toEqual(["one\ntwo"]);
   });
 
+  it("keeps a multi-line event whole when a chunk ends between \\r and \\n", async () => {
+    expect(await collect(["data: one\r", "\ndata: two\r\n\r", "\n"])).toEqual(["one\ntwo"]);
+  });
+
+  it("reads lines that end in a lone \\r", async () => {
+    expect(await collect(["data: a\r\rdata: b\r", "\r"])).toEqual(["a", "b"]);
+  });
+
   it("yields a final event with no trailing blank line", async () => {
     expect(await collect(["data: last"])).toEqual(["last"]);
   });

@@ -75,6 +75,15 @@ describe("moving personas and NPC cards into Characters", () => {
     expect(await db.select<{ id: string; story_ids: string }[]>("SELECT id, story_ids FROM npc_cards_before_characters")).toEqual([{ id: "n1", story_ids: JSON.stringify([story.id]) }]);
   });
 
+  it("backs an NPC card up once when a run cut short starts again", async () => {
+    const { db, r } = setup();
+    await r.saveCard({ id: "n2", type: "npc", title: "Bram", content: "A ferryman.", activation: "keyword", keywords: ["Bram"], priority: 0 });
+    // A run that backed the card up and stopped before deleting it.
+    await db.execute("INSERT INTO npc_cards_before_characters (id, type, title, content, story_ids) SELECT id, type, title, content, '[]' FROM narrative_cards WHERE id = 'n2'");
+    expect(await r.unifyCharacters()).toEqual({ personas: 0, npcs: 1 });
+    expect(await db.select<{ id: string }[]>("SELECT id FROM npc_cards_before_characters")).toEqual([{ id: "n2" }]);
+  });
+
   it("keeps a character's own side version over a linked NPC's text", async () => {
     const { r } = setup();
     const c = await r.importCharacter(mira);

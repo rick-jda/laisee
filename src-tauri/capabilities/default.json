@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Everything the LAISEE window may do. HTTP only to this computer; files only where the player picks a place in a Save dialog; no shell.",
+  "description": "Everything the LAISEE window may do. HTTP only to this computer; files only where the player picks a place in a Save dialog; no shell. sql:allow-execute lets the window run any SQL on laisee.db, so the database trusts exactly what the bundled app trusts: all SQL lives in src/db/repo.ts with values bound as $n parameters (checked by src/db/sqlBoundary.test.ts), and the strict CSP keeps outside scripts out.",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -233,6 +233,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const words = (
     <PagedText
       key={shown ? `${shown.id}:${shown.activeSwipe}` : "empty"}
+      contentKey={JSON.stringify([!!shown, isUser, narrator, rpg, lead, text, live, hiddenPass])}
       live={live}
       fresh={!isUser && !text}
       cps={cps}
@@ -449,6 +450,8 @@ const READ_MS_PER_CHAR = 35;
 
 type PagedTextProps = {
   children: React.ReactNode;
+  /** Changes whenever the words in children do: the typewriter copies them in again only then. */
+  contentKey: string;
   live: boolean;
   /** An empty reply about to be written: it types out like one that's being written. */
   fresh?: boolean;
@@ -461,7 +464,7 @@ type PagedTextProps = {
   reducedMotion?: boolean;
 };
 
-function PagedText({ children, live, fresh = false, onSettled, cps = 0, held = false, auto = false, autoWait = 3000, reducedMotion = false }: PagedTextProps) {
+function PagedText({ children, contentKey, live, fresh = false, onSettled, cps = 0, held = false, auto = false, autoWait = 3000, reducedMotion = false }: PagedTextProps) {
   const ref = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const frostTop = useRef<HTMLDivElement>(null);
@@ -472,7 +475,7 @@ function PagedText({ children, live, fresh = false, onSettled, cps = 0, held = f
   // mid-reply (or Reduce motion) can still turn it off.
   const [typeFromStart] = useState(live || fresh);
   const typing = cps > 0;
-  const tw = useTypewriter({ textRef: ref, typing, typeFromStart, cps, live, held });
+  const tw = useTypewriter({ textRef: ref, contentKey, typing, typeFromStart, cps, live, held });
 
   const step = useCallback(() => {
     const el = ref.current;
@@ -616,12 +619,11 @@ type TypedRun = { full: string; shown: Text; rest: Text; instant: boolean };
  * typed so far, and the rest inside an invisible span. The rest still takes
  * its place, so lines and pages never shift as letters appear.
  */
-function useTypewriter(opts: { textRef: React.RefObject<HTMLDivElement | null>; typing: boolean; typeFromStart: boolean; cps: number; live: boolean; held: boolean }) {
-  const { textRef, typing, typeFromStart } = opts;
+function useTypewriter(opts: { textRef: React.RefObject<HTMLDivElement | null>; contentKey: string; typing: boolean; typeFromStart: boolean; cps: number; live: boolean; held: boolean }) {
+  const { textRef, contentKey, typing, typeFromStart } = opts;
   const srcRef = useRef<HTMLDivElement>(null);
   const outRef = useRef<HTMLDivElement>(null);
   const runs = useRef<TypedRun[]>([]);
-  const copied = useRef<string | null>(null);
   // Letters typed so far (runs marked instant don't count); null until the first copy.
   const typed = useRef<number | null>(typeFromStart ? 0 : null);
   const total = useRef(0);
@@ -750,15 +752,13 @@ function useTypewriter(opts: { textRef: React.RefObject<HTMLDivElement | null>; 
     frame.current = requestAnimationFrame(tick);
   }, [typing, tick]);
 
-  // Copy the words in whenever React redraws them (a streaming reply grows), keeping what's typed.
+  // Copy the words in whenever they change (a streaming reply grows), keeping what's typed.
+  // Keyed on the content rather than on every render, so other redraws leave the copy alone.
   useLayoutEffect(() => {
     if (!typing) return;
     const src = srcRef.current;
     const out = outRef.current;
     if (!src || !out) return;
-    const html = src.innerHTML;
-    if (html === copied.current) return;
-    copied.current = html;
     const copy = src.cloneNode(true) as HTMLElement;
     const list: TypedRun[] = [];
     const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
@@ -782,7 +782,7 @@ function useTypewriter(opts: { textRef: React.RefObject<HTMLDivElement | null>; 
     if (typed.current === null) typed.current = count; // already there when the box opened: show it whole
     show(Math.min(typed.current, count));
     kick();
-  });
+  }, [contentKey, typing, show, kick]);
   // The stage pause ending, or a new speed, picks the typing back up.
   useEffect(() => {
     if (!opts.held) kick();

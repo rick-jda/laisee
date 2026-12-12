@@ -210,6 +210,14 @@ describe("recap", () => {
     const long = cleanRecap("Ash walked far. ".repeat(200));
     expect(long.length).toBeLessThanOrEqual(RECAP_LIMIT);
     expect(long.endsWith(".")).toBe(true);
+    // CJK recaps cut at a whole sentence ender, not mid-stream (a hard clip
+    // would end with the ellipsis clip() adds instead).
+    const sentence = "アッシュはミラに会ったよ。";
+    const cjkLong = sentence.repeat(200);
+    const cjk = cleanRecap(cjkLong);
+    expect(cjk.length).toBeLessThanOrEqual(RECAP_LIMIT);
+    expect(cjk.endsWith("。")).toBe(true);
+    expect(cjkLong.startsWith(cjk)).toBe(true);
   });
 
   it("keeps corrections that flip an event out of the dedupe", () => {

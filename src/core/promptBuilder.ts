@@ -23,6 +23,7 @@ import { estimateTokens } from "./tokens";
 import { limitPictures, pictureTokens } from "./pictures";
 import { impersonateOverride, impersonateSystem } from "./impersonate";
 import { effectiveMainPov, mainPovLocked, povSection, userPov, type MainPov } from "./pov";
+import { arcPosition, arcSection, filledBeats, lightTropes, tropeMode, tropeSection, type PlotState, type TropeMode } from "./plot";
 import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
@@ -101,6 +102,10 @@ export interface PromptInput {
    * "you" when they play someone and third person when they play no one.
    */
   mainPov?: MainPov;
+  /** Where the story stands in its Narrative Arcs, and its tropes' pins and progress (see core/plot). */
+  plot?: PlotState;
+  /** Characters' names by id, so a trope aimed at a character comes in when they're mentioned. */
+  characterNames?: Record<string, string>;
   countTokens?: (text: string) => number;
 }
 
@@ -118,6 +123,8 @@ export interface BuiltPrompt {
   skippedCardIds: string[];
   /** Chronicle entries sent this turn. */
   recalledEntryIds: string[];
+  /** How each active trope went this turn: in full, in the light-touch list, or waiting for its targets. */
+  tropeModes: Record<string, TropeMode>;
   /** True when the "Story so far" recap went with this turn: only once older messages fall out of the window. */
   recapSent: boolean;
   /** Tone and mood lines the player's switchers added, as sent. */
@@ -163,7 +170,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // An NPC the player gave a mood to is in the scene, so it's sent every turn.
   const cards = input.cards
     // A card with no text of its own may still have details for this campaign.
-    .filter((c) => (c.content.trim() || input.campaignDetails?.[c.id]?.length) && c.activation !== "off" && !mainIds.has(c.id))
+    // An arc's beats are its text.
+    .filter((c) => (c.content.trim() || input.campaignDetails?.[c.id]?.length || (c.type === "arc" && filledBeats(c).length)) && c.activation !== "off" && !mainIds.has(c.id))
     .map((c) => (c.type === "npc" && moods[c.id]?.trim() && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
   const overrides: string[] = [];
   const npcMood = (c: NarrativeCard) => (c.type === "npc" ? moodLine(c.title.trim(), moods[c.id] ?? "") : "");
@@ -278,6 +286,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     add("Tone", tone);
     overrides.unshift(fill(tone));
   }
+  // 6c. Narrative Arcs: the beat the story is at and the next one to build toward (or stay put, while held).
+  const plot = input.plot ?? {};
+  const arcs = cards.filter((c) => c.type === "arc" && c.activation === "always");
+  for (const c of arcs) add(`Arc: ${c.title}`, arcSection(c, plot));
   // 7. Always-on lore, NPCs, items, custom
   // A sequel's own cards go first, in story order: what happened, where everyone stands, what's still open.
   const partOrder = (c: NarrativeCard) => (c.sequelPart ? ["recap", "relationships", "threads"].indexOf(c.sequelPart) : 3);
@@ -312,6 +324,27 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     sentNpcIds.push(c.id);
     if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
+
+  // 8b. Tropes: those aimed at what's in this scene (or pinned) in full, the rest as a short list.
+  const present = new Set<string>([...mainIds, ...sentNpcIds, ...(input.persona ? [input.persona.id] : [])]);
+  for (const id of sentNpcIds) {
+    const link = cards.find((c) => c.id === id)?.link;
+    if (link) present.add(link.id);
+  }
+  const scene = {
+    present,
+    names: input.characterNames ?? {},
+    scanText,
+    locationId: location?.id ?? null,
+    genreId: genre?.id ?? null,
+    arcBeats: Object.fromEntries(arcs.map((a) => [a.id, arcPosition(a, plot).current?.id ?? null])),
+  };
+  const tropeModes: Record<string, TropeMode> = {};
+  const tropes = cards.filter((c) => c.type === "trope" && c.activation === "always");
+  for (const c of tropes) tropeModes[c.id] = tropeMode(c, plot, scene);
+  const light = lightTropes(tropes.filter((c) => tropeModes[c.id] === "light"), plot);
+  if (light) add("Tropes", light);
+  for (const c of tropes.filter((c) => tropeModes[c.id] === "full")) add(`Trope: ${c.title}`, withDetails(c, tropeSection(c, plot)));
 
   // 12. Expressions and Character's Thoughts, last in the system message so they're fresh in the model's mind.
   // Sprites follow the same tag, so a character with only sprites is asked for it too.
@@ -406,7 +439,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 
   const left = budget - sum(sections) - noteTokens;
   let kept = fitNewest(history, left - exampleTokens, count);
-  const withExamples = Boolean(examples) && kept.length === history.length;
+  // Examples go only when the whole history fits as written: never at the cost of the newest message's words.
+  const withExamples = Boolean(examples) && kept.length === history.length && kept.at(-1)?.content === history.at(-1)?.content;
   if (!withExamples) kept = fitNewest(history, left, count);
   if (withExamples) {
     blocks.push(examples);
@@ -443,6 +477,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     firedCardIds: fired.map((c) => c.id),
     skippedCardIds: skipped,
     recalledEntryIds: recalled.map((e) => e.id),
+    tropeModes,
     recapSent,
     overrides,
     historyIncluded: kept.length,
@@ -461,8 +496,20 @@ function fitNewest<T extends { content: string; images?: string[] }>(messages: T
   const out: T[] = [];
   let used = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    const t = count(messages[i]!.content) + pictureTokens(messages[i]!);
-    if (used + t > budget) break;
+    const m = messages[i]!;
+    const t = count(m.content) + pictureTokens(m);
+    if (used + t > budget) {
+      // The newest message alone doesn't fit: keep its tail rather than nothing,
+      // so the player's latest words still reach the model instead of a prompt
+      // with no conversation at all. Cutting at `budget` characters fits under
+      // any per-character counting (Latin runs ~3.5-4 characters per token, wide
+      // scripts ~1), and the tail holds the newest content.
+      const room = budget - pictureTokens(m);
+      if (i === messages.length - 1 && room > 0 && m.content.length > room) {
+        out.push({ ...m, content: m.content.slice(-room) });
+      }
+      break;
+    }
     used += t;
     out.unshift(messages[i]!);
   }

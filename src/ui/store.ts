@@ -41,6 +41,7 @@ import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
+import { arcPosition, cleanProgress, tropeGist, withBeat, withHold, withoutSuggestion, withTrope, type PlotState } from "../core/plot";
 import { readTitleCardsWhen, readTitleStyle, type TitleCardsWhen, type TitleStyle } from "../core/titleCards";
 
 const ACTIVE_PROFILE = "activeProfileId";
@@ -401,6 +402,16 @@ interface State {
   setGenre(cardId: string | null): Promise<void>;
   /** Adds the starter genre cards the library doesn't have yet. Returns how many were added. */
   addStarterGenres(): Promise<number>;
+  /** Moves one of the open story's Narrative Arcs to a beat ("Beat reached", or back a step). */
+  setArcBeat(arcId: string, beatId: string): Promise<void>;
+  /** Hold on current beat: the arc stays where it is instead of steering on. */
+  setArcHold(arcId: string, hold: boolean): Promise<void>;
+  /** Pins a trope in the open story, so it's sent in full whatever its targets. */
+  pinTrope(tropeId: string, pinned: boolean): Promise<void>;
+  /** Clears a tracked trope's progress note, so it starts over. */
+  clearTropeProgress(tropeId: string): Promise<void>;
+  /** Drops the chronicle's "next beat happened?" suggestion. */
+  dismissBeatSuggestion(): Promise<void>;
   /** When the open story's scene arrived at its location, and the picture the player picked there (see core/locationImages). */
   sceneLook: SceneLook | null;
   /** Shows a variant of the current location ("main" for the main image) until something else is mentioned. */
@@ -575,6 +586,10 @@ export interface SequelDraft {
 }
 
 let abort: AbortController | null = null;
+/** The stream slot claimed by a send() that hasn't reached generate() yet. */
+const PENDING_STREAM = "pending-send";
+/** Set by stop() (Stop, a story switch or delete) while a send() holds PENDING_STREAM. */
+let pendingSendStopped = false;
 /** The running background pass (thoughts, choices, chronicle, recap), for Stop to reach. */
 let backgroundAbort: AbortController | null = null;
 /** Bumped to stop the sequel autofill (stop, cancel, or a new run). */
@@ -818,39 +833,65 @@ export const useStore = create<State>((rawSet, get) => {
       abort = null;
     }
 
-    let finalMsg: Message;
-    // A reasoning model's working is never kept.
-    added = stripReasoning(added);
-    if (!added.trim()) {
+    try {
+      let finalMsg: Message;
+      // A reasoning model's working is never kept.
+      added = stripReasoning(added);
+      if (!added.trim()) {
+        if (mode === "new") {
+          // Nothing came back: drop the empty bubble rather than saving it.
+          await repo.deleteMessage(target.id);
+          set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null });
+          await saveLeaf();
+        } else {
+          set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null });
+        }
+        return null;
+      }
+      // The mood the player set for the character now is saved with the reply, so the
+      // portrait it shows now stays once newer replies arrive.
+      const story = activeStory();
+      const speaker = story ? storyCharacter(story.characterId, get().characters) : null;
+      const mood = story && speaker ? (story.moods[speaker.id] ?? "").trim() : "";
+      // The Forms in effect after this reply: the player's pick, or on Auto a switch the model tagged.
+      const targets = story ? storyFormTargets(story) : [];
+      const earlier = get().messages.slice(0, Math.max(0, get().messages.findIndex((m) => m.id === target.id)));
+      const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
+      // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
+      const asked = earlier.map((m) => m.role).lastIndexOf("user");
+      const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(withNote(rawMessageText(earlier[asked]!), earlier[asked]!.note), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
+      const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
+      if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
+      else if (mode === "continue") {
+        finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
+      } else finalMsg = await repo.setMessageText(target, added, mood, forms);
+      set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null, lastReplyTruncatedStory: truncated.value ? target.storyId : null });
+      return messageText(finalMsg);
+    } catch (err) {
+      // Saving the reply failed after the stream finished: clear the stream
+      // claim (it would stick forever and leave the composer disabled) and
+      // roll the bubble back, so the view matches what the database holds.
+      if (!isAbort(err)) set({ error: describe(err) });
       if (mode === "new") {
-        // Nothing came back: drop the empty bubble rather than saving it.
-        await repo.deleteMessage(target.id);
-        set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null, lastReplyTruncatedStory: null });
-        await saveLeaf();
+        try {
+          await repo.deleteMessage(target.id);
+        } catch {
+          // The database is misbehaving; the banner above is what the player sees.
+        }
+        set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null });
+        // The branch pointer still names the deleted bubble; point it at the message before.
+        if (get().activeStoryId === target.storyId) {
+          try {
+            await saveLeaf();
+          } catch {
+            // As above.
+          }
+        }
       } else {
         set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null, lastReplyTruncatedStory: null });
       }
       return null;
     }
-    // The mood the player set for the character now is saved with the reply, so the
-    // portrait it shows now stays once newer replies arrive.
-    const story = activeStory();
-    const speaker = story ? storyCharacter(story.characterId, get().characters) : null;
-    const mood = story && speaker ? (story.moods[speaker.id] ?? "").trim() : "";
-    // The Forms in effect after this reply: the player's pick, or on Auto a switch the model tagged.
-    const targets = story ? storyFormTargets(story) : [];
-    const earlier = get().messages.slice(0, Math.max(0, get().messages.findIndex((m) => m.id === target.id)));
-    const formsBefore = mode === "continue" ? (messageForms(target) ?? formsNow(earlier.map(messageForms), {}, targets)) : formsNow(earlier.map(messageForms), {}, targets);
-    // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
-    const asked = earlier.map((m) => m.role).lastIndexOf("user");
-    const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(withNote(rawMessageText(earlier[asked]!), earlier[asked]!.note), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
-    const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
-    if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
-    else if (mode === "continue") {
-      finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
-    } else finalMsg = await repo.setMessageText(target, added, mood, forms);
-    set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null, lastReplyTruncatedStory: truncated.value ? target.storyId : null });
-    return messageText(finalMsg);
   }
 
   /** Everyone in the story with Forms (see core/forms). */
@@ -1072,6 +1113,8 @@ export const useStore = create<State>((rawSet, get) => {
       .chronicle.filter((e) => !outdated.has(e.id))
       .slice(-12);
     const refs = new Map(recent.map((e, i) => [`E${i + 1}`, e.id]));
+    const activeArcs = attached.filter((c) => c.type === "arc" && c.activation === "always" && c.title.trim());
+    const trackedTropes = attached.filter((c) => c.type === "trope" && c.activation === "always" && c.track && c.title.trim());
     const ctx = {
       playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
       characterName: storyCharacter(story.characterId, characters)?.name ?? "The character",
@@ -1082,13 +1125,20 @@ export const useStore = create<State>((rawSet, get) => {
         return { player: prev?.role === "user" ? messageText(prev) : "", reply: messageText(m) };
       }),
       known: recent.map((e, i) => ({ ref: `E${i + 1}`, summary: e.summary })),
+      // Arcs that are moving on, so the pass can say when the next beat happened (the player decides), and tracked tropes' progress.
+      arcs: activeArcs.flatMap((a) => {
+        const p = arcPosition(a, story.plot);
+        return p.current && p.next && !p.hold ? [{ title: a.title.trim(), now: p.current.text.trim(), next: p.next.text.trim() }] : [];
+      }),
+      tropes: trackedTropes.map((t) => ({ title: t.title.trim(), about: tropeGist(t.content, 160), progress: story.plot.tropes?.[t.id]?.progress ?? "" })),
     };
     // A failed pass is skipped and noted, never retried in a loop: its replies stay
     // unread, and the next pass picks them up.
     let parsed: ReturnType<typeof parseExtraction> = null;
     let problem = "";
     try {
-      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1), 0.2, true), ctx);
+      const plotRoom = (ctx.arcs.length ? 40 : 0) + 60 * ctx.tropes.length;
+      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1) + plotRoom, 0.2, true), ctx);
       if (!parsed) problem = "the model's answer wasn't in the expected format";
     } catch (err) {
       problem = describe(err);
@@ -1117,9 +1167,31 @@ export const useStore = create<State>((rawSet, get) => {
     }
     for (const { m } of batch) await repo.setChronicleRead(story.id, m.id, m.activeSwipe, true);
     set({ chronicleReads: [...new Set([...get().chronicleReads, ...batch.map(({ m }) => readKey(m.id, m.activeSwipe))])] });
+    await notePlot(story.id, parsed, activeArcs, trackedTropes);
     // Where the scene is now only follows from the newest reply.
     if (parsed.scene && batch.at(-1)!.m.id === get().messages.at(-1)?.id) await moveScene(parsed.scene);
     await updateRecap();
+  }
+
+  /**
+   * What the chronicle pass said about the plot: a tracked trope's new progress
+   * is saved; an arc's next beat having happened is only offered to the
+   * player, who decides with "Beat reached".
+   */
+  async function notePlot(storyId: string, parsed: NonNullable<ReturnType<typeof parseExtraction>>, arcs: NarrativeCard[], tropes: NarrativeCard[]) {
+    const story = get().stories.find((x) => x.id === storyId);
+    if (!story || (!parsed.beatsReached?.length && !parsed.tropes?.length)) return;
+    let plot: PlotState = story.plot;
+    for (const t of parsed.tropes ?? []) {
+      const card = tropes.find((c) => c.title.trim() === t.title);
+      const progress = cleanProgress(t.progress);
+      if (card && progress) plot = withTrope(plot, card.id, { progress });
+    }
+    const arc = arcs.find((c) => parsed.beatsReached?.includes(c.title.trim()));
+    const next = arc ? arcPosition(arc, plot).next : null;
+    if (arc && next) plot = { ...plot, suggest: { arc: arc.id, beat: next.id } };
+    await (await getRepo()).updateStory(storyId, { plot });
+    await refresh.stories();
   }
 
   /**
@@ -2283,6 +2355,31 @@ export const useStore = create<State>((rawSet, get) => {
       if (story.currentGenreId !== cardId) await get().updateStory({ currentGenreId: cardId });
     },
 
+    async setArcBeat(arcId, beatId) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withBeat(story.plot, arcId, beatId) });
+    },
+
+    async setArcHold(arcId, hold) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withHold(story.plot, arcId, hold) });
+    },
+
+    async pinTrope(tropeId, pinned) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withTrope(story.plot, tropeId, { pinned }) });
+    },
+
+    async clearTropeProgress(tropeId) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withTrope(story.plot, tropeId, { progress: "" }) });
+    },
+
+    async dismissBeatSuggestion() {
+      const story = activeStory();
+      if (story?.plot.suggest) await get().updateStory({ plot: withoutSuggestion(story.plot) });
+    },
+
     async addStarterGenres() {
       const repo = await getRepo();
       const missing = missingStarterGenres(get().cards);
@@ -2357,6 +2454,8 @@ export const useStore = create<State>((rawSet, get) => {
         thoughts: get().thoughtsOn,
         thoughtsFocus: story.thoughtsFocus,
         mainPov: story.mainPov,
+        plot: story.plot,
+        characterNames: Object.fromEntries(characters.map((c) => [c.id, c.name])),
         // Characters' and cards' ids never clash (UUIDs), so one map holds both; side characters' cast cards carry none of their own.
         campaignDetails: campaignDetailsMap([...characters, ...cards.filter((c) => !c.cast && attached.has(c.id))], story.campaignId),
         contextSize: profile.contextSize,
@@ -2422,49 +2521,82 @@ export const useStore = create<State>((rawSet, get) => {
         set({ error: profile ? "Pick a model in Settings first." : "Connect a model first.", view: { name: "settings" } });
         return;
       }
-      // <<term>> asks for a card; the brackets come out so the roleplay reads normally.
-      const { text, terms } = extractTerms(rawText);
+      // Claim the stream slot before the first await: the database writes below
+      // would otherwise leave a window where a second send (Enter key-repeat,
+      // RPG pick + keyboard) passes the streamingId guard and runs in parallel.
+      // generate() takes the claim over when it starts, and Stop reaches the
+      // stream from that point on.
+      set({ streamingId: PENDING_STREAM, error: null });
+      pendingSendStopped = false;
+      try {
+        // <<term>> asks for a card; the brackets come out so the roleplay reads normally.
+        const { text, terms } = extractTerms(rawText);
 
-      const repo = await getRepo();
-      if (!get().activeStoryId) await get().newStory();
-      const story = activeStory()!;
+        const repo = await getRepo();
+        if (!get().activeStoryId) await get().newStory();
+        const story = activeStory()!;
+        // A story switch during the awaits above ends this send: the player's
+        // message stays saved in the story it was typed in, but nothing else
+        // may touch the story that is open now.
+        // Stop pressed (or the story switched or deleted, which call stop()) before
+        // the reply started streaming ends this send the same way.
+        const here = () => get().activeStoryId === story.id;
+        const mine = () => !pendingSendStopped && here();
 
-      const last = get().messages.at(-1) ?? null;
-      // Your persona's mood is saved with your message, so its portrait stays as it was.
-      const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
-      // So is the Form your character is in, so its portrait keeps that look too,
-      // and any Form you switched by writing its name in [brackets].
-      const formTargets = storyFormTargets(story);
-      const player = formTargets.find((t) => t.player);
-      const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
-      // *Moods* and [Forms] in the Author's note count as if typed in the message, which wins where they differ.
-      const cues = noteCues(story.authorNote);
-      const switched = bracketSwitches(withNote(text, cues), formTargets, formsBefore);
-      const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
-      const pictures = images?.length ? images : undefined;
-      const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues, pictures);
-      await followBrackets(story, switched);
-      set({ messages: [...get().messages, userMsg], error: null });
+        const last = get().messages.at(-1) ?? null;
+        // Your persona's mood is saved with your message, so its portrait stays as it was.
+        const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
+        // So is the Form your character is in, so its portrait keeps that look too,
+        // and any Form you switched by writing its name in [brackets].
+        const formTargets = storyFormTargets(story);
+        const player = formTargets.find((t) => t.player);
+        const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
+        // *Moods* and [Forms] in the Author's note count as if typed in the message, which wins where they differ.
+        const cues = noteCues(story.authorNote);
+        const switched = bracketSwitches(withNote(text, cues), formTargets, formsBefore);
+        const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
+        const pictures = images?.length ? images : undefined;
+        const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues, pictures);
+        await followBrackets(story, switched);
+        // A Stop keeps the player's message on show; only a story switch hides it.
+        if (!here()) return;
+        set({ messages: [...get().messages, userMsg], error: null });
 
-      // Name an untitled story after the player's first line.
-      if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
-        const title = text.trim() ? titleFrom(text) : "A picture";
-        await repo.updateStory(story.id, { title });
-        // Its campaign ID, still the placeholder's, follows the new title.
-        if (/^new-story(-\d+)?$/.test(story.campaignId)) {
-          await repo.setCampaignId(story.id, uniqueCampaignId(campaignIdFrom(title), takenCampaignIds().filter((x) => x !== story.campaignId)));
+        // Name an untitled story after the player's first line.
+        if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
+          const title = text.trim() ? titleFrom(text) : "A picture";
+          await repo.updateStory(story.id, { title });
+          // Its campaign ID, still the placeholder's, follows the new title.
+          if (/^new-story(-\d+)?$/.test(story.campaignId)) {
+            await repo.setCampaignId(story.id, uniqueCampaignId(campaignIdFrom(title), takenCampaignIds().filter((x) => x !== story.campaignId)));
+          }
         }
-      }
+        if (!mine()) return;
 
-      const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
-      set({ messages: [...get().messages, reply] });
-      await saveLeaf();
-      const note = activeStory()?.authorNote ?? "";
-      const written = await generate(reply, "new", get().hiddenReroll);
-      if (written) await spendNote(reply.id, note);
-      await refresh.stories();
-      if (written) await afterReply(text, written, terms);
-      else if (terms.length) await afterReply(text, null, terms);
+        const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
+        // The empty reply bubble goes again if this send ended while it was being saved.
+        const dropReply = async () => {
+          await repo.deleteMessage(reply.id);
+          if (get().activeStoryId !== story.id) return;
+          set({ messages: get().messages.filter((m) => m.id !== reply.id), allMessages: get().allMessages.filter((m) => m.id !== reply.id) });
+          await saveLeaf();
+        };
+        if (!mine()) return void (await dropReply());
+        set({ messages: [...get().messages, reply] });
+        await saveLeaf();
+        if (!mine()) return void (await dropReply());
+        const note = activeStory()?.authorNote ?? "";
+        const written = await generate(reply, "new", get().hiddenReroll);
+        if (written) await spendNote(reply.id, note);
+        await refresh.stories();
+        if (written) await afterReply(text, written, terms);
+        else if (terms.length) await afterReply(text, null, terms);
+      } catch (err) {
+        if (!isAbort(err)) set({ error: describe(err) });
+      } finally {
+        // Clear the claim only if generate() never took it over.
+        if (get().streamingId === PENDING_STREAM) set({ streamingId: null });
+      }
     },
 
     async regenerate() {
@@ -2689,6 +2821,7 @@ export const useStore = create<State>((rawSet, get) => {
     },
 
     stop() {
+      if (get().streamingId === PENDING_STREAM) pendingSendStopped = true;
       abort?.abort();
       impersonateAbort?.abort();
       backgroundAbort?.abort();

@@ -83,6 +83,111 @@ describe("hidden reroll", () => {
   });
 });
 
+describe("send races and save failures", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory();
+  });
+  afterEach(() => {
+    server.close();
+    vi.restoreAllMocks();
+  });
+
+  it("a second send while the first is still writing starts no parallel reply", async () => {
+    await Promise.all([useStore.getState().send("I open the door."), useStore.getState().send("And again?")]);
+    expect(server.requests).toHaveLength(1);
+    const msgs = useStore.getState().messages;
+    expect(msgs.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(useStore.getState().streamingId).toBe(null);
+  });
+
+  it("a story switch while the send is writing keeps the message in the story it was typed in", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const origAdd = repo.addMessage.bind(repo);
+    const spy = vi.spyOn(repo, "addMessage").mockImplementationOnce(async (...args: Parameters<Repo["addMessage"]>) => {
+      await gate;
+      return origAdd(...args);
+    });
+    const sending = useStore.getState().send("I open the door.");
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    const typedIn = useStore.getState().activeStoryId!;
+    await useStore.getState().newStory();
+    release();
+    await sending;
+    // The message is saved where it was typed; the story open now shows none of it.
+    const saved = await repo.listMessages(typedIn);
+    expect(saved.map((m) => m.role)).toContain("user");
+    expect(useStore.getState().messages.some((m) => m.role === "user")).toBe(false);
+    expect(useStore.getState().streamingId).toBe(null);
+  });
+
+  it("Stop pressed before the reply starts streaming ends the send", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const origAdd = repo.addMessage.bind(repo);
+    const spy = vi.spyOn(repo, "addMessage").mockImplementationOnce(async (...args: Parameters<Repo["addMessage"]>) => {
+      await gate;
+      return origAdd(...args);
+    });
+    const sending = useStore.getState().send("I open the door.");
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    useStore.getState().stop();
+    release();
+    await sending;
+    expect(server.requests).toHaveLength(0);
+    expect(useStore.getState().messages.map((m) => m.role)).toEqual(["user"]);
+    expect(useStore.getState().streamingId).toBe(null);
+  });
+
+  it("a story switch while the reply bubble is saved leaves the new story alone", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const origAdd = repo.addMessage.bind(repo);
+    const spy = vi.spyOn(repo, "addMessage").mockImplementation(async (...args: Parameters<Repo["addMessage"]>) => {
+      if (args[1] === "assistant" && args[2] === "") await gate;
+      return origAdd(...args);
+    });
+    const typedIn = useStore.getState().activeStoryId!;
+    const sending = useStore.getState().send("I open the door.");
+    await vi.waitFor(() => expect(spy.mock.calls.some((c) => c[1] === "assistant")).toBe(true));
+    spy.mockRestore();
+    await useStore.getState().newStory();
+    const now = useStore.getState().activeStoryId!;
+    release();
+    await sending;
+    expect(server.requests).toHaveLength(0);
+    expect(useStore.getState().messages).toEqual([]);
+    expect(await repo.getSetting(`branchLeaf:${now}`)).toBeFalsy();
+    // No empty reply is left behind in the story the message was typed in.
+    expect((await repo.listMessages(typedIn)).map((m) => m.role)).toEqual(["user"]);
+  });
+
+  it("a reply whose save fails clears the stream state and shows the error", async () => {
+    vi.spyOn(repo, "setMessageText").mockRejectedValueOnce(new Error("disk on fire"));
+    await useStore.getState().send("I open the door.");
+    const s = useStore.getState();
+    expect(s.streamingId).toBe(null);
+    expect(s.error).toBe("disk on fire");
+    expect(s.messages.map((m) => m.role)).toEqual(["user"]);
+    // The branch pointer moves back to the player's message, not the deleted bubble.
+    expect(await repo.getSetting(`branchLeaf:${s.activeStoryId}`)).toBe(s.messages[0]!.id);
+  });
+});
+
 describe("moving from the location dropdown", () => {
   let server: Awaited<ReturnType<typeof countingServer>>;
   const place = (id: string, title: string, content: string) => ({ id, type: "location" as const, title, content, activation: "current" as const, keywords: [title], priority: 0 });

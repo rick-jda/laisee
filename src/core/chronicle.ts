@@ -62,6 +62,10 @@ export type ExtractedEntry = Omit<ChronicleEntry, "id" | "storyId" | "turn" | "p
 export interface Extraction {
   entries: ExtractedEntry[];
   scene: SceneChange | null;
+  /** Titles of arcs whose next beat the pass thinks has happened: only a suggestion for the player. */
+  beatsReached?: string[];
+  /** New progress notes for tracked tropes, by title. */
+  tropes?: { title: string; progress: string }[];
 }
 
 /** One player message and the reply to it. A reply that followed another reply has no player text. */
@@ -92,6 +96,10 @@ export interface ExtractionContext {
   exchanges: Exchange[];
   /** Entries already recorded (the newest few), so the pass neither repeats nor contradicts them. */
   known: { ref: string; summary: string }[];
+  /** Narrative Arcs moving on (not held), each with the beat it's at and the next, so the pass can say when the next one happened. */
+  arcs?: { title: string; now: string; next: string }[];
+  /** Tracked tropes, each with what it's about and its progress so far, so the pass can update that. */
+  tropes?: { title: string; about: string; progress: string }[];
 }
 
 /** The prompt for the background pass that writes chronicle entries and spots scene moves. */
@@ -121,6 +129,12 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
     '  {"to":"place name","cause":"player","reason":"short reason","description":"one sentence describing the place"}',
     '  cause is "player" when the player\'s character chose to go, or "story" when another character or an event moved them.',
     "Importance: 1 minor, 2 notable, 3 changes the story's direction.",
+    ...(ctx.arcs?.length
+      ? ['- beats_reached: titles of story arcs (listed below) whose "next beat" clearly happened in these exchanges; [] if none. Be strict: hints and build-up don\'t count.']
+      : []),
+    ...(ctx.tropes?.length
+      ? ["- tropes: for tracked tropes (listed below) that moved, {\"title\":\"…\",\"progress\":\"one short sentence on where it stands now\"}; [] if none moved."]
+      : []),
   ].join("\n");
   const exchange = (x: Exchange) => [...(x.player.trim() ? [`${ctx.playerName}: ${x.player}`, ""] : []), `${ctx.characterName}: ${x.reply}`];
   const user = [
@@ -130,6 +144,8 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
     `Known locations: ${locations.join(", ") || "none"}`,
     `Other known cards: ${others.join(", ") || "none"}`,
     "",
+    ...(ctx.arcs?.length ? ["Story arcs:", ...ctx.arcs.map((a) => `- ${a.title}. Now: ${a.now} Next beat: ${a.next}`), ""] : []),
+    ...(ctx.tropes?.length ? ["Tracked tropes:", ...ctx.tropes.map((t) => `- ${t.title}: ${t.about} So far: ${t.progress || "not started"}`), ""] : []),
     ...(ctx.known.length ? ["Already in the chronicle:", ...ctx.known.map((k) => `[${k.ref}] ${k.summary}`), ""] : []),
     ...(several ? ctx.exchanges.flatMap((x, i) => [`Exchange ${i + 1}:`, ...exchange(x), ""]) : [...exchange(ctx.exchanges[0] ?? { player: "", reply: "" }), ""]),
   ]
@@ -148,7 +164,7 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
  */
 export function parseExtraction(
   text: string,
-  ctx: Pick<ExtractionContext, "cards" | "currentLocation"> & Partial<Pick<ExtractionContext, "exchanges" | "known">>,
+  ctx: Pick<ExtractionContext, "cards" | "currentLocation"> & Partial<Pick<ExtractionContext, "exchanges" | "known" | "arcs" | "tropes">>,
 ): Extraction | null {
   // If the whole answer won't parse, keep the entries list when that part is intact.
   const json = firstJson(text, "{") ?? salvageEntries(text);
@@ -207,7 +223,20 @@ export function parseExtraction(
       };
     }
   }
-  return { entries, scene };
+  const titled = (list: { title: string }[] | undefined, name: unknown) => {
+    const key = typeof name === "string" ? placeKey(name) : "";
+    return key ? list?.find((x) => placeKey(x.title) === key)?.title : undefined;
+  };
+  const beatsReached = [...new Set((Array.isArray((raw as Record<string, unknown>).beats_reached) ? ((raw as Record<string, unknown>).beats_reached as unknown[]) : []).map((t) => titled(ctx.arcs, t)).filter((t): t is string => !!t))];
+  const tropes: { title: string; progress: string }[] = [];
+  for (const t of Array.isArray((raw as Record<string, unknown>).tropes) ? ((raw as Record<string, unknown>).tropes as unknown[]) : []) {
+    if (!t || typeof t !== "object") continue;
+    const o = t as Record<string, unknown>;
+    const title = titled(ctx.tropes, o.title);
+    const progress = typeof o.progress === "string" ? o.progress.trim() : "";
+    if (title && progress && !tropes.some((x) => x.title === title)) tropes.push({ title, progress });
+  }
+  return { entries, scene, ...(beatsReached.length ? { beatsReached } : {}), ...(tropes.length ? { tropes } : {}) };
 }
 
 /** Lowercased, without a leading article: "The Lamp Room" and "lamp room" are the same place. */
@@ -344,7 +373,8 @@ export function cleanRecap(text: string): string {
   if (out.length <= RECAP_LIMIT) return out;
   // Cut at the last full sentence that fits.
   const cut = out.slice(0, RECAP_LIMIT);
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"));
+  // Latin and CJK sentence enders both; a recap cut mid-sentence reads as garbage.
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"), cut.lastIndexOf("。"), cut.lastIndexOf("！"), cut.lastIndexOf("？"));
   return end > RECAP_LIMIT / 2 ? cut.slice(0, end + 1) : clip(out, RECAP_LIMIT);
 }
 

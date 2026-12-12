@@ -236,7 +236,8 @@ export function toCardV2(character: Character, lore: NarrativeCard[]): Record<st
       ...originalBook,
       entries: lore.map((c, i) => ({
         keys: c.keywords,
-        content: c.content,
+        // Other apps have no arcs, so an arc goes out as its beats in order.
+        content: c.type === "arc" ? (c.beats ?? []).filter((b) => b.text.trim()).map((b, n) => `${n + 1}. ${b.text.trim()}`).join("\n") || c.content : c.content,
         extensions: {},
         enabled: c.activation !== "off",
         insertion_order: c.priority,

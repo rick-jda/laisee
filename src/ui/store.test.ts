@@ -377,3 +377,29 @@ describe("planning a sequel with Lacy", () => {
     expect(useStore.getState().campaign.messages.at(-1)?.content).toBe("A heist");
   });
 });
+
+describe("launch recovery", () => {
+  beforeEach(async () => {
+    // init() applies the appearance to document.documentElement; the node test
+    // environment has no document.
+    vi.stubGlobal("document", { documentElement: { dataset: {} } });
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [], activeProfileId: null, activeStoryId: null, messages: [], error: null });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("a failing character move warns instead of bricking the launch", async () => {
+    // The flag starts unset on a fresh database; make the one-time move fail.
+    await repo.setSetting("charactersUnified", "");
+    vi.spyOn(repo, "unifyCharacters").mockRejectedValueOnce(new Error("bad row"));
+    await useStore.getState().init();
+    const s = useStore.getState();
+    expect(s.ready).toBe(true);
+    expect(s.error).toContain("bad row");
+    // The move is unfinished, so the next launch tries it again.
+    expect(await repo.getSetting("charactersUnified")).toBeFalsy();
+  });
+});

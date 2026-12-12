@@ -573,6 +573,8 @@ export interface SequelDraft {
 }
 
 let abort: AbortController | null = null;
+/** The running background pass (thoughts, choices, chronicle, recap), for Stop to reach. */
+let backgroundAbort: AbortController | null = null;
 /** Bumped to stop the sequel autofill (stop, cancel, or a new run). */
 let sequelRun = 0;
 let sequelSubjectsNow: SequelSubject[] = [];
@@ -1008,15 +1010,24 @@ export const useStore = create<State>((rawSet, get) => {
   async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) return "";
+    // Stop reaches background passes too: an aborted pass answers with what it
+    // got, or nothing — the same contract as a server that stops a run-on
+    // answer partway, which every caller already handles. Concurrent passes are
+    // rare; Stop reaches the most recent one.
+    const ctl = new AbortController();
+    backgroundAbort = ctl;
     let out = "";
     try {
       // Background passes (chronicle, mood, recap) skip the story samplers:
       // DRY, XTC and stop words can break their short structured answers.
-      for await (const piece of streamChat({ ...profile, maxTokens, temperature, samplers: undefined }, turns, { fetch: httpFetch, json })) out += piece;
+      for await (const piece of streamChat({ ...profile, maxTokens, temperature, samplers: undefined }, turns, { fetch: httpFetch, json, signal: ctl.signal })) out += piece;
     } catch (err) {
+      if (isAbort(err)) return out;
       // A server can stop a run-on answer partway (Ollama: "token repeat limit
       // reached"); what came before the stop is often still usable.
       if (!out.trim()) throw err;
+    } finally {
+      if (backgroundAbort === ctl) backgroundAbort = null;
     }
     return out;
   }
@@ -1601,9 +1612,17 @@ export const useStore = create<State>((rawSet, get) => {
       try {
         const repo = await getRepo();
         // Personas and NPC cards became characters; move them over once, before anything reads stories.
+        // A failure here must not brick every later launch: the flag is set only
+        // after success, so the move retries on the next launch (it is
+        // crash-convergent), and meanwhile the app opens with a named error
+        // instead of failing every boot behind a generic database message.
         if (!(await repo.getSetting(CHARACTERS_UNIFIED))) {
-          await repo.unifyCharacters();
-          await repo.setSetting(CHARACTERS_UNIFIED, "1");
+          try {
+            await repo.unifyCharacters();
+            await repo.setSetting(CHARACTERS_UNIFIED, "1");
+          } catch (err) {
+            set({ error: `Character move didn't finish — it will retry on the next launch: ${describe(err)}` });
+          }
         } else await repo.unifyCharacters(false);
         // Stories from before campaign IDs get one made from their title.
         await repo.ensureCampaignIds();
@@ -2665,6 +2684,7 @@ export const useStore = create<State>((rawSet, get) => {
     stop() {
       abort?.abort();
       impersonateAbort?.abort();
+      backgroundAbort?.abort();
     },
 
     async campaignSend(text) {

@@ -168,6 +168,27 @@ describe("buildPrompt", () => {
     expect(tiny.totalTokens).toBeLessThanOrEqual(tiny.budget);
   });
 
+  it("keeps a truncated newest message when one message alone exceeds the budget", () => {
+    const huge = `HEAD${"x".repeat(2000)}TAIL`;
+    const history = [
+      { role: "user" as const, content: "early message" },
+      { role: "assistant" as const, content: "early reply" },
+      { role: "user" as const, content: huge },
+    ];
+    const full = buildPrompt(base({ history: [{ role: "user" as const, content: "x" }] }));
+    const fixed = full.totalTokens - full.sections.find((s) => s.name.startsWith("Chat history"))!.tokens;
+    // A budget none of the history fits into whole: the newest message must
+    // survive in truncated form instead of dropping the whole conversation.
+    const r = buildPrompt(base({ history, contextSize: fixed + 100 + 500 }));
+    expect(r.historyIncluded).toBe(1);
+    const last = r.turns.at(-1)!;
+    expect(last.content).toContain("TAIL");
+    expect(last.content).not.toContain("HEAD");
+    expect(last.content.length).toBeLessThan(huge.length);
+    expect(r.turns.map((t) => t.content).join("\n")).not.toContain("early message");
+    expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
+  });
+
   it("reports where the model's memory of the chat starts", () => {
     const history = Array.from({ length: 10 }, (_, i) => ({
       role: (i % 2 ? "assistant" : "user") as "user" | "assistant",

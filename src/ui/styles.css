@@ -1557,3 +1557,6 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .relationship-log-entry { border-left: 2px solid var(--border); padding-left: 12px; }
 .relationship-log-who { font-size: 0.8em; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.04em; }
 .relationship-log-entry p { margin: 2px 0 0; white-space: pre-wrap; }
+.theater-nudge { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.9em; }
+.theater-nudge span { flex: 1; }
+.auto-stop-input { width: 3.5em; margin: 0 4px; }

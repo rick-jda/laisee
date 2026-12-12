@@ -1,12 +1,13 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { RELATIONSHIP_HEATS, type RelationshipHeat } from "../../core/relationship";
-import { visibleText } from "../../core/thoughts";
+import { isPlayersThought } from "../../core/thoughts";
 import { stageText, type StageText } from "../../core/voices";
 import { messageText, rawMessageText } from "../../db/repo";
 import { lastOfRole } from "../forms";
 import { useStore } from "../store";
+import { DeleteButton } from "./DeleteButton";
 import { SendIcon, StopIcon } from "./Icons";
 
 const HEAT_LABELS: Record<RelationshipHeat, string> = {
@@ -26,7 +27,10 @@ const HEAT_TITLES: Record<RelationshipHeat, string> = {
  * (only when there is any), the player's prompt box at the bottom. The reply
  * is split into the two voices by core/voices — quoted spans are dialogue, the
  * prose around them is narration — and the thoughts block, when turned on,
- * sits with the lover's lines. The Log button opens the branch's full history.
+ * sits with the lover's lines (blurred until tapped in spoiler mode). Under
+ * the newest reply sit its versions, Reroll, Continue, Edit and Delete; the
+ * Log button opens the branch's full history, where any message can be
+ * edited or deleted.
  */
 export function RelationshipView() {
   const messages = useStore((s) => s.messages);
@@ -37,10 +41,13 @@ export function RelationshipView() {
   const thoughtsOn = useStore((s) => s.thoughtsOn);
   const thoughtsSpoiler = useStore((s) => s.thoughtsSpoiler);
   const relationshipHeat = useStore((s) => s.relationshipHeat);
-  const { send, stop, setLayout } = useStore.getState();
+  const { send, stop, setLayout, setThoughts, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
 
   const [draft, setDraft] = useState("");
   const [logOpen, setLogOpen] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const busy = !!streamingId;
 
   const character = story ? storyCharacter(story.characterId, characters) : null;
   const charName = character?.name ?? "Character";
@@ -54,6 +61,53 @@ export function RelationshipView() {
     // The raw text: messageText would already have dropped the thoughts block.
     return stageText(fillMacros(rawMessageText(lastReply), { char: charName, user: persona?.name ?? "you" }));
   }, [lastReply, charName, persona?.name]);
+
+  // The player's own thoughts aren't the model's to write, as in the Thoughts strip.
+  const thought = stage.thought && persona && isPlayersThought(stage.thought, persona.name) ? null : stage.thought;
+  const writing = !!lastReply && lastReply.id === streamingId;
+  // Each new thought starts hidden again in spoiler mode.
+  const thoughtKey = `${lastReply?.id}:${lastReply?.activeSwipe}:${thought?.text ?? ""}`;
+  useEffect(() => setRevealed(false), [thoughtKey]);
+  const veiled = thoughtsSpoiler && !revealed && !writing;
+
+  // Escape closes the log (or the edit box open in it).
+  useEffect(() => {
+    if (!logOpen) return;
+    const onEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (editing) setEditing(null);
+      else setLogOpen(false);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [logOpen, editing]);
+
+  const lastIndex = messages.length - 1;
+  const replyIsLast = !!lastReply && messages[lastIndex]?.id === lastReply.id;
+
+  const saveEdit = () => {
+    if (!editing) return;
+    void editMessage(editing.id, editing.text);
+    setEditing(null);
+  };
+
+  const editBox = (
+    <div className="edit-box">
+      <textarea
+        autoFocus
+        value={editing?.text ?? ""}
+        onChange={(e) => editing && setEditing({ id: editing.id, text: e.target.value })}
+        rows={Math.min(12, Math.max(3, (editing?.text ?? "").split("\n").length + 1))}
+        aria-label="Edit message"
+      />
+      <div className="row">
+        <button className="primary" onClick={saveEdit}>
+          Save
+        </button>
+        <button onClick={() => setEditing(null)}>Cancel</button>
+      </div>
+    </div>
+  );
 
   const submit = () => {
     const t = draft.trim();
@@ -72,9 +126,22 @@ export function RelationshipView() {
   return (
     <div className="relationship">
       <div className="relationship-bar">
-        <button className="ghost" onClick={() => setLogOpen((v) => !v)} aria-pressed={logOpen} title="The whole history of this branch">
+        <button className="ghost" onClick={() => {
+            setEditing(null);
+            setLogOpen((v) => !v);
+          }} aria-pressed={logOpen} title="The whole history of this branch">
           Log
         </button>
+        {thoughtsOn && (
+          <button
+            className={`small-btn ${thoughtsSpoiler ? "on" : ""}`}
+            aria-pressed={thoughtsSpoiler}
+            onClick={() => void setThoughts({ spoiler: !thoughtsSpoiler })}
+            title="Spoiler mode: blur the thoughts until you tap them"
+          >
+            Blur
+          </button>
+        )}
         <div className="segmented" role="radiogroup" aria-label="Heat">
           {RELATIONSHIP_HEATS.map((h) => (
             <button
@@ -95,6 +162,8 @@ export function RelationshipView() {
           <div className="relationship-empty">
             <p>Write the opening line below to begin.</p>
           </div>
+        ) : editing && !logOpen ? (
+          editBox
         ) : (
           <>
             <section className="relationship-lover" aria-label={`${charName}'s lines`}>
@@ -103,13 +172,23 @@ export function RelationshipView() {
                   {seg.text}
                 </p>
               ))}
-              {thoughtsOn && stage.thought && (thoughtsSpoiler ? (
-                <details className="lover-thought">
-                  <summary>Thoughts{stage.thought.mood ? ` — ${stage.thought.mood}` : ""}</summary>
-                  <p>{stage.thought.text}</p>
-                </details>
+              {thoughtsOn && thought && (veiled ? (
+                <button className="thoughts-veil lover-thought" onClick={() => setRevealed(true)} aria-label="Show thoughts">
+                  <span className="blurred" aria-hidden>
+                    {thought.text}
+                  </span>
+                  <span className="veil-hint">Tap to reveal</span>
+                </button>
               ) : (
-                <p className="lover-thought">{stage.thought.text}</p>
+                <p
+                  className="lover-thought"
+                  onClick={thoughtsSpoiler ? () => setRevealed(false) : undefined}
+                  title={thoughtsSpoiler ? "Tap to hide again" : undefined}
+                >
+                  {thought.mood && <span className="lover-thought-mood">{thought.mood}: </span>}
+                  {thought.text}
+                  {thought.cut && "…"}
+                </p>
               ))}
             </section>
             {stage.narrator.length > 0 && (
@@ -118,6 +197,43 @@ export function RelationshipView() {
                   <p key={i}>{seg.text}</p>
                 ))}
               </section>
+            )}
+            {writing && !stage.lover.length && !stage.narrator.length && <p className="typing">…</p>}
+            {lastReply && !writing && (
+              <div className="msg-tools relationship-tools">
+                {(lastReply.swipes.length > 1 || replyIsLast) && (
+                  <span className="swipes">
+                    <button className="ghost" disabled={busy || lastReply.activeSwipe === 0} onClick={() => void swipe(lastReply.id, -1)} aria-label="Previous version">
+                      ‹
+                    </button>
+                    <span className="muted small">
+                      {lastReply.activeSwipe + 1} / {lastReply.swipes.length}
+                    </span>
+                    <button
+                      className="ghost"
+                      disabled={busy || (lastReply.activeSwipe === lastReply.swipes.length - 1 && !(replyIsLast && lastIndex > 0))}
+                      onClick={() => void swipe(lastReply.id, 1)}
+                      aria-label={lastReply.activeSwipe === lastReply.swipes.length - 1 ? "Write another version" : "Next version"}
+                    >
+                      ›
+                    </button>
+                  </span>
+                )}
+                {replyIsLast && lastIndex > 0 && (
+                  <>
+                    <button className="ghost" disabled={busy} onClick={() => void regenerate()}>
+                      Reroll
+                    </button>
+                    <button className="ghost" disabled={busy} onClick={() => void continueReply()}>
+                      Continue
+                    </button>
+                  </>
+                )}
+                <button className="ghost" disabled={busy} onClick={() => setEditing({ id: lastReply.id, text: messageText(lastReply) })}>
+                  Edit
+                </button>
+                <DeleteButton disabled={busy} onDelete={() => void deleteMessage(lastReply.id)} />
+              </div>
             )}
           </>
         )}
@@ -158,7 +274,7 @@ export function RelationshipView() {
         <div className="relationship-log" role="dialog" aria-label="Story log">
           <div className="relationship-log-head">
             <strong>Story log</strong>
-            <button className="ghost" onClick={() => setLogOpen(false)}>
+            <button className="ghost" onClick={() => setLogOpen(false)} title="Close (Esc)">
               Close
             </button>
           </div>
@@ -167,7 +283,21 @@ export function RelationshipView() {
               <span className="relationship-log-who">
                 {m.role === "user" ? persona?.name ?? "You" : character && isNarrator(character.id) ? "Narrator" : charName}
               </span>
-              <p>{visibleText(messageText(m))}</p>
+              {editing?.id === m.id ? (
+                editBox
+              ) : (
+                <>
+                  <p>{fillMacros(messageText(m), { char: charName, user: persona?.name ?? "you" })}</p>
+                  {m.id !== streamingId && (
+                    <div className="msg-tools">
+                      <button className="ghost" disabled={busy} onClick={() => setEditing({ id: m.id, text: messageText(m) })}>
+                        Edit
+                      </button>
+                      <DeleteButton disabled={busy} onDelete={() => void deleteMessage(m.id)} />
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           ))}
         </div>

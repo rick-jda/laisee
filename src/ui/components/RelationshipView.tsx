@@ -2,9 +2,9 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { RELATIONSHIP_HEATS, type RelationshipHeat } from "../../core/relationship";
-import { splitReply, visibleText, type Thought } from "../../core/thoughts";
-import { splitVoices, type VoiceSegment } from "../../core/voices";
-import { messageText } from "../../db/repo";
+import { visibleText } from "../../core/thoughts";
+import { stageText, type StageText } from "../../core/voices";
+import { messageText, rawMessageText } from "../../db/repo";
 import { lastOfRole } from "../forms";
 import { useStore } from "../store";
 import { SendIcon, StopIcon } from "./Icons";
@@ -49,17 +49,10 @@ export function RelationshipView() {
   // The newest reply, split into the two voices it is written in. While it
   // streams, the message's identity changes with every repaint and this
   // recomputes with it — the boxes fill as the words arrive.
-  const stage = useMemo(() => {
-    const empty = { lover: [] as VoiceSegment[], narrator: [] as VoiceSegment[], thought: null as Thought | null };
-    if (!lastReply) return empty;
-    const raw = fillMacros(messageText(lastReply), { char: charName, user: persona?.name ?? "you" });
-    const parsed = splitReply(raw);
-    const segs = splitVoices(parsed.text);
-    return {
-      lover: segs.filter((s) => s.voice === "lover"),
-      narrator: segs.filter((s) => s.voice === "narrator"),
-      thought: parsed.thought,
-    };
+  const stage = useMemo((): StageText => {
+    if (!lastReply) return { lover: [], narrator: [], thought: null };
+    // The raw text: messageText would already have dropped the thoughts block.
+    return stageText(fillMacros(rawMessageText(lastReply), { char: charName, user: persona?.name ?? "you" }));
   }, [lastReply, charName, persona?.name]);
 
   const submit = () => {

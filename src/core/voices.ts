@@ -10,6 +10,8 @@
  * core/thoughts' splitReply before this runs.
  */
 
+import { splitReply, type Thought } from "./thoughts";
+
 export type Voice = "lover" | "narrator";
 
 export interface VoiceSegment {
@@ -50,4 +52,26 @@ export function splitVoices(text: string): VoiceSegment[] {
   }
   push(start, text.length);
   return out;
+}
+
+/** What the tête-à-tête stage shows for one reply: the lover's lines, the narration, and the thought. */
+export interface StageText {
+  lover: VoiceSegment[];
+  narrator: VoiceSegment[];
+  thought: Thought | null;
+}
+
+/**
+ * Splits a reply's stored text (thoughts block and tags still in it, as
+ * rawMessageText gives it) into what the stage shows. Pass the raw text: the
+ * thought is read from the block here, so already-cleaned text has none.
+ */
+export function stageText(raw: string): StageText {
+  const parsed = splitReply(raw);
+  const segs = splitVoices(parsed.text);
+  return {
+    lover: segs.filter((s) => s.voice === "lover"),
+    narrator: segs.filter((s) => s.voice === "narrator"),
+    thought: parsed.thought,
+  };
 }

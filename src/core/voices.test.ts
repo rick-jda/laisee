@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { splitVoices } from "./voices";
+import { splitVoices, stageText } from "./voices";
+import { visibleText } from "./thoughts";
 
 describe("splitVoices", () => {
   it("returns prose as one narrator segment", () => {
@@ -73,5 +74,21 @@ describe("splitVoices", () => {
   it("drops whitespace-only fragments and returns nothing for nothing", () => {
     expect(splitVoices("")).toEqual([]);
     expect(splitVoices("   \n  ")).toEqual([]);
+  });
+});
+
+describe("stageText", () => {
+  const raw = 'He smiles. "You came."\n<laisee-inner>\nwho: Ash\nmood: shy\nthoughts: She came back.\n</laisee-inner>';
+
+  it("reads the thought from the raw reply and splits the rest into the two voices", () => {
+    const s = stageText(raw);
+    expect(s.lover).toEqual([{ voice: "lover", text: '"You came."' }]);
+    expect(s.narrator).toEqual([{ voice: "narrator", text: "He smiles." }]);
+    expect(s.thought?.text).toBe("She came back.");
+    expect(s.thought?.who).toBe("Ash");
+  });
+
+  it("finds no thought in text that was already cleaned, so the stage must get the raw text", () => {
+    expect(stageText(visibleText(raw)).thought).toBeNull();
   });
 });

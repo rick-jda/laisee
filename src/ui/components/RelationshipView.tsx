@@ -51,8 +51,9 @@ export function RelationshipView() {
   const relationshipHeat = useStore((s) => s.relationshipHeat);
   const theater = useStore((s) => s.theater);
   const theaterUserDraft = useStore((s) => s.theaterUserDraft);
+  const theaterNudge = useStore((s) => s.theaterNudge);
   const impersonating = useStore((s) => s.impersonating);
-  const { send, stop, setLayout, setThoughts, swipe, regenerate, continueReply, editMessage, deleteMessage, toggleTheater } = useStore.getState();
+  const { send, stop, setLayout, setThoughts, swipe, regenerate, continueReply, editMessage, deleteMessage, toggleTheater, dismissTheaterNudge } = useStore.getState();
 
   const [draft, setDraft] = useState("");
   const [logOpen, setLogOpen] = useState(false);
@@ -117,6 +118,15 @@ export function RelationshipView() {
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
   }, [logOpen, editing]);
+
+  // A takeover mid-typewriter lands whatever had been typed as an editable
+  // draft: you interrupted a sentence, you get to finish or delete it.
+  useEffect(() => {
+    if (!theater && theaterUserDraft) {
+      setDraft((d) => (d.trim() ? d : theaterUserDraft));
+      useStore.getState().clearTheaterUserDraft();
+    }
+  }, [theater, theaterUserDraft]);
 
   const lastIndex = messages.length - 1;
   const replyIsLast = !!lastReply && messages[lastIndex]?.id === lastReply.id;
@@ -299,6 +309,13 @@ export function RelationshipView() {
           </>
         )}
       </div>
+      {theaterNudge && theater && (
+        <div className="theater-nudge" role="status">
+          <span>Theater's been running a while — pause?</span>
+          <button className="ghost" onClick={() => toggleTheater()}>Pause</button>
+          <button className="ghost" onClick={() => dismissTheaterNudge()}>Dismiss</button>
+        </div>
+      )}
       <footer className="composer">
         <div className="composer-box">
           <div className="composer-message-wrap">

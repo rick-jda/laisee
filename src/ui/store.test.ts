@@ -728,7 +728,7 @@ describe("theater auto-play", () => {
       temperature: 0.8,
     };
     await repo.ensureNarrator();
-    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false });
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, theater: false, theaterUserDraft: "", theaterNudge: false, theaterAutoStop: "off" });
     await useStore.getState().newStory();
   });
   afterEach(() => server.close());
@@ -797,5 +797,28 @@ describe("theater auto-play", () => {
     await useStore.getState().send("a line typed by hand");
     expect(requests.length).toBe(before);
     expect(useStore.getState().messages.filter((m) => m.role === "user")).toHaveLength(0);
+  });
+
+  it("a takeover keeps what had been typed as an editable draft", async () => {
+    // The spec's promise: you interrupted a sentence, you get to finish or
+    // delete it, not lose it. The store's half: stop() retires the run and
+    // leaves the typed draft for the view to pick up into the composer.
+    useStore.setState({ theater: true, theaterUserDraft: "half a sentence—" });
+    useStore.getState().stop();
+    expect(useStore.getState().theater).toBe(false);
+    expect(useStore.getState().theaterUserDraft).toBe("half a sentence—");
+    useStore.getState().clearTheaterUserDraft();
+    expect(useStore.getState().theaterUserDraft).toBe("");
+  });
+
+  it("auto-stop ends the run cleanly at the configured count", async () => {
+    useStore.setState({ theaterAutoStop: "2" });
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(userTurns().length).toBeGreaterThanOrEqual(2), { timeout: 8000 });
+    await vi.waitFor(() => expect(useStore.getState().theater).toBe(false), { timeout: 8000 });
+    await settle();
+    const count = requests.length;
+    await settle();
+    expect(requests.length).toBe(count);
   });
 });

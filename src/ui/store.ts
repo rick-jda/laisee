@@ -922,11 +922,19 @@ export const useStore = create<State>((rawSet, get) => {
   async function theaterLoop(run: number) {
     const startStory = get().activeStoryId;
     const alive = () => get().theater && theaterRun === run && get().activeStoryId === startStory;
-    const dropReply = async (id: string) => {
+    const dropReply = async (id: string, storyId: string) => {
       const repo = await getRepo();
       await repo.deleteMessage(id);
       set({ messages: get().messages.filter((m) => m.id !== id), allMessages: get().allMessages.filter((m) => m.id !== id) });
-      await saveLeaf();
+      // As generate()'s rollback: re-point the branch only while this story is
+      // the one on show, and never let a failed pointer save take the run down.
+      if (get().activeStoryId === storyId) {
+        try {
+          await saveLeaf();
+        } catch {
+          // The database is misbehaving; the deleted bubble is what matters.
+        }
+      }
     };
     try {
       while (alive()) {
@@ -937,13 +945,13 @@ export const useStore = create<State>((rawSet, get) => {
         const lastUser = [...get().messages].reverse().find((m) => m.role === "user");
         const reply = await repo.addMessage(story.id, "assistant", "", lastUser?.id ?? null);
         if (!alive()) {
-          await dropReply(reply.id);
+          await dropReply(reply.id, story.id);
           break;
         }
         set({ messages: [...get().messages, reply], error: null });
         await saveLeaf();
         if (!alive()) {
-          await dropReply(reply.id);
+          await dropReply(reply.id, story.id);
           break;
         }
         const written = await generate(reply, "new");
@@ -2651,6 +2659,10 @@ export const useStore = create<State>((rawSet, get) => {
       const { activeProfileId, profiles, streamingId } = get();
       const profile = profiles.find((p) => p.id === activeProfileId);
       if (streamingId) return;
+      // Theater drives the composer: a hand-typed send landing between turns
+      // would race the loop with a second writer. The UI locks the box; this
+      // is the contract underneath it.
+      if (get().theater) return;
       if (!profile?.model) {
         set({ error: profile ? "Pick a model in Settings first." : "Connect a model first.", view: { name: "settings" } });
         return;

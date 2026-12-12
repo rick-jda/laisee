@@ -787,4 +787,15 @@ describe("theater auto-play", () => {
     // The failed call is the only one: the loop disengages instead of retrying.
     expect(requests.length).toBe(1);
   });
+
+  it("ignores a hand-typed send while Theater drives", async () => {
+    // The guard, not the disabled button, is the contract: a draft left over
+    // from before the toggle must not race the loop when it fires between
+    // turns (streamingId null, theater on).
+    useStore.setState({ theater: true });
+    const before = requests.length;
+    await useStore.getState().send("a line typed by hand");
+    expect(requests.length).toBe(before);
+    expect(useStore.getState().messages.filter((m) => m.role === "user")).toHaveLength(0);
+  });
 });

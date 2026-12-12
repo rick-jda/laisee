@@ -89,7 +89,10 @@ export function RelationshipView() {
   const replyIsLast = !!lastReply && messages[lastIndex]?.id === lastReply.id;
 
   const saveEdit = () => {
-    if (!editing) return;
+    // Theater drives the stage: an edit box opened before the toggle must not
+    // save underneath a running loop. The disabled buttons are the UI half of
+    // this; the guard is the other.
+    if (!editing || busy) return;
     void editMessage(editing.id, editing.text);
     setEditing(null);
   };
@@ -104,7 +107,7 @@ export function RelationshipView() {
         aria-label="Edit message"
       />
       <div className="row">
-        <button className="primary" onClick={saveEdit}>
+        <button className="primary" disabled={busy} onClick={saveEdit}>
           Save
         </button>
         <button onClick={() => setEditing(null)}>Cancel</button>
@@ -114,7 +117,7 @@ export function RelationshipView() {
 
   const submit = () => {
     const t = draft.trim();
-    if (!t || streamingId || !story) return;
+    if (!t || theater || streamingId || !story) return;
     setDraft("");
     void send(t);
   };
@@ -272,7 +275,7 @@ export function RelationshipView() {
                 <button
                   className="icon-btn composer-icon composer-send"
                   onClick={submit}
-                  disabled={!draft.trim()}
+                  disabled={!draft.trim() || theater}
                   title="Send (Enter)"
                   aria-label="Send"
                 >

@@ -166,33 +166,39 @@ export function RelationshipView() {
           editBox
         ) : (
           <>
+            {(stage.lover.length > 0 || (thoughtsOn && thought)) && (
             <section className="relationship-lover" aria-label={`${charName}'s lines`}>
+              <span className="box-name">{charName}</span>
               {stage.lover.map((seg, i) => (
                 <p className="lover-line" key={i}>
                   {seg.text}
                 </p>
               ))}
               {thoughtsOn && thought && (veiled ? (
-                <button className="thoughts-veil lover-thought" onClick={() => setRevealed(true)} aria-label="Show thoughts">
+                <button className="thoughts-veil lover-thought-box" onClick={() => setRevealed(true)} aria-label="Show thoughts">
                   <span className="blurred" aria-hidden>
                     {thought.text}
                   </span>
                   <span className="veil-hint">Tap to reveal</span>
                 </button>
               ) : (
-                <p
-                  className="lover-thought"
+                <div
+                  className="lover-thought-box"
                   onClick={thoughtsSpoiler ? () => setRevealed(false) : undefined}
                   title={thoughtsSpoiler ? "Tap to hide again" : undefined}
                 >
-                  {thought.mood && <span className="lover-thought-mood">{thought.mood}: </span>}
-                  {thought.text}
-                  {thought.cut && "…"}
-                </p>
+                  {thought.mood && <span className="lover-thought-mood">{thought.mood}</span>}
+                  <p className="lover-thought-text">
+                    {thought.text}
+                    {thought.cut && "…"}
+                  </p>
+                </div>
               ))}
             </section>
+            )}
             {stage.narrator.length > 0 && (
               <section className="relationship-narrator" aria-label="Narration">
+                <span className="box-name">Narrator</span>
                 {stage.narrator.map((seg, i) => (
                   <p key={i}>{seg.text}</p>
                 ))}

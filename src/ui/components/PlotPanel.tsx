@@ -95,14 +95,16 @@ function ArcBlock({ arc }: { arc: NarrativeCard }) {
             </div>
           )}
           <div className="arc-actions">
-            <button
-              className="small-btn"
-              disabled={!next}
-              title={next ? "The story has reached the next beat: steer toward the one after it" : "This is the last beat"}
-              onClick={() => next && void setArcBeat(arc.id, next.id)}
-            >
-              Beat reached
-            </button>
+            {!suggested && (
+              <button
+                className="small-btn"
+                disabled={!next}
+                title={next ? "The story has reached the next beat: steer toward the one after it" : "This is the last beat"}
+                onClick={() => next && void setArcBeat(arc.id, next.id)}
+              >
+                Beat reached
+              </button>
+            )}
             {prev && (
               <button className="small-btn" title="Go back a beat" onClick={() => void setArcBeat(arc.id, prev.id)}>
                 Back

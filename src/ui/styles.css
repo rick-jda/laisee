@@ -1507,7 +1507,8 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .beat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .beat-num { font-size: 12.5px; font-weight: 600; }
 .target-row { display: flex; align-items: center; gap: 6px; }
-.target-row select { flex: 1; min-width: 0; }
+.target-row { min-width: 0; }
+.target-row select { flex: 1 1 0; width: 0; min-width: 0; }
 .targets-field > .small-btn { align-self: flex-start; }
 .arc-block h3 .link { font: inherit; color: inherit; }
 .arc-strip { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; align-items: center; }
@@ -1533,3 +1534,4 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .trope-mode.full { background: color-mix(in srgb, var(--ok) 25%, var(--panel)); }
 .trope-mode.waiting { opacity: 0.75; }
 .pin.on { border-color: var(--ok); }
+.targets-field { overflow: hidden; padding: 3px; margin: -3px; }

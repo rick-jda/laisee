@@ -36,6 +36,10 @@ export function ToneMoodBar() {
   // Your character in the Form they're in now, so the mood readout finds that Form's faces.
   const persona = usePlayerForms().player ?? undefined;
   const { setTone, setMood } = useStore.getState();
+  // In tête-à-tête mode the staging layer owns the visual state (core/staging):
+  // mood and Form switching are the check's decision there, not the player's,
+  // so the bar keeps its Tone field and nothing else.
+  const relationship = useStore((s) => s.chatMode === "relationship");
   const [pickedId, setPickedId] = useState<string | null>(null);
 
   // A new story starts again from whoever was talked to last.
@@ -96,7 +100,7 @@ export function ToneMoodBar() {
   );
 
   return (
-    <div className="tone-mood" role="group" aria-label="Tone and mood">
+    <div className="tone-mood" role="group" aria-label={relationship ? "Tone" : "Tone and mood"}>
       <label className="tm-field">
         <span className="tm-label">Tone</span>
         <WriteInSelect
@@ -110,6 +114,7 @@ export function ToneMoodBar() {
           onChange={(v) => void setTone(v)}
         />
       </label>
+      {!relationship && (
       <span className="tm-moods">
         <FormSwitcher storyId={story.id} picks={story.forms} />
         <span className="tm-label">Mood</span>
@@ -156,6 +161,7 @@ export function ToneMoodBar() {
           </>
         )}
       </span>
+      )}
     </div>
   );
 }

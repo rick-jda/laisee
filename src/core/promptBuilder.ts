@@ -439,7 +439,8 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
 
   const left = budget - sum(sections) - noteTokens;
   let kept = fitNewest(history, left - exampleTokens, count);
-  const withExamples = Boolean(examples) && kept.length === history.length;
+  // Examples go only when the whole history fits as written: never at the cost of the newest message's words.
+  const withExamples = Boolean(examples) && kept.length === history.length && kept.at(-1)?.content === history.at(-1)?.content;
   if (!withExamples) kept = fitNewest(history, left, count);
   if (withExamples) {
     blocks.push(examples);

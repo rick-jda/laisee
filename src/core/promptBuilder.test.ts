@@ -189,6 +189,17 @@ describe("buildPrompt", () => {
     expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
   });
 
+  it("drops example dialogue before cutting the only message short", () => {
+    const huge = `HEAD${"x".repeat(2000)}TAIL`;
+    const full = buildPrompt(base({ history: [{ role: "user" as const, content: "x" }] }));
+    expect(full.exampleDialogueIncluded).toBe(true);
+    const fixed = full.totalTokens - full.sections.find((s) => s.name.startsWith("Chat history"))!.tokens;
+    const r = buildPrompt(base({ history: [{ role: "user" as const, content: huge }], contextSize: fixed + 100 + 500 }));
+    expect(r.exampleDialogueIncluded).toBe(false);
+    expect(r.turns.at(-1)!.content).toContain("TAIL");
+    expect(r.totalTokens).toBeLessThanOrEqual(r.budget);
+  });
+
   it("reports where the model's memory of the chat starts", () => {
     const history = Array.from({ length: 10 }, (_, i) => ({
       role: (i % 2 ? "assistant" : "user") as "user" | "assistant",

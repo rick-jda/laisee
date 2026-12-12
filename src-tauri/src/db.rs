@@ -38,7 +38,11 @@ fn pool<R: Runtime>(app: &AppHandle<R>) -> Result<SqlitePool, String> {
     let dir = app.path().app_config_dir().map_err(|err| err.to_string())?;
     let options = SqliteConnectOptions::new()
         .filename(dir.join(crate::legacy::DB_FILE))
-        .busy_timeout(Duration::from_secs(10));
+        .busy_timeout(Duration::from_secs(10))
+        // sqlx turns foreign keys on for every connection by default, and the
+        // plugin's own pool (from the sqlite: URL) gets that default too. Said
+        // here so the migrations' ON DELETE rules are known to be in force.
+        .foreign_keys(true);
     // connect_lazy does no I/O, so nothing waits on the lock but this setup.
     let pool = SqlitePoolOptions::new().max_connections(1).connect_lazy_with(options);
     *guard = Some(pool.clone());
@@ -64,4 +68,25 @@ pub async fn db_transaction<R: Runtime>(app: AppHandle<R>, statements: Vec<State
     }
     tx.commit().await.map_err(|err| err.to_string())?;
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use sqlx::sqlite::SqliteConnectOptions;
+    use sqlx::{ConnectOptions, Connection, Row};
+
+    /// The plugin opens `sqlite:laisee.db` with sqlx's defaults; this checks
+    /// those defaults still enforce foreign keys after a sqlx upgrade.
+    #[test]
+    fn plugin_connections_enforce_foreign_keys() {
+        let path = std::env::temp_dir().join(format!("laisee-fk-{}.db", std::process::id()));
+        let url = format!("sqlite:{}?mode=rwc", path.display());
+        tauri::async_runtime::block_on(async {
+            let options: SqliteConnectOptions = url.parse().unwrap();
+            let mut conn = options.connect().await.unwrap();
+            let on: i64 = sqlx::query("PRAGMA foreign_keys").fetch_one(&mut conn).await.unwrap().get(0);
+            assert_eq!(on, 1);
+            conn.close().await.unwrap();
+        });
+        let _ = std::fs::remove_file(&path);
+    }
 }

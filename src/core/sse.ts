@@ -5,22 +5,33 @@
 export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "";
+  // Text not yet ending in a line break, and the lines of the event being read.
+  let pending = "";
+  let event: string[] = [];
   let finished = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
-      // Normalise line endings so events always end with a blank line "\n\n".
-      buffer = buffer.replace(/\r\n?/g, "\n");
-      let end: number;
-      while ((end = buffer.indexOf("\n\n")) !== -1) {
-        const data = eventData(buffer.slice(0, end));
-        buffer = buffer.slice(end + 2);
-        if (data !== null) yield data;
+      pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // Lines end in \n, \r\n or \r. Each complete line is read once; a \r at the very
+      // end waits for the next chunk, which may start with the \n that belongs to it.
+      let from = 0;
+      const re = /\r\n|\n|\r(?!$)/g;
+      for (let m = re.exec(pending); m; m = re.exec(pending)) {
+        const line = pending.slice(from, m.index);
+        from = m.index + m[0].length;
+        if (line === "") {
+          const data = eventData(event);
+          event = [];
+          if (data !== null) yield data;
+        } else event.push(line);
       }
+      pending = pending.slice(from);
       if (done) {
-        const data = eventData(buffer);
+        // The stream ended: whatever is left (a last line with no break, a lone \r) closes the event.
+        const last = pending.replace(/\r$/, "");
+        if (last) event.push(last);
+        const data = eventData(event);
         if (data !== null) yield data;
         finished = true;
         return;
@@ -33,10 +44,9 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
   }
 }
 
-function eventData(block: string): string | null {
-  const lines = block
-    .split("\n")
+function eventData(lines: string[]): string | null {
+  const data = lines
     .filter((line) => line.startsWith("data:"))
     .map((line) => line.slice(5).replace(/^ /, ""));
-  return lines.length ? lines.join("\n") : null;
+  return data.length ? data.join("\n") : null;
 }

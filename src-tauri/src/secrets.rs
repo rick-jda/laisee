@@ -3,7 +3,19 @@
 //! the database, so they can't end up in an export, a backup of laisee.db or a
 //! log. Errors never include the key itself.
 
+use std::sync::{Mutex, MutexGuard};
+
 use keyring::{Entry, Error};
+
+/// Keychain reads and writes take turns. Reading a key saved before the rename
+/// moves it (read old, save new, delete old), and clearing a key deletes both;
+/// interleaved, a read could save a key back just after it was cleared.
+static KEYCHAIN: Mutex<()> = Mutex::new(());
+
+fn keychain_turn() -> MutexGuard<'static, ()> {
+    // A panic while holding the lock leaves nothing half-done worth refusing over.
+    KEYCHAIN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Keychain service name; each connection profile is one account under it.
 const SERVICE: &str = "app.laisee.desktop";
@@ -41,6 +53,7 @@ fn describe(err: Error) -> String {
 /// The saved key for a connection, or nothing when it has none.
 #[tauri::command]
 pub fn get_api_key(profile_id: String) -> Result<Option<String>, String> {
+    let _turn = keychain_turn();
     match entry(&profile_id)?.get_password() {
         Ok(key) => Ok(Some(key)),
         Err(Error::NoEntry) => take_legacy_key(&profile_id),
@@ -51,6 +64,7 @@ pub fn get_api_key(profile_id: String) -> Result<Option<String>, String> {
 /// Saves a connection's key. An empty key removes it.
 #[tauri::command]
 pub fn set_api_key(profile_id: String, key: String) -> Result<(), String> {
+    let _turn = keychain_turn();
     let entry = entry(&profile_id)?;
     let key = key.trim();
     if key.is_empty() {

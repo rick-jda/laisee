@@ -22,7 +22,8 @@ const LEGACY_DB: &str = "lmrp.db";
 pub const DB_FILE: &str = "laisee.db";
 
 /// Copies the old database into the new data folder, unless the new one already
-/// has a database. Runs before the window opens, so nothing has the files open.
+/// has a database. Runs before the window opens; the old app may still be open,
+/// which the snapshot copy allows for.
 pub fn migrate_data<R: Runtime>(app: &AppHandle<R>) {
     let Ok(new_dir) = app.path().app_config_dir() else {
         return;
@@ -44,17 +45,45 @@ fn copy_database(old_dir: &Path, new_dir: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::create_dir_all(new_dir)?;
-    // SQLite's side files: any changes not yet written into the main file live in -wal.
-    for suffix in ["-wal", "-shm"] {
-        let old = old_dir.join(format!("{LEGACY_DB}{suffix}"));
-        if old.is_file() {
-            fs::copy(&old, new_dir.join(format!("{DB_FILE}{suffix}")))?;
-        }
-    }
     // Copy under a temporary name and rename, so a copy cut short never looks like a database.
     let partial = new_dir.join(format!("{DB_FILE}.partial"));
-    fs::copy(&old_db, &partial)?;
+    let _ = fs::remove_file(&partial);
+    if let Err(err) = snapshot(&old_db, &partial) {
+        // Not a database SQLite can read as it is: copy the files as they are.
+        eprintln!("Copying {} file by file: {err}", old_db.display());
+        let _ = fs::remove_file(&partial);
+        copy_files(old_dir, new_dir, &old_db, &partial)?;
+    }
     fs::rename(&partial, &new_db)
+}
+
+/// Writes one self-contained copy of the database with SQLite's VACUUM INTO.
+/// Changes still waiting in the -wal file are included, and the copy is taken
+/// in one read, so it is whole even if the old app is still open and writing.
+fn snapshot(old_db: &Path, to: &Path) -> Result<(), String> {
+    use sqlx::{ConnectOptions, Connection};
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(old_db)
+        .read_only(true)
+        .busy_timeout(std::time::Duration::from_secs(5));
+    let to = to.to_str().ok_or("the new folder's path isn't valid text")?.to_owned();
+    tauri::async_runtime::block_on(async move {
+        let mut conn = options.connect().await.map_err(|err| err.to_string())?;
+        let done = sqlx::query("VACUUM INTO ?").bind(to).execute(&mut conn).await.map(|_| ());
+        let _ = conn.close().await;
+        done.map_err(|err| err.to_string())
+    })
+}
+
+/// The fallback: the main file first, then -wal, so the log is never older than
+/// the file it belongs to. -shm is only an index SQLite rebuilds, so it stays behind.
+fn copy_files(old_dir: &Path, new_dir: &Path, old_db: &Path, partial: &Path) -> io::Result<()> {
+    fs::copy(old_db, partial)?;
+    let wal = old_dir.join(format!("{LEGACY_DB}-wal"));
+    if wal.is_file() {
+        fs::copy(&wal, new_dir.join(format!("{DB_FILE}-wal")))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -69,7 +98,7 @@ mod tests {
     }
 
     #[test]
-    fn copies_old_database_and_side_files() {
+    fn copies_unreadable_old_files_as_they_are() {
         let root = temp_dir("copy");
         let old = root.join(LEGACY_IDENTIFIER);
         let new = root.join("app.laisee.desktop");
@@ -83,6 +112,39 @@ mod tests {
         assert!(!new.join("laisee.db.partial").exists());
         // The old files are kept as a backup.
         assert!(old.join("lmrp.db").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn snapshot_includes_changes_still_in_the_wal() {
+        use sqlx::{ConnectOptions, Connection, Row};
+        let root = temp_dir("wal");
+        let old = root.join(LEGACY_IDENTIFIER);
+        let new = root.join("app.laisee.desktop");
+        fs::create_dir_all(&old).unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(old.join("lmrp.db"))
+            .create_if_missing(true)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal);
+        // The old app still open: its connection holds the last writes in -wal.
+        let writer = tauri::async_runtime::block_on(async {
+            let mut writer = options.connect().await.unwrap();
+            sqlx::query("PRAGMA wal_autocheckpoint = 0").execute(&mut writer).await.unwrap();
+            sqlx::query("CREATE TABLE messages (text TEXT)").execute(&mut writer).await.unwrap();
+            sqlx::query("INSERT INTO messages VALUES ('hello'), ('again')").execute(&mut writer).await.unwrap();
+            writer
+        });
+        assert!(old.join("lmrp.db-wal").metadata().unwrap().len() > 0);
+        copy_database(&old, &new).unwrap();
+        tauri::async_runtime::block_on(async {
+            writer.close().await.unwrap();
+            let mut copy = sqlx::sqlite::SqliteConnectOptions::new().filename(new.join("laisee.db")).connect().await.unwrap();
+            let n: i64 = sqlx::query("SELECT COUNT(*) FROM messages").fetch_one(&mut copy).await.unwrap().get(0);
+            assert_eq!(n, 2);
+            copy.close().await.unwrap();
+        });
+        assert!(!new.join("laisee.db-wal").exists());
+        assert!(!new.join("laisee.db.partial").exists());
         fs::remove_dir_all(&root).unwrap();
     }
 

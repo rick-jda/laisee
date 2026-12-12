@@ -178,6 +178,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0028_arcs_and_tropes.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 29,
+            description: "lookup indexes and a unique NPC backup",
+            sql: include_str!("../migrations/0029_lookup_indexes.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

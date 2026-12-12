@@ -8,6 +8,8 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   envPrefix: ["VITE_", "TAURI_ENV_"],
-  build: { target: "es2022", sourcemap: true },
+  // Source maps only in debug builds (Tauri sets TAURI_ENV_DEBUG for `tauri dev` and `tauri build --debug`),
+  // so installed release builds don't carry the TypeScript sources.
+  build: { target: "es2022", sourcemap: !!process.env.TAURI_ENV_DEBUG },
   test: { environment: "node", include: ["src/**/*.test.ts", "src/**/*.test.tsx"] },
 });

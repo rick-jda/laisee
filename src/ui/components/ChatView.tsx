@@ -9,7 +9,8 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { messageMood, messageText, rawMessageText } from "../../db/repo";
 import { useStore } from "../store";
-import { formAt, usePlayerForms, useStoryForms } from "../forms";
+import { formsTimeline, lastOfRole, usePlayerForms, useStoryForms } from "../forms";
+import { playerInForm } from "../../core/storyCast";
 import { formDisplayName, withForm } from "../../core/forms";
 import { useMemoryView } from "../memory";
 import { Avatar } from "./Avatar";
@@ -69,6 +70,17 @@ export function ChatView() {
   const backdrop = useLocationPicture(useCurrentLocation())?.image ?? "";
   const forms = useStoryForms();
   const playerForms = usePlayerForms();
+  // The newest reply and your newest message, and which Form each side was in at every message:
+  // worked out once per change, not per message per render, since messages changes on every streamed token.
+  const lastReply = useMemo(() => lastOfRole(messages, "assistant"), [messages]);
+  const lastUser = useMemo(() => lastOfRole(messages, "user"), [messages]);
+  const hasForms = !!character && forms.targets.some((t) => t.id === character.id);
+  const charId = character?.id;
+  const charTimeline = useMemo(() => (charId && hasForms ? formsTimeline(messages, charId) : null), [messages, charId, hasForms]);
+  // Your character looks (and is named) as the Form they were in when you wrote; your newest message follows the Form now.
+  const you = playerForms.target;
+  const youId = you?.id;
+  const youTimeline = useMemo(() => (youId ? formsTimeline(messages, youId) : null), [messages, youId]);
 
   // Keep the newest text in view while it streams.
   const lastText = messages.length ? messageText(messages[messages.length - 1]!) : "";
@@ -111,26 +123,21 @@ export function ChatView() {
 
   const charName = character?.name ?? "Character";
   // The header and the latest reply show the character's current look: the mood the player set, else the reply's own expression.
-  const lastReply = [...messages].reverse().find((m) => m.role === "assistant");
   const playerMood = character ? (story.moods[character.id] ?? "") : "";
   // A character with Forms looks (and is named) as the Form they were in; the latest reply follows the Form now.
-  const hasForms = !!character && forms.targets.some((t) => t.id === character.id);
-  const formOf = (i: number) => (!character || !hasForms ? undefined : messages[i]?.id === lastReply?.id ? forms.now[character.id] : formAt(messages, i, character.id));
+  const formOf = (i: number) => (!character || !charTimeline ? undefined : messages[i]?.id === lastReply?.id ? forms.now[character.id] : charTimeline[i]);
   const inForm = (i: number) => (character && hasForms ? withForm(character, formOf(i)) : character);
   const nameAt = (i: number) => (character && hasForms ? formDisplayName(character, formOf(i)) : charName);
   const lookNow = character && hasForms ? withForm(character, forms.now[character.id]) : character;
   const headerPortrait = portraitFor(lookNow, lastReply ? rawMessageText(lastReply) : "", playerMood);
   const userName = persona?.name ?? "You";
-  // Your character looks (and is named) as the Form they were in when you wrote; your newest message follows the Form now.
-  const you = playerForms.target;
-  const youFormAt = (i: number) => (!you ? undefined : messages[i]?.id === lastUser?.id ? forms.now[you.id] : formAt(messages, i, you.id));
-  const youAt = (i: number) => (you ? (messages[i]?.id === lastUser?.id ? playerForms.player : playerForms.at(messages, i)) : persona);
+  const youFormAt = (i: number) => (!you || !youTimeline ? undefined : messages[i]?.id === lastUser?.id ? forms.now[you.id] : youTimeline[i]);
+  const youAt = (i: number) => (you && youTimeline ? (messages[i]?.id === lastUser?.id ? playerForms.player : playerInForm(you.character, youTimeline[i])) : persona);
   const userNameAt = (i: number) => (you ? formDisplayName(you.character, youFormAt(i)) : userName);
   // With a portrait image, portraits sit large beside the messages (the character's on the left,
   // yours on the right) so expressions are easy to see; a letter placeholder stays small by the name.
   const bigLeft = !!character?.avatar || !!character?.expressions?.length || (hasForms && !!character?.forms?.some((f) => f.avatar || f.expressions?.length));
   const bigRight = !!persona?.avatar || !!persona?.expressions?.length || !!you?.character.forms?.some((f) => f.avatar || f.expressions?.length);
-  const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const personaMood = persona ? (story.moods[persona.id] ?? "") : "";
   // Hidden switchers still shape replies, so the toggle shows a green dot while anything is set.
   const toneMoodSet = !!story.tone.trim() || Object.values(story.moods).some((m) => !!m?.trim()) || Object.keys(story.forms).length > 0;

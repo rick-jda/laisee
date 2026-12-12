@@ -774,9 +774,10 @@ export class Repo {
         await this.db.execute("UPDATE messages SET meta = REPLACE(meta, $1, $2) WHERE instr(meta, $1) > 0", [from, to]);
       }
       // The backup keeps the columns cards had when it was made; later ones (campaign_details) are left out.
-      const cols = (await this.backupColumns()).filter((c) => c !== "story_ids");
+      const cols = (await this.backupColumns()).filter((c) => c !== '"story_ids"');
       await this.db.execute(
-        `INSERT INTO npc_cards_before_characters (${cols.join(", ")}, story_ids) SELECT ${cols.join(", ")}, $2 FROM narrative_cards WHERE id = $1`,
+        // OR REPLACE: a run cut short and started again backs a card up once (its id is unique since 0029).
+        `INSERT OR REPLACE INTO npc_cards_before_characters (${cols.join(", ")}, story_ids) SELECT ${cols.join(", ")}, $2 FROM narrative_cards WHERE id = $1`,
         [card.id, JSON.stringify(storyIds)],
       );
       await this.deleteCard(card.id);
@@ -789,7 +790,8 @@ export class Repo {
   private async backupColumns(): Promise<string[]> {
     if (!this.backupCols) {
       const rows = await this.db.select<{ name: string }[]>("SELECT name FROM pragma_table_info('npc_cards_before_characters')");
-      this.backupCols = rows.map((r) => r.name).filter((n) => /^[a-z_]+$/.test(n));
+      // Names go into SQL as identifiers: only plain ones, quoted, so none is dropped for having a digit or capital.
+      this.backupCols = rows.map((r) => r.name).filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)).map((n) => `"${n}"`);
     }
     return this.backupCols;
   }

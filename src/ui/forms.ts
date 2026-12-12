@@ -45,6 +45,26 @@ export function formAt(messages: Message[], index: number, id: string): string {
 }
 
 /**
+ * formAt for every message at once, in one pass: entry i is the Form `id` was
+ * in at message i. For lists redrawn often, such as while a reply streams in.
+ */
+export function formsTimeline(messages: Message[], id: string): string[] {
+  const out: string[] = [];
+  let form = DEFAULT_FORM;
+  for (const m of messages) {
+    form = messageForms(m)?.[id] || form;
+    out.push(form);
+  }
+  return out;
+}
+
+/** The newest message from one side, scanning back from the end. */
+export function lastOfRole(messages: Message[], role: Message["role"]): Message | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i]!.role === role) return messages[i];
+  return undefined;
+}
+
+/**
  * The character the player plays, as the chat and the stage show them: in
  * the Form they're in now (at(i) gives the Form for message i instead), or
  * as they are when they have no Forms. player is null when nobody is played.

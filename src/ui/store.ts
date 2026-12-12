@@ -586,6 +586,8 @@ export interface SequelDraft {
 let abort: AbortController | null = null;
 /** The stream slot claimed by a send() that hasn't reached generate() yet. */
 const PENDING_STREAM = "pending-send";
+/** Set by stop() (Stop, a story switch or delete) while a send() holds PENDING_STREAM. */
+let pendingSendStopped = false;
 /** Bumped to stop the sequel autofill (stop, cancel, or a new run). */
 let sequelRun = 0;
 let sequelSubjectsNow: SequelSubject[] = [];
@@ -870,6 +872,14 @@ export const useStore = create<State>((rawSet, get) => {
           // The database is misbehaving; the banner above is what the player sees.
         }
         set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null });
+        // The branch pointer still names the deleted bubble; point it at the message before.
+        if (get().activeStoryId === target.storyId) {
+          try {
+            await saveLeaf();
+          } catch {
+            // As above.
+          }
+        }
       } else {
         set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null });
       }
@@ -2485,6 +2495,7 @@ export const useStore = create<State>((rawSet, get) => {
       // generate() takes the claim over when it starts, and Stop reaches the
       // stream from that point on.
       set({ streamingId: PENDING_STREAM, error: null });
+      pendingSendStopped = false;
       try {
         // <<term>> asks for a card; the brackets come out so the roleplay reads normally.
         const { text, terms } = extractTerms(rawText);
@@ -2495,7 +2506,10 @@ export const useStore = create<State>((rawSet, get) => {
         // A story switch during the awaits above ends this send: the player's
         // message stays saved in the story it was typed in, but nothing else
         // may touch the story that is open now.
-        const mine = () => get().activeStoryId === story.id;
+        // Stop pressed (or the story switched or deleted, which call stop()) before
+        // the reply started streaming ends this send the same way.
+        const here = () => get().activeStoryId === story.id;
+        const mine = () => !pendingSendStopped && here();
 
         const last = get().messages.at(-1) ?? null;
         // Your persona's mood is saved with your message, so its portrait stays as it was.
@@ -2512,7 +2526,8 @@ export const useStore = create<State>((rawSet, get) => {
         const pictures = images?.length ? images : undefined;
         const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues, pictures);
         await followBrackets(story, switched);
-        if (!mine()) return;
+        // A Stop keeps the player's message on show; only a story switch hides it.
+        if (!here()) return;
         set({ messages: [...get().messages, userMsg], error: null });
 
         // Name an untitled story after the player's first line.
@@ -2527,9 +2542,17 @@ export const useStore = create<State>((rawSet, get) => {
         if (!mine()) return;
 
         const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
+        // The empty reply bubble goes again if this send ended while it was being saved.
+        const dropReply = async () => {
+          await repo.deleteMessage(reply.id);
+          if (get().activeStoryId !== story.id) return;
+          set({ messages: get().messages.filter((m) => m.id !== reply.id), allMessages: get().allMessages.filter((m) => m.id !== reply.id) });
+          await saveLeaf();
+        };
+        if (!mine()) return void (await dropReply());
         set({ messages: [...get().messages, reply] });
         await saveLeaf();
-        if (!mine()) return;
+        if (!mine()) return void (await dropReply());
         const note = activeStory()?.authorNote ?? "";
         const written = await generate(reply, "new", get().hiddenReroll);
         if (written) await spendNote(reply.id, note);
@@ -2765,6 +2788,7 @@ export const useStore = create<State>((rawSet, get) => {
     },
 
     stop() {
+      if (get().streamingId === PENDING_STREAM) pendingSendStopped = true;
       abort?.abort();
       impersonateAbort?.abort();
     },

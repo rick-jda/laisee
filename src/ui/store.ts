@@ -23,7 +23,8 @@ import type { LibraryFilter } from "../core/library";
 import { detectBackends, type DetectedBackend } from "../core/detect";
 import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { userPov } from "../core/pov";
-import { parseHeat, type RelationshipHeat } from "../core/relationship";
+import { heatDirective, parseHeat, type RelationshipHeat } from "../core/relationship";
+import { STAGING_MAX_TOKENS, parseStagingVerdict, stagingFormId, stagingInventory, stagingTurns } from "../core/staging";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
 import { THEATER_NUDGE_AFTER, THEATER_USER_GUIDE, parseAutoStop, theaterPlayerNext } from "../core/theater";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
@@ -38,7 +39,7 @@ import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, imageUrlNotLocal, readImageUrl,
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { activePath, branchKey, branchScenesKey, branchSpot, chronicleAlong, newestUnder, noteScene, parseBranchScenes, pruneScenes, sceneAlong } from "../core/branches";
-import { bracketSwitches, formById, formTargetsFor, formsAfterReply, formsNow, looksInForm, unbracketForms, type FormMap, type FormTarget } from "../core/forms";
+import { DEFAULT_FORM, bracketSwitches, formById, formDisplayName, formTargetsFor, formsAfterReply, formsNow, looksInForm, unbracketForms, type FormMap, type FormTarget } from "../core/forms";
 import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
@@ -626,6 +627,9 @@ let impersonateAbort: AbortController | null = null;
 let theaterRun = 0;
 /** Settles when the newest Theater run has fully exited (its after-passes included). */
 let theaterExit: Promise<void> = Promise.resolve();
+let stagingAbort: AbortController | null = null;
+/** The newest staging check's promise: Theater awaits it before its next written turn, so a Form switch lands in the prompt that follows it. */
+let stagingPending: Promise<void> | null = null;
 /**
  * The Author's note kept with a message of yours: only when it holds *mood*
  * actions or [bracketed] words, which then work as if typed in the message.
@@ -887,12 +891,20 @@ export const useStore = create<State>((rawSet, get) => {
       // Whoever the player switched with a [bracket] in the message this answers keeps that Form for this reply.
       const asked = earlier.map((m) => m.role).lastIndexOf("user");
       const held = asked >= 0 && targets.length ? Object.keys(bracketSwitches(withNote(rawMessageText(earlier[asked]!), earlier[asked]!.note), targets, formsNow(earlier.slice(0, asked).map(messageForms), {}, targets))) : [];
-      const forms: FormMap = targets.length && story ? formsAfterReply(added, formsBefore, story.forms, targets, held) : {};
+      // In this mode the staging layer owns the reply's visual state, so a
+      // [bracket]/Form tag the model writes in the reply must not switch
+      // anything behind its back: an empty raw text keeps the player's picks,
+      // the held Form and the current state, and nothing else.
+      const forms: FormMap = targets.length && story ? formsAfterReply(get().chatMode === "relationship" ? "" : added, formsBefore, story.forms, targets, held) : {};
       if (mode === "swipe") finalMsg = await repo.addSwipe(target, added.trim(), mood, forms);
       else if (mode === "continue") {
         finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
       } else finalMsg = await repo.setMessageText(target, added, mood, forms);
       set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null, lastReplyCut: truncated.value ? { messageId: finalMsg.id, swipe: finalMsg.activeSwipe } : null });
+      // The staging layer judges this reply's visual state next (tête-à-tête
+      // mode only; the function guards). Theater holds the promise in
+      // stagingPending and awaits it before the next written turn.
+      if (get().chatMode === "relationship") stagingPending = runStaging(finalMsg);
       return messageText(finalMsg);
     } catch (err) {
       // Saving the reply failed after the stream finished: clear the stream
@@ -962,6 +974,72 @@ export const useStore = create<State>((rawSet, get) => {
   }
 
   /**
+   * The staging check for one committed reply: the small, focused call that
+   * decides the character's visual state for the turn that was just written
+   * (see core/staging). It runs only in tête-à-tête mode and only for a
+   * character with sprites or Forms to stage; a failed, stalled or malformed
+   * check keeps what stands. Theater awaits the returned promise (held in
+   * stagingPending) before its next written turn, so a Form switch lands in
+   * the prompt that follows it; every other path lets it finish on its own.
+   */
+  async function runStaging(reply: Message): Promise<void> {
+    try {
+      if (get().chatMode !== "relationship") return;
+      const story = activeStory();
+      const profile = get().profiles.find((p) => p.id === get().activeProfileId);
+      if (!story || !profile?.model) return;
+      const character = storyCharacter(story.characterId, get().characters);
+      const inv = stagingInventory(character);
+      if (!character || isNarrator(character.id) || !inv.any) return;
+      // The evidence is what the stage shows for the reply, with the beats it
+      // carried: a pace beat is one of the check's criteria already. Scene
+      // plans join the criteria when the mode's plans land.
+      const parsed = splitReply(rawMessageText(reply));
+      const firedForms = story.forms[character.id] ?? "";
+      const turns = stagingTurns({
+        charName: character.name,
+        inv,
+        currentForm: firedForms && firedForms !== DEFAULT_FORM ? formDisplayName(character, firedForms) : "",
+        heatLine: heatDirective(get().relationshipHeat),
+        pace: parsed.beats?.pace,
+        excerpt: parsed.text,
+      });
+      const room = { ...profile, maxTokens: Math.min(profile.maxTokens, STAGING_MAX_TOKENS) };
+      stagingAbort = new AbortController();
+      let out = "";
+      try {
+        for await (const piece of streamChat(room, turns, { fetch: httpFetch, signal: stagingAbort.signal })) out += piece;
+      } finally {
+        stagingAbort = null;
+      }
+      // The story may have moved on while the check ran: apply against what
+      // is on show now, so a late verdict can't switch on the strength of a
+      // Form map the run has already left behind.
+      const now = activeStory();
+      if (!now || now.id !== story.id) return;
+      const verdict = parseStagingVerdict(stripReasoning(out), inv);
+      // Forms first — the real switch, so the next prompt sees it — then the
+      // expression, stamped on the reply it was judged from like any mood.
+      const formId = stagingFormId(character, verdict);
+      if (formId && formId !== (now.forms[character.id] ?? "")) {
+        await get().updateStory({ forms: { ...now.forms, [character.id]: formId } });
+        await refresh.stories();
+      }
+      if (verdict.sprite) {
+        const repo = await getRepo();
+        const live = get().messages.find((m) => m.id === reply.id);
+        if (live) {
+          const stamped = await repo.setMessageText(live, messageText(live), verdict.sprite, messageForms(live));
+          if (get().activeStoryId === story.id) set({ messages: get().messages.map((m) => (m.id === stamped.id ? stamped : m)) });
+        }
+      }
+    } catch {
+      // A check that fails keeps what stands: the neutral fallback is the
+      // parse default, and a staging failure is never a story failure.
+    }
+  }
+
+  /**
    * Theater's auto-play: alternate the written turn (the usual reply
    * pipeline) with the player's turn (the Impersonate pass, committed to the
    * branch instead of landed in the box), until the player pauses, stops, or
@@ -1006,6 +1084,14 @@ export const useStore = create<State>((rawSet, get) => {
         // the story's turn, so the player's answer to the last one still lands.
         const auto = parseAutoStop(get().theaterAutoStop);
         if (auto > 0 && turnsWritten >= auto) break;
+        // The previous turn's staging check lands before the next written
+        // turn is asked for, so the new prompt sees the Form it switched to.
+        if (stagingPending) {
+          const pending = stagingPending;
+          stagingPending = null;
+          await pending;
+          if (!alive()) break;
+        }
         const repo = await getRepo();
         // The written turn follows the branch's newest message; an empty story opens with none.
         const last = get().messages.at(-1) ?? null;
@@ -3063,6 +3149,7 @@ export const useStore = create<State>((rawSet, get) => {
       abort?.abort();
       impersonateAbort?.abort();
       backgroundAbort?.abort();
+      stagingAbort?.abort();
     },
 
     async campaignSend(text) {

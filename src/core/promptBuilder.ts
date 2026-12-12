@@ -362,7 +362,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const named = several || sides.length > 0;
   const people = [...mains.filter((m) => !isNarrator(m.id)).map((m) => ({ name: m.name, faces: faceNames(m) })), ...sides];
   const hasFaces = named ? sides.length > 0 || mains.some((m) => faceNames(m).length || hasSprites(m)) : faces.length > 0;
-  const expressionText = imp || !hasFaces ? "" : fill(named ? expressionInstructionFor(people) : expressionInstruction(faces));
+  // In tête-à-tête mode the staging layer owns the visual state (core/staging):
+  // no face tags to teach, and no Form-switching tag — the check decides both.
+  const expressionText = imp || input.relationship || !hasFaces ? "" : fill(named ? expressionInstructionFor(people) : expressionInstruction(faces));
   const expressionTokens = expressionText ? count(expressionText) : 0;
   const focus = effectiveFocus(input.thoughtsFocus ?? "", ch?.name ?? "", isNarrator(ch?.id));
   const thoughtsText = input.thoughts && !imp ? fill(thoughtsInstruction({ narrator: isNarrator(ch?.id), moods: DEFAULT_MOODS, focus, choicesAfter: input.choices })) : "";
@@ -376,14 +378,14 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const relationshipTokens = relationshipText ? count(relationshipText) : 0;
   // Forms: on Auto the model may switch them with a tag; either way it's reminded which one is on.
   const formsHere = formTargets.filter((t) => mainIds.has(t.id) || sentNpcIds.includes(t.id) || (t === playerTarget && !!input.persona?.description.trim()));
-  const formsText = imp ? "" : fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
+  const formsText = imp || input.relationship ? "" : fill(formsInstruction(formsHere.filter((t) => !input.formPicks?.[t.id])));
   const formsTokens = formsText ? count(formsText) : 0;
   const formNotes = formsHere.map((t) => formReminder(t.character, forms[t.id], t.name));
 
   // 11. Post-history instructions and author's note travel with the last player message.
   const playerTurn = !imp && endsWithPlayerTurn(input.history);
   const postHistory = mains.map((m) => own(m, m.postHistoryInstructions ?? ""));
-  const notes = [...postHistory, input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, hasFaces ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : "", input.choices ? CHOICES_REMINDER : ""]
+  const notes = [...postHistory, input.authorNote, ...formNotes, playerTurn ? LEAD_REMINDER : "", NO_REPEAT_REMINDER, hasFaces && !input.relationship ? EXPRESSION_REMINDER : "", input.thoughts ? thoughtsReminder(focus) : "", input.choices ? CHOICES_REMINDER : ""]
     .map(fill)
     .filter(Boolean);
   // Impersonating, the cue is the only note: the Author's note waits for the reply it was written for.

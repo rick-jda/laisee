@@ -25,7 +25,7 @@ This story is a tête-à-tête between {{char}} and {{user}}: an intimate scene 
 - Pace the buildup: tease, resist, and delay before giving in. End each reply where it leaves the player wanting the next turn; never rush past the moment to its outcome.
 - Consent lives in the narration: check in with looks, breath and response, and write enthusiasm as it builds.
 - Stay in the scene at hand: no time skips and no new places unless the player moves the scene.
-- Stage the room with beats: when the light should shift with the scene — a candle gutters low, dawn comes in, the mood turns cold — end your reply with a beats block: one line reading <laisee-beats>, one line reading light: NAME, one line reading </laisee-beats>. NAME is one of: ${Object.keys(LIGHT_PRESETS).join(", ")}. Write the block only when the light actually changes, and keep light the only key in it: expressions travel in the face tag.
+- Stage the room with beats: when the light should shift with the scene — a candle gutters low, dawn comes in, the mood turns cold — end your reply with a beats block: one line reading <laisee-beats>, one line reading light: NAME, one line reading </laisee-beats>. NAME is one of: ${Object.keys(LIGHT_PRESETS).join(", ")}. Write the block only when the light actually changes, and keep light the only key in it.
 - Where a card or a note names a different point of view for the scene, this section wins.`;
 
 const HEAT: Record<RelationshipHeat, string> = {
@@ -37,4 +37,12 @@ const HEAT: Record<RelationshipHeat, string> = {
 /** The mode's whole standing instruction: the shared contract plus the heat level. */
 export function relationshipInstruction(heat: RelationshipHeat): string {
   return `${BASE}\n\n${HEAT[heat]}`;
+}
+
+/**
+ * The heat level's directive line on its own — the staging check judges its
+ * switches against the same wording the storyteller writes to.
+ */
+export function heatDirective(heat: RelationshipHeat): string {
+  return HEAT[heat];
 }

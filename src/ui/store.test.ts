@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { rawMessageText, Repo } from "../db/repo";
+import { messageMood, rawMessageText, Repo } from "../db/repo";
 import { memoryDb } from "../test/sqlite";
 import { startServer, streamReply } from "../test/mockServer";
 import type { ConnectionProfile } from "../core/types";
@@ -915,5 +915,106 @@ describe("theater auto-play", () => {
     const count = requests.length;
     await settle();
     expect(requests.length).toBe(count);
+  });
+});
+
+describe("the staging layer", () => {
+  // A server that answers the story's turns normally and the staging check —
+  // its prompt carries the marker — with whatever `verdict` holds.
+  let server: Awaited<ReturnType<typeof startServer>>;
+  let requests: string[];
+  let verdict = "sprite: happy";
+  beforeEach(async () => {
+    requests = [];
+    verdict = "sprite: happy";
+    server = await startServer((req, body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      requests.push(body);
+      streamReply(res, [body.includes("Staging direction") ? verdict : " The reply."]);
+    });
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, theater: false, theaterUserDraft: "", theaterNudge: false, theaterAutoStop: "off", chatMode: "relationship", relationshipHeat: "steady" });
+  });
+  afterEach(() => server.close());
+
+  const settle = () => new Promise((r) => setTimeout(r, 400));
+  const saveElinor = (staged: boolean) =>
+    useStore.getState().saveCharacter({
+      id: "elinor",
+      name: "Elinor",
+      description: "A noblewoman.",
+      personality: "",
+      scenario: "",
+      firstMessage: "",
+      alternateGreetings: [],
+      exampleDialogue: "",
+      systemPrompt: "",
+      postHistoryInstructions: "",
+      creatorNotes: "",
+      creator: "",
+      characterVersion: "",
+      tags: [],
+      avatar: "",
+      expressions: staged ? [{ name: "happy", image: "face-happy" }] : [],
+      sprites: staged ? [{ name: "happy", image: "body-happy" }] : [],
+      pronouns: "she/her",
+      forms: staged ? [{ id: "mag", name: "Magician", pronouns: "he/him" }] : [],
+      sourceData: {},
+    } as Parameters<ReturnType<typeof useStore.getState>["saveCharacter"]>[0]);
+  const story = () => useStore.getState().stories.find((s) => s.id === useStore.getState().activeStoryId)!;
+  const lastReplyMsg = () => [...useStore.getState().messages].reverse().find((m) => m.role === "assistant")!;
+  const stagedCalls = () => requests.filter((b) => b.includes("Staging direction"));
+
+  it("stamps the verdict's expression and switches the Form it names", async () => {
+    verdict = "form: Magician\nsprite: happy";
+    await saveElinor(true);
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().send("Hello.");
+    await vi.waitFor(() => expect(messageMood(lastReplyMsg())).toBe("happy"), { timeout: 8000 });
+    await vi.waitFor(() => expect(story().forms.elinor).toBe("mag"), { timeout: 8000 });
+    expect(stagedCalls().length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps what stands when the verdict names nothing real", async () => {
+    verdict = "form: Werewolf\nsprite: nervous";
+    await saveElinor(true);
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().send("Hello.");
+    await vi.waitFor(() => expect(stagedCalls().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    await settle();
+    expect(messageMood(lastReplyMsg()) ?? "").toBe("");
+    expect(story().forms.elinor ?? "").toBe("");
+  });
+
+  it("never checks a character with no sprites or Forms to stage", async () => {
+    await saveElinor(false);
+    await useStore.getState().newStory("elinor");
+    await useStore.getState().send("Hello.");
+    await settle();
+    // The reply itself was still written; only the staging check is absent.
+    expect(requests.length).toBeGreaterThanOrEqual(1);
+    expect(stagedCalls().length).toBe(0);
+  });
+
+  it("runs the check during Theater too", async () => {
+    await saveElinor(true);
+    await useStore.getState().newStory("elinor");
+    useStore.getState().toggleTheater();
+    await vi.waitFor(() => expect(stagedCalls().length).toBeGreaterThanOrEqual(1), { timeout: 8000 });
+    useStore.getState().toggleTheater(); // pause
+    await vi.waitFor(() => expect(useStore.getState().theater).toBe(false), { timeout: 8000 });
   });
 });

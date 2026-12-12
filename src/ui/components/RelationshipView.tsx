@@ -8,7 +8,7 @@ import { RELATIONSHIP_HEATS, type RelationshipHeat } from "../../core/relationsh
 import { hasSprites, spriteLookByMood } from "../../core/sprites";
 import { isPlayersThought, splitReply } from "../../core/thoughts";
 import { stageText, type StageText } from "../../core/voices";
-import { messageText, rawMessageText } from "../../db/repo";
+import { messageMood, messageText, rawMessageText } from "../../db/repo";
 import { lastOfRole } from "../forms";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { VN_FADE_MS, useStore } from "../store";
@@ -98,14 +98,17 @@ export function RelationshipView() {
   const onBusy = useCallback((key: string, busy: boolean) => setRelighting((r) => ({ ...r, [key]: busy })), []);
   const parsed = useMemo(() => (lastReply ? splitReply(filled) : null), [lastReply, filled]);
   const light = beatLight(parsed?.beats?.light) ?? locationLighting(here, picture?.variant ?? "");
-  const playerMood = story && character ? (story.moods[character.id] ?? "") : "";
   const figures = useMemo<Figure[]>(() => {
     if (!story || !character || isNarrator(character.id)) return [];
     const first = withForm(character, story.forms[character.id] ?? "");
     if (!hasSprites(first)) return [];
-    const look = spriteLookByMood(first, parsed?.face ?? "", playerMood);
+    // The staging layer's verdict, stamped on the reply it judged: the mood
+    // field carries the expression sprite and the story's forms the state.
+    // The player's mood channel is off in this mode, so nothing outranks it;
+    // an unstamped reply stands neutral, which is the fallback by design.
+    const look = spriteLookByMood(first, (lastReply ? messageMood(lastReply) : "") ?? "", "");
     return look.image ? [{ key: `main:${character.id}`, name: charName, ...look, role: "main" }] : [];
-  }, [story, character, parsed?.face, playerMood, charName]);
+  }, [story, character, lastReply, charName]);
 
   // Escape closes the log (or the edit box open in it).
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { CARD_TYPE_INFO, CARD_TYPES, type CardType, type Character, type NarrativeCard } from "./cards/types";
 import { LIMITS, type LimitKey } from "./limits";
 import { stripReasoning } from "./thoughts";
-import { estimateTokens } from "./tokens";
+import { estimateTokens, MESSAGE_OVERHEAD } from "./tokens";
 import type { ChatTurn } from "./types";
 import { STARTER_GENRES } from "./genres";
 import { joinNames } from "./storyCast";
@@ -690,7 +690,7 @@ export function lacyTurns(system: string, messages: CampaignMessage[], contextSi
   const history: ChatTurn[] = [];
   for (let i = draft.messages.length - 1; i >= 0; i--) {
     const m = draft.messages[i]!;
-    const cost = estimateTokens(m.content) + 4;
+    const cost = estimateTokens(m.content) + MESSAGE_OVERHEAD;
     if (cost > budget && history.length) break;
     budget -= cost;
     // Two turns in a row from the same side (such as an app-written line after a reply) are joined: some chat templates insist they alternate.

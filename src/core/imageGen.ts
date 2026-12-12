@@ -1,3 +1,4 @@
+import { isLocalUrl } from "./backends";
 import { shortenAtSentence } from "./persona";
 import type { ChatTurn, FetchLike } from "./types";
 
@@ -11,6 +12,17 @@ import type { ChatTurn, FetchLike } from "./types";
  */
 
 export const DEFAULT_IMAGE_URL = "http://127.0.0.1:7860";
+
+/** Shown when a picture server address isn't on this computer: pictures stay local, like the models. */
+export function imageUrlNotLocal(url: string): string {
+  return `LAISEE can only reach picture servers on this computer (127.0.0.1 or localhost), not ${url}. Use an address like ${DEFAULT_IMAGE_URL}.`;
+}
+
+/** A saved picture server address, or the default when it's empty or not on this computer. */
+export function readImageUrl(saved: string | null | undefined): string {
+  const url = saved?.trim();
+  return url && isLocalUrl(url) ? url : DEFAULT_IMAGE_URL;
+}
 
 /** Added to every prompt, so all of a character's pictures look like one set. App-wide, editable in Settings. */
 export const DEFAULT_IMAGE_STYLE = "portrait, head and shoulders, looking at viewer, simple background, soft lighting, detailed face";
@@ -158,7 +170,7 @@ function reachError(url: string, err: unknown): Error {
   const text = err instanceof Error ? err.message : String(err);
   if (/abort/i.test(text)) return new Error("Stopped.");
   if (/not allowed|scope|forbidden url/i.test(text))
-    return new Error(`LAISEE can only reach picture servers on this computer (127.0.0.1 or localhost), not ${url}.`);
+    return new Error(imageUrlNotLocal(url));
   return new Error(
     `Couldn't reach Draw Things at ${url}. In Draw Things, open Settings, turn on API Server, choose HTTP, and check the port (usually 7860).`,
   );
@@ -177,6 +189,7 @@ export interface ImageServerInfo {
 export async function testImageServer(fetch: FetchLike, baseUrl: string): Promise<ImageServerInfo> {
   const url = trimUrl(baseUrl);
   if (!/^https?:\/\//i.test(url)) throw new Error("The address should start with http://, like http://127.0.0.1:7860.");
+  if (!isLocalUrl(url)) throw new Error(imageUrlNotLocal(url));
   let res: Response;
   try {
     res = await fetch(`${url}/`, { method: "GET" });

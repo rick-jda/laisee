@@ -131,7 +131,7 @@ describe("chronicle upkeep", () => {
 
   it("condenses what scrolled out of view into a recap that goes only while older messages are out of view", async () => {
     await start(900);
-    for (let i = 0; i < 24; i++) await s().send(`Message ${i} ${"x".repeat(80)}.`);
+    for (let i = 0; i < 22; i++) await s().send(`Message ${i} ${"x".repeat(80)}.`);
     expect(recapCalls).toHaveLength(1);
     expect(recapCalls[0]).toContain("- Event 1 happened.");
     expect(s().recap?.text).toMatch(/^Recap \d+: everything so far\.$/);

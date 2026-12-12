@@ -15,3 +15,23 @@
  */
 export const THEATER_USER_GUIDE =
   "Theater is writing this turn for me. Settle the rough sketch first — what I say and do — then write it out in my voice. Move the scene forward and give {{char}} something new to answer; never stall and never hand the whole scene back. Keep the length and voice of my earlier turns.";
+
+/**
+ * Turns a Theater run writes before the advisory nudge asks about pausing —
+ * after a stretch like this, asking is courtesy; the loop keeps running
+ * either way. One of the design's soft brakes, beside the heat ceiling and
+ * the auto-stop setting.
+ */
+export const THEATER_NUDGE_AFTER = 12;
+
+/**
+ * The auto-stop-after-N setting, parsed: a positive count of written turns,
+ * or 0 for off. Empty, "off" and garbage are all off — the setting can never
+ * turn the loop into a spin.
+ */
+export function parseAutoStop(raw: string | null | undefined): number {
+  const t = (raw ?? "").trim();
+  if (!t || t.toLowerCase() === "off") return 0;
+  const n = Number(t);
+  return Number.isInteger(n) && n > 0 && n <= 10000 ? n : 0;
+}

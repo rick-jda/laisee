@@ -373,7 +373,8 @@ export function cleanRecap(text: string): string {
   if (out.length <= RECAP_LIMIT) return out;
   // Cut at the last full sentence that fits.
   const cut = out.slice(0, RECAP_LIMIT);
-  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"));
+  // Latin and CJK sentence enders both; a recap cut mid-sentence reads as garbage.
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf(".\n"), cut.lastIndexOf("。"), cut.lastIndexOf("！"), cut.lastIndexOf("？"));
   return end > RECAP_LIMIT / 2 ? cut.slice(0, end + 1) : clip(out, RECAP_LIMIT);
 }
 

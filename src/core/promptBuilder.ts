@@ -495,8 +495,20 @@ function fitNewest<T extends { content: string; images?: string[] }>(messages: T
   const out: T[] = [];
   let used = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
-    const t = count(messages[i]!.content) + pictureTokens(messages[i]!);
-    if (used + t > budget) break;
+    const m = messages[i]!;
+    const t = count(m.content) + pictureTokens(m);
+    if (used + t > budget) {
+      // The newest message alone doesn't fit: keep its tail rather than nothing,
+      // so the player's latest words still reach the model instead of a prompt
+      // with no conversation at all. Cutting at `budget` characters fits under
+      // any per-character counting (Latin runs ~3.5-4 characters per token, wide
+      // scripts ~1), and the tail holds the newest content.
+      const room = budget - pictureTokens(m);
+      if (i === messages.length - 1 && room > 0 && m.content.length > room) {
+        out.push({ ...m, content: m.content.slice(-room) });
+      }
+      break;
+    }
     used += t;
     out.unshift(messages[i]!);
   }

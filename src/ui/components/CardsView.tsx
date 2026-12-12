@@ -13,6 +13,8 @@ import { CampaignDetailsField } from "./CampaignDetails";
 import { TitleCard } from "./TravelStage";
 import { TITLE_STYLE_INFO, TITLE_STYLES, type LocationTitleCard, type TitleStyle } from "../../core/titleCards";
 import { missingStarterGenres, STARTER_GENRES } from "../../core/genres";
+import { DEFAULT_BEATS, newBeat } from "../../core/plot";
+import { BeatsField, TargetsField } from "./PlotFields";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -22,7 +24,14 @@ const blank = (type: CardType): NarrativeCard => ({
   activation: CARD_TYPE_INFO[type].defaultActivation,
   keywords: [],
   priority: 0,
+  ...(type === "arc" ? { beats: freshBeats() } : {}),
 });
+
+/** A new arc's beats: two empty ones. */
+const freshBeats = () => Array.from({ length: DEFAULT_BEATS }, () => newBeat(newId()));
+
+/** Arcs and tropes: no Dynamic Shots, priority or keywords. */
+const PLOT_TYPES = new Set<CardType>(["arc", "trope"]);
 
 /** Types that are best sent by keyword; Always is still allowed, with a note about the cost. */
 const KEYWORD_FIRST = new Set<CardType>(["lore", "npc", "item", "custom"]);
@@ -486,7 +495,8 @@ function CardEditor({
       setError("Give each Campaign-Specific Details entry at least one campaign ID.");
       return;
     }
-    const saved = { ...c, campaignDetails, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots, ...pictures };
+    const plotFields = c.type === "trope" ? { targets: (c.targets ?? []).filter((t) => t.id) } : {};
+    const saved = { ...c, ...plotFields, campaignDetails, draft: false, title: c.title.trim(), keywords: keywordText.split(",").map((k) => k.trim()).filter(Boolean), shots, ...pictures };
     await saveCard(saved);
     if (attachTo && useStore.getState().activeStoryId === attachTo.id) {
       await setStoryCard(saved.id, true);
@@ -517,7 +527,7 @@ function CardEditor({
             value={c.type}
             onChange={(e) => {
               const type = e.target.value as CardType;
-              update({ type, activation: CARD_TYPE_INFO[type].defaultActivation });
+              update({ type, activation: CARD_TYPE_INFO[type].defaultActivation, ...(type === "arc" && !c.beats?.length ? { beats: freshBeats() } : {}) });
             }}
           >
             {(NEW_CARD_TYPES.includes(c.type) ? NEW_CARD_TYPES : [c.type, ...NEW_CARD_TYPES]).map((t) => (
@@ -538,7 +548,19 @@ function CardEditor({
         </p>
       )}
       <p className="muted small">{CARD_TYPE_INFO[c.type].hint}</p>
-      <LimitedField label="Content" limit={c.type} rows={8} value={c.content} onChange={(v) => update({ content: v })} />
+      {c.type === "arc" ? (
+        <BeatsField beats={c.beats ?? []} onChange={(beats) => update({ beats })} />
+      ) : (
+        <LimitedField
+          label={c.type === "trope" ? "What the trope is" : "Content"}
+          limit={c.type}
+          rows={c.type === "trope" ? 5 : 8}
+          value={c.content}
+          onChange={(v) => update({ content: v })}
+          {...(c.type === "trope" ? { placeholder: "Alice starts cold and cutting toward the hero, and thaws slowly: a joke, a favour, a confession. Never all at once." } : {})}
+        />
+      )}
+      {c.type === "trope" && <TargetsField card={c} onChange={update} />}
       {c.type === "location" && (
         <div className="location-pictures">
           {c.avatar || c.expressions?.[0] ? (
@@ -563,8 +585,8 @@ function CardEditor({
         </div>
       )}
       {c.type === "location" && <TitleCardField card={c} onChange={(titleCard) => update({ titleCard })} />}
-      {c.type !== "genre" && <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />}
-      <CampaignDetailsField card={c} onChange={(campaignDetails) => update({ campaignDetails })} />
+      {!PLOT_TYPES.has(c.type) && c.type !== "genre" && <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />}
+      {c.type !== "arc" && <CampaignDetailsField card={c} onChange={(campaignDetails) => update({ campaignDetails })} />}
       <div className="form two">
         <label>
           When it's sent
@@ -576,7 +598,7 @@ function CardEditor({
             ))}
           </select>
         </label>
-        {c.type !== "genre" && (
+        {c.type !== "genre" && !PLOT_TYPES.has(c.type) && (
           <label>
             Priority
             <input title="When keyword cards compete for space, higher priority goes first." type="number" value={c.priority} onChange={(e) => update({ priority: Number(e.target.value) })} />

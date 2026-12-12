@@ -1,6 +1,7 @@
 import type { CampaignDetail } from "../campaignDetails";
 import type { LocationTitleCard } from "../titleCards";
-export const CARD_TYPES = ["genre", "premise", "location", "lore", "npc", "item", "rule", "custom"] as const;
+import type { ArcBeat, TropeTarget } from "../plot";
+export const CARD_TYPES = ["genre", "premise", "arc", "trope", "location", "lore", "npc", "item", "rule", "custom"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
 export const ACTIVATIONS = ["always", "keyword", "current", "off"] as const;
@@ -57,6 +58,16 @@ export interface NarrativeCard {
    * threads. Attached to that sequel only; the recap is shown as its opening.
    */
   sequelPart?: "recap" | "relationships" | "threads";
+  /** A Narrative Arc's beats, in story order (see core/plot). Only arcs use it. */
+  beats?: ArcBeat[];
+  /**
+   * What a trope is aimed at: characters, locations, arcs (or one of an arc's
+   * beats) and genres. None: a light touch the model uses by its own judgment.
+   * Several: sent in full only while all of them match (see core/plot).
+   */
+  targets?: TropeTarget[];
+  /** A trope whose progress the chronicle keeps a short note on, such as a relationship thawing. */
+  track?: boolean;
 }
 
 /** The character card or persona a linked NPC follows. */
@@ -74,6 +85,16 @@ export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; def
     defaultActivation: "current",
   },
   premise: { label: "Premise", hint: "The story's setup and tone.", defaultActivation: "always" },
+  arc: {
+    label: "Narrative Arc",
+    hint: "Key beats the story should build toward, in order: events that must happen, or changes in a character. The story is steered gently toward the next beat.",
+    defaultActivation: "always",
+  },
+  trope: {
+    label: "Trope",
+    hint: "A convention the story should use when it fits, such as \"Defrosting Ice Queen\". Aim it at a character, place, arc beat or genre to bring it in only there.",
+    defaultActivation: "always",
+  },
   location: { label: "Location", hint: "A place: what it looks like, who is there, the mood.", defaultActivation: "current" },
   lore: { label: "Lore", hint: "World facts, history, magic, factions.", defaultActivation: "keyword" },
   npc: { label: "NPC", hint: "A side character the main character may meet.", defaultActivation: "keyword" },
@@ -92,12 +113,16 @@ export const ACTIVATION_INFO: Record<Activation, string> = {
 /** How a card can be switched on: a genre is only ever the story's current genre or off; "current" is for locations and genres. */
 export function activationsFor(type: CardType): Activation[] {
   if (type === "genre") return ["current", "off"];
+  if (type === "arc" || type === "trope") return ["always", "off"];
   return ACTIVATIONS.filter((a) => a !== "current" || type === "location");
 }
 
 /** What an activation means for a card of this type. */
 export function activationLabel(type: CardType, a: Activation): string {
-  return type === "genre" && a === "current" ? "Sent while it's the story's genre" : ACTIVATION_INFO[a];
+  if (type === "genre" && a === "current") return "Sent while it's the story's genre";
+  if (type === "arc" && a === "always") return "Steers every story it's in";
+  if (type === "trope" && a === "always") return "In play in every story it's in";
+  return ACTIVATION_INFO[a];
 }
 
 export interface Character {

@@ -37,6 +37,14 @@ Features still to build, to revisit in later builds. Everything already built is
   - **Blended genres.** Two genres at once ("Romance + Horror") instead of writing a blend by hand.
   - **Genre in shared cards.** Exported character cards carry a genre as an always-on lorebook entry; mark it so LAISEE reads it back as a genre on import.
 
+## Narrative Arc and Trope cards
+
+Built: arcs with beats, Beat reached / Hold on current beat and the beat strip, tropes with Target card (none, or several that must all match), pins and tracked progress (see `current_features.md`). Still to come:
+
+- **Arc place per branch.** Where an arc stands is kept per story; a branch could keep its own beat, as it keeps its own location.
+- **Arcs and tropes from Lacy.** Quick start and the sequel planner could write Narrative Arc and Trope cards along with the rest.
+- **Beat labels.** An optional short name per beat ("Midpoint") for the strip and the prompt.
+
 ## Character cards
 
 Import of V1, V2, V3 and CharX cards and export as PNG or JSON are built. These are the gaps left:

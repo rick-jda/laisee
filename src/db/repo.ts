@@ -17,6 +17,7 @@ import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRAT
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import { DEFAULT_SAMPLERS, parseSamplers, serializeSamplers } from "../core/samplers";
 import { visibleText } from "../core/thoughts";
+import { parseBeats, parsePlot, parseTargets, plotJson, type PlotState } from "../core/plot";
 import type { Db } from "./types";
 
 export interface Story {
@@ -48,6 +49,8 @@ export interface Story {
   campaignId: string;
   /** The story this one is a sequel to, or null (see core/sequel). */
   prequelId: string | null;
+  /** Where the story stands in its Narrative Arcs, and its tropes' pins and progress (see core/plot). */
+  plot: PlotState;
   createdAt: number;
   updatedAt: number;
 }
@@ -220,6 +223,7 @@ export class Repo {
       mainPov: "third",
       campaignId: uniqueCampaignId(normalizeCampaignId(options.campaignId ?? "") || campaignIdFrom(title), await this.campaignIds()),
       prequelId: options.prequelId ?? null,
+      plot: {},
       createdAt: t,
       updatedAt: t,
     };
@@ -314,7 +318,7 @@ export class Repo {
 
   async updateStory(
     id: string,
-    fields: Partial<Pick<Story, "title" | "characterId" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms" | "mainPov">>,
+    fields: Partial<Pick<Story, "title" | "characterId" | "systemPrompt" | "authorNote" | "personaId" | "currentLocationId" | "currentGenreId" | "tone" | "moods" | "thoughtsFocus" | "forms" | "mainPov" | "plot">>,
   ): Promise<void> {
     const columns: Record<string, string> = {
       title: "title",
@@ -329,12 +333,13 @@ export class Repo {
       thoughtsFocus: "thoughts_focus",
       forms: "forms",
       mainPov: "main_pov",
+      plot: "plot",
     };
     const sets: string[] = [];
     const params: unknown[] = [id];
     for (const [key, value] of Object.entries(fields)) {
       if (value === undefined || !(key in columns)) continue;
-      params.push(key === "moods" || key === "forms" ? JSON.stringify(value) : value);
+      params.push(key === "plot" ? plotJson(value as PlotState) : key === "moods" || key === "forms" ? JSON.stringify(value) : value);
       sets.push(`${columns[key]} = $${params.length}`);
     }
     params.push(this.now());
@@ -776,14 +781,15 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card, sequel_part)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19, $20)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card, sequel_part, beats, targets, track)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
          expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites,
          light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots, campaign_details = excluded.campaign_details,
-         title_card = excluded.title_card, sequel_part = excluded.sequel_part`,
+         title_card = excluded.title_card, sequel_part = excluded.sequel_part,
+         beats = excluded.beats, targets = excluded.targets, track = excluded.track`,
       [
         c.id,
         c.type,
@@ -805,6 +811,9 @@ export class Repo {
         campaignDetailsJson(c.campaignDetails),
         titleCardJson(c.titleCard),
         c.sequelPart ?? "",
+        JSON.stringify(c.type === "arc" ? (c.beats ?? []) : []),
+        JSON.stringify(c.type === "trope" ? (c.targets ?? []) : []),
+        c.type === "trope" && c.track ? 1 : 0,
       ],
     );
   }
@@ -941,6 +950,7 @@ interface StoryRow {
   main_pov?: string;
   campaign_id?: string;
   prequel_id?: string | null;
+  plot?: string;
   created_at: number;
   updated_at: number;
 }
@@ -994,6 +1004,9 @@ interface CardRow {
   campaign_details?: string;
   title_card?: string;
   sequel_part?: string;
+  beats?: string;
+  targets?: string;
+  track?: number;
 }
 
 interface ChronicleRow {
@@ -1063,6 +1076,7 @@ const toStory = (r: StoryRow): Story => ({
   mainPov: r.main_pov === "first" ? "first" : "third",
   campaignId: r.campaign_id ?? "",
   prequelId: r.prequel_id ?? null,
+  plot: parsePlot(r.plot),
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
 });
@@ -1211,6 +1225,8 @@ const toCard = (r: CardRow): NarrativeCard => {
       const campaignDetails = parseCampaignDetails(r.campaign_details);
       return campaignDetails.length ? { campaignDetails } : {};
     })(),
+    ...(r.type === "arc" ? { beats: parseBeats(r.beats) } : {}),
+    ...(r.type === "trope" ? { targets: parseTargets(r.targets), ...(Number(r.track) ? { track: true } : {}) } : {}),
   };
 };
 

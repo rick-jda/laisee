@@ -16,6 +16,8 @@ import { effectiveMainPov, MAIN_POV_LABELS, USER_POV_LABELS, userPov, type MainP
 import { Avatar } from "./Avatar";
 import { CampaignIdRow } from "./CampaignDetails";
 import { ChevronIcon } from "./Icons";
+import { PlotPanel } from "./PlotPanel";
+import { arcPosition } from "../../core/plot";
 import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
 import { useStore } from "../store";
 
@@ -121,6 +123,19 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
     .filter(Boolean)
     .join(" · ");
   const settingSummary = [currentGenre?.title, currentLocation?.title].filter(Boolean).join(" · ") || "Nothing set";
+  // The Plot category folded: each arc's place, and how many tropes.
+  const plotArcs = attachedCards.filter((c) => c.type === "arc" && c.activation !== "off");
+  const plotTropes = attachedCards.filter((c) => c.type === "trope" && c.activation !== "off").length;
+  const plotSummary =
+    [
+      ...plotArcs.map((a) => {
+        const p = arcPosition(a, story.plot);
+        return p.current ? `${a.title} ${p.index + 1}/${p.beats.length}${p.hold ? " (held)" : ""}` : a.title;
+      }),
+      plotTropes ? `${plotTropes} trope${plotTropes === 1 ? "" : "s"}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ") || "None";
   const cardsSummary = attachedCards.length === 1 ? "1 attached" : `${attachedCards.length} attached`;
   const live = chronicle.filter((e) => !outdated.has(e.id)).length;
   const chronicleSummary = !chronicleEvery ? "Off" : live === 1 ? "1 entry" : `${live} entries`;
@@ -396,6 +411,10 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
           {locations.length === 0 && <p className="muted small">Attach location cards to switch between them here.</p>}
           {currentLocation && <LocationPicture key={currentLocation.id} card={currentLocation} />}
         </div>
+      </Category>
+
+      <Category id="plot" title="Plot" summary={plotSummary}>
+        <PlotPanel />
       </Category>
 
       <Category

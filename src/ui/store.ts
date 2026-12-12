@@ -41,6 +41,7 @@ import { faceNames, hasSprites } from "../core/sprites";
 import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
+import { arcPosition, cleanProgress, tropeGist, withBeat, withHold, withoutSuggestion, withTrope, type PlotState } from "../core/plot";
 import { readTitleCardsWhen, readTitleStyle, type TitleCardsWhen, type TitleStyle } from "../core/titleCards";
 
 const ACTIVE_PROFILE = "activeProfileId";
@@ -399,6 +400,16 @@ interface State {
   setGenre(cardId: string | null): Promise<void>;
   /** Adds the starter genre cards the library doesn't have yet. Returns how many were added. */
   addStarterGenres(): Promise<number>;
+  /** Moves one of the open story's Narrative Arcs to a beat ("Beat reached", or back a step). */
+  setArcBeat(arcId: string, beatId: string): Promise<void>;
+  /** Hold on current beat: the arc stays where it is instead of steering on. */
+  setArcHold(arcId: string, hold: boolean): Promise<void>;
+  /** Pins a trope in the open story, so it's sent in full whatever its targets. */
+  pinTrope(tropeId: string, pinned: boolean): Promise<void>;
+  /** Clears a tracked trope's progress note, so it starts over. */
+  clearTropeProgress(tropeId: string): Promise<void>;
+  /** Drops the chronicle's "next beat happened?" suggestion. */
+  dismissBeatSuggestion(): Promise<void>;
   /** When the open story's scene arrived at its location, and the picture the player picked there (see core/locationImages). */
   sceneLook: SceneLook | null;
   /** Shows a variant of the current location ("main" for the main image) until something else is mentioned. */
@@ -1056,6 +1067,8 @@ export const useStore = create<State>((rawSet, get) => {
       .chronicle.filter((e) => !outdated.has(e.id))
       .slice(-12);
     const refs = new Map(recent.map((e, i) => [`E${i + 1}`, e.id]));
+    const activeArcs = attached.filter((c) => c.type === "arc" && c.activation === "always" && c.title.trim());
+    const trackedTropes = attached.filter((c) => c.type === "trope" && c.activation === "always" && c.track && c.title.trim());
     const ctx = {
       playerName: personas.find((p) => p.id === story.personaId)?.name ?? "The player",
       characterName: storyCharacter(story.characterId, characters)?.name ?? "The character",
@@ -1066,13 +1079,20 @@ export const useStore = create<State>((rawSet, get) => {
         return { player: prev?.role === "user" ? messageText(prev) : "", reply: messageText(m) };
       }),
       known: recent.map((e, i) => ({ ref: `E${i + 1}`, summary: e.summary })),
+      // Arcs that are moving on, so the pass can say when the next beat happened (the player decides), and tracked tropes' progress.
+      arcs: activeArcs.flatMap((a) => {
+        const p = arcPosition(a, story.plot);
+        return p.current && p.next && !p.hold ? [{ title: a.title.trim(), now: p.current.text.trim(), next: p.next.text.trim() }] : [];
+      }),
+      tropes: trackedTropes.map((t) => ({ title: t.title.trim(), about: tropeGist(t.content, 160), progress: story.plot.tropes?.[t.id]?.progress ?? "" })),
     };
     // A failed pass is skipped and noted, never retried in a loop: its replies stay
     // unread, and the next pass picks them up.
     let parsed: ReturnType<typeof parseExtraction> = null;
     let problem = "";
     try {
-      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1), 0.2, true), ctx);
+      const plotRoom = (ctx.arcs.length ? 40 : 0) + 60 * ctx.tropes.length;
+      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1) + plotRoom, 0.2, true), ctx);
       if (!parsed) problem = "the model's answer wasn't in the expected format";
     } catch (err) {
       problem = describe(err);
@@ -1101,9 +1121,31 @@ export const useStore = create<State>((rawSet, get) => {
     }
     for (const { m } of batch) await repo.setChronicleRead(story.id, m.id, m.activeSwipe, true);
     set({ chronicleReads: [...new Set([...get().chronicleReads, ...batch.map(({ m }) => readKey(m.id, m.activeSwipe))])] });
+    await notePlot(story.id, parsed, activeArcs, trackedTropes);
     // Where the scene is now only follows from the newest reply.
     if (parsed.scene && batch.at(-1)!.m.id === get().messages.at(-1)?.id) await moveScene(parsed.scene);
     await updateRecap();
+  }
+
+  /**
+   * What the chronicle pass said about the plot: a tracked trope's new progress
+   * is saved; an arc's next beat having happened is only offered to the
+   * player, who decides with "Beat reached".
+   */
+  async function notePlot(storyId: string, parsed: NonNullable<ReturnType<typeof parseExtraction>>, arcs: NarrativeCard[], tropes: NarrativeCard[]) {
+    const story = get().stories.find((x) => x.id === storyId);
+    if (!story || (!parsed.beatsReached?.length && !parsed.tropes?.length)) return;
+    let plot: PlotState = story.plot;
+    for (const t of parsed.tropes ?? []) {
+      const card = tropes.find((c) => c.title.trim() === t.title);
+      const progress = cleanProgress(t.progress);
+      if (card && progress) plot = withTrope(plot, card.id, { progress });
+    }
+    const arc = arcs.find((c) => parsed.beatsReached?.includes(c.title.trim()));
+    const next = arc ? arcPosition(arc, plot).next : null;
+    if (arc && next) plot = { ...plot, suggest: { arc: arc.id, beat: next.id } };
+    await (await getRepo()).updateStory(storyId, { plot });
+    await refresh.stories();
   }
 
   /**
@@ -2251,6 +2293,31 @@ export const useStore = create<State>((rawSet, get) => {
       if (story.currentGenreId !== cardId) await get().updateStory({ currentGenreId: cardId });
     },
 
+    async setArcBeat(arcId, beatId) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withBeat(story.plot, arcId, beatId) });
+    },
+
+    async setArcHold(arcId, hold) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withHold(story.plot, arcId, hold) });
+    },
+
+    async pinTrope(tropeId, pinned) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withTrope(story.plot, tropeId, { pinned }) });
+    },
+
+    async clearTropeProgress(tropeId) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: withTrope(story.plot, tropeId, { progress: "" }) });
+    },
+
+    async dismissBeatSuggestion() {
+      const story = activeStory();
+      if (story?.plot.suggest) await get().updateStory({ plot: withoutSuggestion(story.plot) });
+    },
+
     async addStarterGenres() {
       const repo = await getRepo();
       const missing = missingStarterGenres(get().cards);
@@ -2325,6 +2392,8 @@ export const useStore = create<State>((rawSet, get) => {
         thoughts: get().thoughtsOn,
         thoughtsFocus: story.thoughtsFocus,
         mainPov: story.mainPov,
+        plot: story.plot,
+        characterNames: Object.fromEntries(characters.map((c) => [c.id, c.name])),
         // Characters' and cards' ids never clash (UUIDs), so one map holds both; side characters' cast cards carry none of their own.
         campaignDetails: campaignDetailsMap([...characters, ...cards.filter((c) => !c.cast && attached.has(c.id))], story.campaignId),
         contextSize: profile.contextSize,

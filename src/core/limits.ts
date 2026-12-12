@@ -19,6 +19,9 @@ const DESKTOP_LIMITS = {
   premise: 2000,
   // Sent with every reply while it is the story's genre, so kept short.
   genre: 800,
+  // An arc's own text isn't sent (its beats are, each up to core/plot BEAT_LIMIT); a trope is sent in full only when aimed or pinned.
+  arc: 500,
+  trope: 800,
   npc: 1500,
   location: 1200,
   lore: 1000,

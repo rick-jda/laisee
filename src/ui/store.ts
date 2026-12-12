@@ -25,7 +25,7 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { userPov } from "../core/pov";
 import { parseHeat, type RelationshipHeat } from "../core/relationship";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
-import { THEATER_USER_GUIDE, theaterPlayerNext } from "../core/theater";
+import { THEATER_NUDGE_AFTER, THEATER_USER_GUIDE, parseAutoStop, theaterPlayerNext } from "../core/theater";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import { readVision } from "../core/adapters/vision";
@@ -72,6 +72,7 @@ const BACKDROP_STRENGTH = "backdropStrength";
 const BUBBLE_OPACITY = "bubbleOpacity";
 const CHAT_MODE = "chatMode";
 const RELATIONSHIP_HEAT = "relationshipHeat";
+const THEATER_AUTO_STOP = "theaterAutoStop";
 const VN_SHOW_ME = "vnShowMe";
 const VN_BOX_OPACITY = "vnBoxOpacity";
 const VN_FADE = "vnFade";
@@ -314,6 +315,8 @@ interface State {
   chatMode: ChatMode;
   /** Tête-à-tête mode's heat dial: the explicitness its prompt directives aim for. */
   relationshipHeat: RelationshipHeat;
+  /** The Theater auto-stop setting as written: a turn count, or "off"/empty for off. */
+  theaterAutoStop: string;
   vnShowMe: boolean;
   vnBoxOpacity: number;
   /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
@@ -345,6 +348,7 @@ interface State {
     bubbleOpacity?: number;
     chatMode?: ChatMode;
     relationshipHeat?: RelationshipHeat;
+    theaterAutoStop?: string;
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
     vnFade?: VnFade;
@@ -447,6 +451,8 @@ interface State {
   theater: boolean;
   /** The player's turn typing into the box during Theater's Impersonate pass. */
   theaterUserDraft: string;
+  /** The advisory nudge: the run has written a stretch of turns and asks about pausing. */
+  theaterNudge: boolean;
   /**
    * Impersonate: the model writes the player's next turn as their character,
    * in their current Form and mood. Text already typed is a direction to write
@@ -488,6 +494,10 @@ interface State {
   stop(): void;
   /** Theater: start or pause the auto-play (the stage's own toggle). */
   toggleTheater(): void;
+  /** The nudge's Dismiss: stop asking about pausing this run. */
+  dismissTheaterNudge(): void;
+  /** Hand a kept takeover draft to the composer, once. */
+  clearTheaterUserDraft(): void;
 
   /** Quick Campaign Creator: the chat and the cards written in it so far. Kept until the campaign is created. */
   campaign: CampaignDraft;
@@ -982,6 +992,7 @@ export const useStore = create<State>((rawSet, get) => {
         }
       }
     };
+    let turnsWritten = 0;
     try {
       while (alive()) {
         const story = activeStory();
@@ -990,6 +1001,11 @@ export const useStore = create<State>((rawSet, get) => {
           if (!(await theaterUserTurn(run, story.id))) break;
           continue;
         }
+        // The set-and-forget brake: a configured count of written turns ends
+        // the run cleanly, the way an error or a pause does — checked before
+        // the story's turn, so the player's answer to the last one still lands.
+        const auto = parseAutoStop(get().theaterAutoStop);
+        if (auto > 0 && turnsWritten >= auto) break;
         const repo = await getRepo();
         // The written turn follows the branch's newest message; an empty story opens with none.
         const last = get().messages.at(-1) ?? null;
@@ -1011,6 +1027,9 @@ export const useStore = create<State>((rawSet, get) => {
         const written = await generate(reply, "new", get().hiddenReroll);
         if (written) {
           await spendNote(reply.id, note);
+          turnsWritten++;
+          // The advisory brake: after a stretch of turns, ask — never decide.
+          if (turnsWritten === THEATER_NUDGE_AFTER && !get().theaterNudge) set({ theaterNudge: true });
           await refresh.stories();
           const playerTurn = last?.role === "user" ? messageText(last) : "";
           await afterReply(playerTurn, written, []);
@@ -1023,10 +1042,15 @@ export const useStore = create<State>((rawSet, get) => {
     } finally {
       // Only this run's exit clears the theater state: a newer run (or the
       // player's pause, which retires the generation) already did its own.
+      // The disengaging set stays atomic so the stage can't pick a half-cleared
+      // takeover draft up against the wrong story.
       if (theaterRun === run) {
-        if (get().theater) set({ theater: false });
-        set({ theaterUserDraft: "" });
+        if (get().theater) set({ theater: false, theaterUserDraft: "" });
+        else set({ theaterUserDraft: "" });
       }
+      // The run-end checkpoint: fold what scrolled out into the recap so the
+      // next run — or a manual continue — starts from clean context.
+      if (turnsWritten > 0) await get().refreshRecap();
     }
   }
 
@@ -1045,9 +1069,17 @@ export const useStore = create<State>((rawSet, get) => {
     const text = await get().impersonate(THEATER_USER_GUIDE, (t) => {
       if (theaterRun === run) set({ theaterUserDraft: t });
     });
+    if (theaterRun !== run || get().activeStoryId !== storyId) {
+      // A takeover mid-typewriter keeps whatever had been typed as an editable
+      // draft (the spec: you interrupted a sentence, you get to finish or
+      // delete it); a run that ended with nothing typed clears the box.
+      if (!get().theaterUserDraft.trim()) set({ theaterUserDraft: "" });
+      return false;
+    }
     set({ theaterUserDraft: "" });
+    if (!text) return false;
     const story = activeStory();
-    if (!text || theaterRun !== run || !story || story.id !== storyId) return false;
+    if (!story || story.id !== storyId) return false;
     const userMsg = await commitPlayerTurn(story, text);
     if (!userMsg) return false;
     await saveLeaf();
@@ -1807,6 +1839,7 @@ export const useStore = create<State>((rawSet, get) => {
     impersonating: false,
     theater: false,
     theaterUserDraft: "",
+    theaterNudge: false,
     stagePaused: false,
     setStagePaused(on) {
       if (get().stagePaused !== on) set({ stagePaused: on });
@@ -1835,6 +1868,7 @@ export const useStore = create<State>((rawSet, get) => {
     bubbleOpacity: DEFAULT_BUBBLE_OPACITY,
     chatMode: "chat",
     relationshipHeat: "steady",
+    theaterAutoStop: "off",
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
     vnFade: "normal",
@@ -1880,7 +1914,7 @@ export const useStore = create<State>((rawSet, get) => {
         } else await repo.unifyCharacters(false);
         // Stories from before campaign IDs get one made from their title.
         await repo.ensureCampaignIds();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved, theaterAutoStopSaved] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -1916,6 +1950,7 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(TITLE_CARDS),
           repo.getSetting(TITLE_STYLE),
           repo.getSetting(RELATIONSHIP_HEAT),
+          repo.getSetting(THEATER_AUTO_STOP),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -1937,6 +1972,7 @@ export const useStore = create<State>((rawSet, get) => {
           bubbleOpacity: readFraction(bubbleOpacity, DEFAULT_BUBBLE_OPACITY),
           chatMode: chatMode === "vn" || chatMode === "rpg" || chatMode === "relationship" ? chatMode : "chat",
           relationshipHeat: parseHeat(relationshipHeatSaved),
+          theaterAutoStop: theaterAutoStopSaved ?? "off",
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           vnFade: readVnFade(vnFade),
@@ -2187,6 +2223,7 @@ export const useStore = create<State>((rawSet, get) => {
       if (patch.bubbleOpacity !== undefined) await repo.setSetting(BUBBLE_OPACITY, String(patch.bubbleOpacity));
       if (patch.chatMode !== undefined) await repo.setSetting(CHAT_MODE, patch.chatMode);
       if (patch.relationshipHeat !== undefined) await repo.setSetting(RELATIONSHIP_HEAT, patch.relationshipHeat);
+      if (patch.theaterAutoStop !== undefined) await repo.setSetting(THEATER_AUTO_STOP, patch.theaterAutoStop.trim());
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
       if (patch.vnFade !== undefined) await repo.setSetting(VN_FADE, patch.vnFade);
@@ -2708,12 +2745,22 @@ export const useStore = create<State>((rawSet, get) => {
       }
       if (get().streamingId || get().impersonating) return;
       const run = ++theaterRun;
-      set({ theater: true, theaterUserDraft: "" });
+      set({ theater: true, theaterUserDraft: "", theaterNudge: false });
       // A paused run may still be finishing its reply's after-passes (thoughts,
       // chronicle); the new run starts once that one has fully exited, so two
       // runs never write to the branch at the same time.
       const before = theaterExit;
       theaterExit = before.then(() => theaterLoop(run));
+    },
+
+    /** The nudge's Dismiss: stop asking about pausing this run. */
+    dismissTheaterNudge() {
+      set({ theaterNudge: false });
+    },
+
+    /** Hand a kept takeover draft to the composer, once. */
+    clearTheaterUserDraft() {
+      set({ theaterUserDraft: "" });
     },
 
     async send(rawText, images) {
@@ -3006,10 +3053,12 @@ export const useStore = create<State>((rawSet, get) => {
     stop() {
       if (get().streamingId === PENDING_STREAM) pendingSendStopped = true;
       // Stop is a pause for Theater too: retire the run so its loop exits at
-      // the next check, and drop whatever was typing into the player's box.
+      // the next check. Whatever had been typed into the player's box is KEPT
+      // for the takeover — you interrupted a sentence, you get to finish or
+      // delete it, not lose it (the view picks it up into the composer).
       if (get().theater) {
         theaterRun++;
-        set({ theater: false, theaterUserDraft: "" });
+        set({ theater: false });
       }
       abort?.abort();
       impersonateAbort?.abort();

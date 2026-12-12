@@ -737,6 +737,9 @@ function ViewSwitch() {
   const character = useStore((s) => storyCharacter(story.characterId, s.characters));
   const persona = useStore((s) => s.personas.find((p) => p.id === story.personaId));
   const { setLayout, setView } = useStore.getState();
+  const autoStop = useStore((s) => s.theaterAutoStop);
+  const [autoStopDraft, setAutoStopDraft] = useState(autoStop);
+  useEffect(() => setAutoStopDraft(autoStop), [autoStop]);
   // RPG mode is the Visual Novel stage with choices, so it has the same options here;
   // the tête-à-tête view has no stage, so it keeps neither option.
   const vn = mode === "vn" || mode === "rpg";
@@ -785,6 +788,21 @@ function ViewSwitch() {
             </button>
           )}
         </>
+      )}
+      {mode === "relationship" && (
+        <label className="check small" title="End a Theater run cleanly after this many written turns. Empty or 0 leaves it running until you pause.">
+          Auto-stop Theater after
+          <input
+            type="text"
+            inputMode="numeric"
+            className="auto-stop-input"
+            value={autoStopDraft}
+            onChange={(e) => setAutoStopDraft(e.target.value)}
+            onBlur={() => void setLayout({ theaterAutoStop: autoStopDraft.trim() || "off" })}
+            aria-label="Auto-stop Theater after N turns (empty or 0 for off)"
+          />
+          turns
+        </label>
       )}
     </Category>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { THEATER_USER_GUIDE, theaterPlayerNext } from "./theater";
+import { THEATER_NUDGE_AFTER, THEATER_USER_GUIDE, parseAutoStop, theaterPlayerNext } from "./theater";
 
 /**
  * The guide is a prompt contract: Impersonate folds it into the cue as the
@@ -33,3 +33,31 @@ describe("whose turn Theater writes next", () => {
     expect(theaterPlayerNext([{ role: "user" }, { role: "assistant" }])).toBe(true);
   });
 });
+
+describe("the auto-stop setting", () => {
+  it("reads a positive turn count and nothing else as a count", () => {
+    expect(parseAutoStop("12")).toBe(12);
+    expect(parseAutoStop(" 8 ")).toBe(8);
+  });
+
+  it("reads empty, off and garbage as off", () => {
+    expect(parseAutoStop("")).toBe(0);
+    expect(parseAutoStop(null)).toBe(0);
+    expect(parseAutoStop(undefined)).toBe(0);
+    expect(parseAutoStop("off")).toBe(0);
+    expect(parseAutoStop("OFF")).toBe(0);
+    expect(parseAutoStop("abc")).toBe(0);
+    expect(parseAutoStop("-3")).toBe(0);
+    expect(parseAutoStop("0")).toBe(0);
+    expect(parseAutoStop("2.5")).toBe(0);
+    expect(parseAutoStop("99999")).toBe(0);
+  });
+});
+
+describe("the nudge", () => {
+  it("asks after a stretch of turns, never immediately", () => {
+    expect(Number.isInteger(THEATER_NUDGE_AFTER)).toBe(true);
+    expect(THEATER_NUDGE_AFTER).toBeGreaterThan(3);
+  });
+});
+

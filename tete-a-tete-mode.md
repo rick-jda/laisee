@@ -1,7 +1,7 @@
 # Tête-à-tête mode — design spec
 
-Status: **approved design, not yet built.** This document is the master spec and the build
-checklist (Phases 1–3 at the end).
+Status: **Phases 1–2 built**; Phase 3 (staging) is next. This document is the master spec
+and the build checklist (Phases 1–3 at the end).
 
 A fourth presentation mode beside Chat, RPG and Visual Novel, built to maximize immersive
 erotic roleplay through staging, pacing and visible character responsiveness. It is not a
@@ -182,19 +182,19 @@ measured routing failures.
 
 ### Phase 1 — mode + stage (manual play; no Theater)
 
-- [ ] `relationship` as a fourth `chatMode` value, with validation and mode switcher UI ("tête-à-tête")
-- [ ] Three-box layout (LOVER top / NARRATOR center, conditional / USER bottom) + log button + per-turn segmentation
-- [ ] Voice-channel parser in `core/voices.ts` (quote-vs-prose with tag reinforcement), fully tested, choices.ts-style streaming robustness
-- [ ] Relationship-mode prompt section + heat setting (directives only)
-- [ ] Thoughts rendering in the LOVER box (existing focus/spoiler settings)
-- [ ] POV setting disabled/hidden in this mode
+- [x] `relationship` as a fourth `chatMode` value, with validation and mode switcher UI ("tête-à-tête")
+- [x] Three-box layout (LOVER top / NARRATOR center, conditional / USER bottom) + log button + per-turn segmentation
+- [x] Voice-channel parser in `core/voices.ts` (quote-vs-prose with tag reinforcement), fully tested, choices.ts-style streaming robustness
+- [x] Relationship-mode prompt section + heat setting (directives only)
+- [x] Thoughts rendering in the LOVER box (existing focus/spoiler settings)
+- [x] POV setting disabled/hidden in this mode
 
 ### Phase 2 — Theater
 
-- [ ] `theaterCue` + the auto-loop on the existing generate/impersonate machinery (discrete passes, auto-send)
-- [ ] Locked composer with typewriter playback of the protagonist's side
-- [ ] Pause / resume / Take over (draft-preserving) / non-blocking nudge / optional auto-stop-after-N setting
-- [ ] Chronicle checkpoint when a Theater run ends
+- [x] `theaterCue` + the auto-loop on the existing generate/impersonate machinery (discrete passes, auto-send)
+- [x] Locked composer with typewriter playback of the protagonist's side
+- [x] Pause / resume / Take over (draft-preserving) / non-blocking nudge / optional auto-stop-after-N setting
+- [x] Chronicle checkpoint when a Theater run ends
 
 ### Phase 3 — staging
 

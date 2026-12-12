@@ -1543,9 +1543,11 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .relationship-stage { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 18px 22px; }
 .relationship-lover { display: flex; flex-direction: column; gap: 8px; }
 .lover-line { margin: 0; font-size: 1.06em; line-height: 1.55; }
-.lover-thought { margin: 0; font-style: italic; opacity: 0.85; border-left: 2px solid var(--accent); padding-left: 10px; }
-.lover-thought-mood { font-style: normal; opacity: 0.75; }
-.thoughts-veil.lover-thought { text-align: left; }
+.box-name { display: block; font-size: 0.78em; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.65; margin-bottom: 2px; }
+.lover-thought-box { border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 6px; padding: 8px 10px; }
+.lover-thought-mood { display: block; font-style: normal; font-size: 0.8em; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.7; margin-bottom: 3px; }
+.lover-thought-text { margin: 0; font-style: italic; opacity: 0.9; }
+.thoughts-veil.lover-thought-box { text-align: left; }
 .relationship-tools { margin-top: -6px; }
 .relationship-narrator { display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); padding-left: 12px; }
 .relationship-narrator p { margin: 0; line-height: 1.6; opacity: 0.92; }
@@ -1555,3 +1557,8 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .relationship-log-entry { border-left: 2px solid var(--border); padding-left: 12px; }
 .relationship-log-who { font-size: 0.8em; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.04em; }
 .relationship-log-entry p { margin: 2px 0 0; white-space: pre-wrap; }
+.theater-nudge { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.9em; }
+.theater-nudge span { flex: 1; }
+.auto-stop-input { width: 3.5em; margin: 0 4px; }
+.relationship-visual { position: relative; flex-shrink: 0; height: clamp(160px, 34vh, 380px); overflow: hidden; border-bottom: 1px solid var(--border); }
+.relationship-visual.no-picture { background: var(--panel); }

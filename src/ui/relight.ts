@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isNeutral, lightingGains, type Lighting } from "../core/lighting";
 
 /**
@@ -15,6 +15,36 @@ import { isNeutral, lightingGains, type Lighting } from "../core/lighting";
 /** How many relit pictures are kept; older ones are let go. */
 const KEEP = 16;
 const cache = new Map<string, Promise<string>>();
+/** How many displayed pictures point at each key's URL. */
+const displayed = new Map<string, number>();
+/** Evicted keys whose blob URL waits for the last display to let go (key -> url). */
+const waiting = new Map<string, string>();
+
+/** Revokes an evicted key's parked URL once nothing displays it any more. */
+function dropIfUnseen(key: string): void {
+  if (cache.has(key)) return;
+  const url = waiting.get(key);
+  if (url === undefined) return;
+  waiting.delete(key);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Marks a relit picture as displayed (or stops). While a key is displayed, its
+ * eviction parks the blob URL instead of revoking it; the last let-go releases
+ * it. Counting is per key, so several pictures sharing one entry are safe.
+ */
+export function setShown(key: string | null, shown: boolean): void {
+  if (!key) return;
+  const n = displayed.get(key) ?? 0;
+  if (shown) {
+    displayed.set(key, n + 1);
+    return;
+  }
+  if (n <= 1) displayed.delete(key);
+  else displayed.set(key, n - 1);
+  if (!displayed.has(key)) dropIfUnseen(key);
+}
 
 function keyOf(src: string, light: Lighting, maxSide: number): string {
   // Long data: URLs are told apart by length and a sample, which is plenty for pictures in one session.
@@ -77,7 +107,14 @@ export function relight(src: string, light: Lighting | null | undefined, maxSide
   while (cache.size > KEEP) {
     const [oldKey, old] = cache.entries().next().value as [string, Promise<string>];
     cache.delete(oldKey);
-    void old.then((url) => url.startsWith("blob:") && setTimeout(() => URL.revokeObjectURL(url), 5000));
+    // The URL is only safe to revoke once the picture is made *and* no
+    // displayed picture points at it any more; a still-displayed key parks
+    // its URL in `waiting` for the last setShown(key, false) to drop.
+    void old.then((url) => {
+      if (!url.startsWith("blob:")) return;
+      if (displayed.get(oldKey)) waiting.set(oldKey, url);
+      else URL.revokeObjectURL(url);
+    });
   }
   return hit;
 }
@@ -97,6 +134,8 @@ export function useRelit(src: string, light: Lighting | null | undefined, maxSid
   const [done, setDone] = useState<{ key: string; picture: string; url: string } | null>(null);
   const key = plain ? "" : keyOf(src, { brightness: b, warmth: w }, maxSide);
   const picture = keyOf(src, { brightness: 0, warmth: 0 }, maxSide);
+  // Whichever key the picture on screen belongs to; null while plain or unset.
+  const shownKey = useRef<string | null>(null);
 
   useEffect(() => {
     if (plain) return;
@@ -111,6 +150,28 @@ export function useRelit(src: string, light: Lighting | null | undefined, maxSid
       clearTimeout(t);
     };
   }, [plain, src, b, w, maxSide, key, picture]);
+
+  // Display ref-counting: the URL on screen always belongs to done.key (both
+  // the direct case and the `done.picture === picture` fallback show
+  // done.url). Acquire the new key before releasing the old one so there is
+  // never a moment where the shown URL is uncounted; unmount lets go too.
+  useEffect(() => {
+    const shown = plain || !done ? null : done.key;
+    if (shown === shownKey.current) return;
+    const prev = shownKey.current;
+    shownKey.current = shown;
+    if (shown) setShown(shown, true);
+    if (prev) setShown(prev, false);
+  }, [plain, done]);
+
+  useEffect(
+    () => () => {
+      const prev = shownKey.current;
+      shownKey.current = null;
+      if (prev) setShown(prev, false);
+    },
+    [],
+  );
 
   if (plain) return { src, busy: false };
   if (done?.key === key) return { src: done.url, busy: false };

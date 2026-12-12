@@ -222,6 +222,8 @@ interface State {
   lastPrompt: BuiltPrompt | null;
   /** Id of the assistant message being streamed, if any. */
   streamingId: string | null;
+  /** Story whose newest reply the server reported cut at max tokens; Continue trusts it over the punctuation guess. */
+  lastReplyTruncatedStory: string | null;
   /** True while the Visual Novel stage pauses for a sprite change: the text box is hidden and the prompt box waits. */
   stagePaused: boolean;
   setStagePaused(on: boolean): void;
@@ -778,6 +780,9 @@ export const useStore = create<State>((rawSet, get) => {
     set({ streamingId: target.id, lastPrompt: prompt });
     abort = new AbortController();
     let added = "";
+    // The server reports when it stops a reply at max tokens; the punctuation
+    // guess in continueReply can't see a cut that lands on a full stop.
+    const truncated = { value: false };
     let pending = false;
     const join = (extra: string) => (base && extra && !/^\s/.test(extra) && !/\s$/.test(base) ? `${base} ${extra}` : base + extra);
     const flush = () => {
@@ -799,7 +804,7 @@ export const useStore = create<State>((rawSet, get) => {
           set({ hiddenPass: false });
         }
       }
-      for await (const piece of streamChat(room, prompt.turns, { fetch: httpFetch, signal: abort.signal })) {
+      for await (const piece of streamChat(room, prompt.turns, { fetch: httpFetch, signal: abort.signal, truncatedOut: truncated })) {
         added += piece;
         // Repaint at most once per frame while tokens pour in.
         if (!pending) {
@@ -820,10 +825,10 @@ export const useStore = create<State>((rawSet, get) => {
       if (mode === "new") {
         // Nothing came back: drop the empty bubble rather than saving it.
         await repo.deleteMessage(target.id);
-        set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null });
+        set({ messages: get().messages.filter((m) => m.id !== target.id), allMessages: get().allMessages.filter((m) => m.id !== target.id), streamingId: null, lastReplyTruncatedStory: null });
         await saveLeaf();
       } else {
-        set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null });
+        set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null, lastReplyTruncatedStory: null });
       }
       return null;
     }
@@ -844,7 +849,7 @@ export const useStore = create<State>((rawSet, get) => {
     else if (mode === "continue") {
       finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
     } else finalMsg = await repo.setMessageText(target, added, mood, forms);
-    set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null });
+    set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null, lastReplyTruncatedStory: truncated.value ? target.storyId : null });
     return messageText(finalMsg);
   }
 
@@ -1553,6 +1558,7 @@ export const useStore = create<State>((rawSet, get) => {
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
+    lastReplyTruncatedStory: null,
     impersonating: false,
     stagePaused: false,
     setStagePaused(on) {
@@ -2490,8 +2496,9 @@ export const useStore = create<State>((rawSet, get) => {
       const lastMsg = get().messages.at(-1);
       if (!lastMsg || lastMsg.role !== "assistant" || get().streamingId) return;
       // A reply cut off mid-sentence gets finished; a finished one gets a new
-      // reply that moves the scene forward.
-      if (looksCutOff(splitReply(rawMessageText(lastMsg)).text)) {
+      // reply that moves the scene forward. The server's finish_reason wins
+      // when it has one: a cut landing on a full stop fools the punctuation guess.
+      if (looksCutOff(splitReply(rawMessageText(lastMsg)).text) || get().lastReplyTruncatedStory === lastMsg.storyId) {
         const written = await generate(lastMsg, "continue");
         // The rest of the reply may hold events too; what was already noted stays and isn't repeated.
         if (written) {

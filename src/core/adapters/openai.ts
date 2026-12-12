@@ -25,13 +25,17 @@ export interface StreamOptions {
   signal?: AbortSignal;
   /** Ask for a JSON answer where the server can enforce it (Ollama); others rely on the prompt. */
   json?: boolean;
+  /** When given, the adapter sets it to true if the server reports the reply
+   *  ended at max tokens (finish_reason / done_reason "length") rather than
+   *  finishing on its own. */
+  truncatedOut?: { value: boolean };
 }
 
 /** Streams the model's reply, yielding text as it arrives. */
 export async function* streamChat(
   profile: ConnectionProfile,
   turns: ChatTurn[],
-  { fetch: fetchFn, signal }: StreamOptions,
+  { fetch: fetchFn, signal, truncatedOut }: StreamOptions,
 ): AsyncGenerator<string> {
   const res = await request(fetchFn, `${normalizeBaseUrl(profile.baseUrl)}/chat/completions`, {
     method: "POST",
@@ -58,13 +62,14 @@ export async function* streamChat(
     }
     if (chunk.error) throw new BackendError(errorText(chunk.error));
     const choice = chunk.choices?.[0];
+    if (choice?.finish_reason === "length" && truncatedOut) truncatedOut.value = true;
     const text = choice?.delta?.content ?? choice?.text;
     if (text) yield text;
   }
 }
 
 interface StreamChunk {
-  choices?: { delta?: { content?: string | null }; text?: string }[];
+  choices?: { delta?: { content?: string | null }; text?: string; finish_reason?: string | null }[];
   error?: unknown;
 }
 

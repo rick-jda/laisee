@@ -389,6 +389,9 @@ describe("launch recovery", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    // The file stubs requestAnimationFrame at module level for the streaming
+    // tests that run after this describe; unstubbing here would take it down.
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
   });
 
   it("a failing character move warns instead of bricking the launch", async () => {
@@ -401,5 +404,62 @@ describe("launch recovery", () => {
     expect(s.error).toContain("bad row");
     // The move is unfinished, so the next launch tries it again.
     expect(await repo.getSetting("charactersUnified")).toBeFalsy();
+  });
+});
+
+describe("truncation signal", () => {
+  const requests: { messages: { role: string; content: string }[] }[] = [];
+  let server: Awaited<ReturnType<typeof startServer>>;
+  // The mock handler reads this when a request arrives, so a test can flip it
+  // after the server started.
+  let finishReason = "length";
+  beforeEach(async () => {
+    requests.length = 0;
+    finishReason = "length";
+    server = await startServer((req, body, res) => {
+      if (!req.url?.endsWith("/chat/completions")) {
+        res.writeHead(404).end();
+        return;
+      }
+      requests.push(JSON.parse(body));
+      // A reply that ends on a full stop: the punctuation guess calls it finished.
+      streamReply(res, ["Reply ", String(requests.length), "."], finishReason);
+    });
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 200,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory();
+  });
+  afterEach(async () => {
+    await server.close();
+  });
+
+  it("continues a reply the server cut even when it reads as finished", async () => {
+    await useStore.getState().send("Hello.");
+    expect(useStore.getState().lastReplyTruncatedStory).toBeTruthy();
+    const before = useStore.getState().messages.length;
+    await useStore.getState().continueReply();
+    // Continue mode writes into the same reply instead of adding a new one.
+    expect(useStore.getState().messages).toHaveLength(before);
+    expect(requests).toHaveLength(2);
+  });
+
+  it("lets a reply that finished on its own take the new-reply path", async () => {
+    finishReason = "stop";
+    await useStore.getState().send("Hello.");
+    expect(useStore.getState().lastReplyTruncatedStory).toBe(null);
+    await useStore.getState().continueReply();
+    // The finished reply gets a new one that moves the scene forward.
+    expect(useStore.getState().messages).toHaveLength(3);
+    expect(requests).toHaveLength(2);
   });
 });

@@ -158,3 +158,20 @@ describe("streamChat", () => {
     expect(seen).toEqual(["first"]);
   });
 });
+
+describe("streamChat truncation signal", () => {
+  it("reports a reply the server cut at max tokens, and not one that finished", async () => {
+    let n = 0;
+    const srv = await startServer((_req, _body, res) => {
+      const first = n++ === 0;
+      streamReply(res, [first ? "Half a" : "Done."], first ? "length" : "stop");
+    });
+    close = srv.close;
+    const cut = { value: false };
+    expect(await collect(streamChat(profile(srv.url), [], { fetch, truncatedOut: cut }))).toBe("Half a");
+    expect(cut.value).toBe(true);
+    const finished = { value: false };
+    expect(await collect(streamChat(profile(srv.url), [], { fetch, truncatedOut: finished }))).toBe("Done.");
+    expect(finished.value).toBe(false);
+  });
+});

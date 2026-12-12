@@ -106,3 +106,18 @@ describe("Ollama native chat", () => {
     expect(ollamaRoot("http://localhost:11434")).toBe("http://localhost:11434");
   });
 });
+
+describe("Ollama native truncation signal", () => {
+  it("reports a reply Ollama cut at max tokens", async () => {
+    const srv = await startServer((_req, _body, res) => {
+      res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+      res.write('{"message":{"content":"Half a"},"done":false}\n');
+      res.end('{"message":{"content":""},"done":true,"done_reason":"length"}\n');
+    });
+    close = srv.close;
+    const truncated = { value: false };
+    const text = await collect(streamChat(profile(srv.url), [{ role: "user", content: "Hi" }], { fetch, truncatedOut: truncated }));
+    expect(text).toBe("Half a");
+    expect(truncated.value).toBe(true);
+  });
+});

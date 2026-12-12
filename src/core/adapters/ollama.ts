@@ -13,7 +13,7 @@ import { authHeaders, errorText, request, type StreamOptions } from "./openai";
 export async function* streamOllamaChat(
   profile: ConnectionProfile,
   turns: ChatTurn[],
-  { fetch: fetchFn, signal, json }: StreamOptions,
+  { fetch: fetchFn, signal, json, truncatedOut }: StreamOptions,
 ): AsyncGenerator<string> {
   const res = await request(fetchFn, `${ollamaRoot(profile.baseUrl)}/api/chat`, {
     method: "POST",
@@ -35,7 +35,7 @@ export async function* streamOllamaChat(
   if (!res.body) throw new BackendError("The server sent no reply body.");
 
   for await (const line of readLines(res.body)) {
-    let chunk: { message?: { content?: string }; error?: unknown; done?: boolean };
+    let chunk: { message?: { content?: string }; error?: unknown; done?: boolean; done_reason?: string };
     try {
       chunk = JSON.parse(line);
     } catch {
@@ -43,7 +43,10 @@ export async function* streamOllamaChat(
     }
     if (chunk.error) throw new BackendError(errorText(chunk.error));
     if (chunk.message?.content) yield chunk.message.content;
-    if (chunk.done) return;
+    if (chunk.done) {
+      if (chunk.done_reason === "length" && truncatedOut) truncatedOut.value = true;
+      return;
+    }
   }
 }
 

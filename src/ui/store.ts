@@ -223,8 +223,8 @@ interface State {
   lastPrompt: BuiltPrompt | null;
   /** Id of the assistant message being streamed, if any. */
   streamingId: string | null;
-  /** Story whose newest reply the server reported cut at max tokens; Continue trusts it over the punctuation guess. */
-  lastReplyTruncatedStory: string | null;
+  /** The reply version the server reported cut at max tokens; Continue trusts it over the punctuation guess. */
+  lastReplyCut: { messageId: string; swipe: number } | null;
   /** True while the Visual Novel stage pauses for a sprite change: the text box is hidden and the prompt box waits. */
   stagePaused: boolean;
   setStagePaused(on: boolean): void;
@@ -865,7 +865,7 @@ export const useStore = create<State>((rawSet, get) => {
       else if (mode === "continue") {
         finalMsg = await repo.setMessageText(target, continuedReply(rawMessageText(target), join(added)), mood || messageMood(target), forms);
       } else finalMsg = await repo.setMessageText(target, added, mood, forms);
-      set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null, lastReplyTruncatedStory: truncated.value ? target.storyId : null });
+      set({ messages: get().messages.map((m) => (m.id === target.id ? finalMsg : m)), streamingId: null, lastReplyCut: truncated.value ? { messageId: finalMsg.id, swipe: finalMsg.activeSwipe } : null });
       return messageText(finalMsg);
     } catch (err) {
       // Saving the reply failed after the stream finished: clear the stream
@@ -888,10 +888,20 @@ export const useStore = create<State>((rawSet, get) => {
           }
         }
       } else {
-        set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null, lastReplyTruncatedStory: null });
+        set({ messages: get().messages.map((m) => (m.id === target.id ? target : m)), streamingId: null, lastReplyCut: null });
       }
       return null;
     }
+  }
+
+  /**
+   * Whether the server said it cut this reply at max tokens. The record names
+   * one message and version, so deleting it, swiping to another version,
+   * switching branch or editing it leaves Continue to the punctuation guess.
+   */
+  function serverCut(m: Message): boolean {
+    const cut = get().lastReplyCut;
+    return !!cut && cut.messageId === m.id && cut.swipe === m.activeSwipe;
   }
 
   /** Everyone in the story with Forms (see core/forms). */
@@ -1056,10 +1066,12 @@ export const useStore = create<State>((rawSet, get) => {
   async function backgroundCall(turns: ChatTurnList, maxTokens: number, temperature: number, json = false): Promise<string> {
     const profile = get().profiles.find((p) => p.id === get().activeProfileId);
     if (!profile?.model) return "";
-    // Stop reaches background passes too: an aborted pass answers with what it
-    // got, or nothing — the same contract as a server that stops a run-on
-    // answer partway, which every caller already handles. Concurrent passes are
-    // rare; Stop reaches the most recent one.
+    // Stop reaches background passes too. A stopped pass answers with nothing,
+    // never with what it got so far: callers save what they're given (a recap
+    // that retires the entries it covers, chronicle entries salvaged from cut
+    // JSON that mark the whole batch read, a card definition), and an empty
+    // answer is what each of them already skips and retries later. Concurrent
+    // passes are rare; Stop reaches the most recent one.
     const ctl = new AbortController();
     backgroundAbort = ctl;
     let out = "";
@@ -1068,14 +1080,15 @@ export const useStore = create<State>((rawSet, get) => {
       // DRY, XTC and stop words can break their short structured answers.
       for await (const piece of streamChat({ ...profile, maxTokens, temperature, samplers: undefined }, turns, { fetch: httpFetch, json, signal: ctl.signal })) out += piece;
     } catch (err) {
-      if (isAbort(err)) return out;
+      if (isAbort(err)) return "";
       // A server can stop a run-on answer partway (Ollama: "token repeat limit
       // reached"); what came before the stop is often still usable.
       if (!out.trim()) throw err;
     } finally {
       if (backgroundAbort === ctl) backgroundAbort = null;
     }
-    return out;
+    // An adapter may end quietly on abort instead of throwing.
+    return ctl.signal.aborted ? "" : out;
   }
 
   /**
@@ -1630,7 +1643,7 @@ export const useStore = create<State>((rawSet, get) => {
     storyCardIds: [],
     lastPrompt: null,
     streamingId: null,
-    lastReplyTruncatedStory: null,
+    lastReplyCut: null,
     impersonating: false,
     stagePaused: false,
     setStagePaused(on) {
@@ -2630,7 +2643,7 @@ export const useStore = create<State>((rawSet, get) => {
       // A reply cut off mid-sentence gets finished; a finished one gets a new
       // reply that moves the scene forward. The server's finish_reason wins
       // when it has one: a cut landing on a full stop fools the punctuation guess.
-      if (looksCutOff(splitReply(rawMessageText(lastMsg)).text) || get().lastReplyTruncatedStory === lastMsg.storyId) {
+      if (looksCutOff(splitReply(rawMessageText(lastMsg)).text) || serverCut(lastMsg)) {
         const written = await generate(lastMsg, "continue");
         // The rest of the reply may hold events too; what was already noted stays and isn't repeated.
         if (written) {
@@ -2716,6 +2729,8 @@ export const useStore = create<State>((rawSet, get) => {
       const latestOwn = [...get().messages].reverse().find((x) => x.role === "user");
       if (story && stamp && latestOwn?.id === m.id) await followBrackets(story, switched);
       set({ messages: get().messages.map((x) => (x.id === m.id ? updated : x)) });
+      // An edited reply was finished by hand (or rewritten): the server's cut no longer describes it.
+      if (changed && get().lastReplyCut?.messageId === m.id) set({ lastReplyCut: null });
       // An edited reply is read again, so the chronicle says what it says now.
       if (changed && m.role === "assistant" && get().messages[0]?.id !== m.id) {
         await rereadReply(updated, true);

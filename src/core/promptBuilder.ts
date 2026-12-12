@@ -19,7 +19,7 @@ import { asUser } from "./persona";
 import { endsWithPlayerTurn, LEAD_INSTRUCTION, LEAD_REMINDER, PLAYER_TURN_LABEL } from "./lead";
 import { CHOICES_REMINDER, choicesInstruction } from "./choices";
 import { effectiveFocus, historyForPrompt, thoughtsInstruction, thoughtsReminder } from "./thoughts";
-import { estimateTokens } from "./tokens";
+import { estimateTokens, MESSAGE_OVERHEAD } from "./tokens";
 import { limitPictures, pictureTokens } from "./pictures";
 import { impersonateOverride, impersonateSystem } from "./impersonate";
 import { effectiveMainPov, mainPovLocked, povSection, userPov, type MainPov } from "./pov";
@@ -446,7 +446,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     blocks.push(examples);
     sections.push({ name: "Example dialogue", tokens: exampleTokens });
   }
-  const historyTokens = kept.reduce((n, m) => n + count(m.content) + pictureTokens(m), 0);
+  const historyTokens = kept.reduce((n, m) => n + messageTokens(m, count), 0);
   const pictureCount = kept.reduce((n, m) => n + (m.images?.length ?? 0), 0);
   const picturesLabel = pictureCount ? `, ${pictureCount} picture${pictureCount === 1 ? "" : "s"}` : "";
   sections.push({ name: `Chat history (${kept.length} of ${history.length} messages${picturesLabel})`, tokens: historyTokens });
@@ -491,20 +491,25 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   };
 }
 
+/** A history message's cost: its words, its pictures and the chat template's markers around it. */
+function messageTokens(m: { content: string; images?: string[] }, count: (s: string) => number): number {
+  return count(m.content) + pictureTokens(m) + MESSAGE_OVERHEAD;
+}
+
 /** Newest messages that fit in the token budget, oldest first. */
 function fitNewest<T extends { content: string; images?: string[] }>(messages: T[], budget: number, count: (s: string) => number): T[] {
   const out: T[] = [];
   let used = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
-    const t = count(m.content) + pictureTokens(m);
+    const t = messageTokens(m, count);
     if (used + t > budget) {
       // The newest message alone doesn't fit: keep its tail rather than nothing,
       // so the player's latest words still reach the model instead of a prompt
       // with no conversation at all. Cutting at `budget` characters fits under
       // any per-character counting (Latin runs ~3.5-4 characters per token, wide
       // scripts ~1), and the tail holds the newest content.
-      const room = budget - pictureTokens(m);
+      const room = budget - pictureTokens(m) - MESSAGE_OVERHEAD;
       if (i === messages.length - 1 && room > 0 && m.content.length > room) {
         out.push({ ...m, content: m.content.slice(-room) });
       }

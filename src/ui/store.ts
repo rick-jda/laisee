@@ -32,7 +32,7 @@ import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { actionText, faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
-import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
+import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, imageUrlNotLocal, readImageUrl, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
 import { activePath, branchKey, branchScenesKey, branchSpot, chronicleAlong, newestUnder, noteScene, parseBranchScenes, pruneScenes, sceneAlong } from "../core/branches";
@@ -1782,7 +1782,7 @@ export const useStore = create<State>((rawSet, get) => {
           titleCards: readTitleCardsWhen(titleCards),
           titleStyle: readTitleStyle(titleStyle),
           cardsLayout: cardsLayout === "tiles" ? "tiles" : "list",
-          imageServerUrl: imageUrl?.trim() || DEFAULT_IMAGE_URL,
+          imageServerUrl: readImageUrl(imageUrl),
           imageStyle: imageStyle ?? DEFAULT_IMAGE_STYLE,
         });
         applyAppearance(get().theme, get().textSize);
@@ -1947,6 +1947,7 @@ export const useStore = create<State>((rawSet, get) => {
       const repo = await getRepo();
       if (patch.url !== undefined) {
         const url = patch.url.trim() || DEFAULT_IMAGE_URL;
+        if (!isLocalUrl(url)) throw new Error(imageUrlNotLocal(url));
         set({ imageServerUrl: url });
         await repo.setSetting(IMAGE_URL, url);
       }

@@ -6,6 +6,7 @@ import {
   generateImage,
   lookTurns,
   parseLook,
+  readImageUrl,
   PLACE_STYLE,
   placePrompt,
   portraitPrompt,
@@ -54,6 +55,16 @@ describe("testImageServer", () => {
     await expect(testImageServer(fetch, "http://192.168.1.5:7860")).rejects.toThrow(/only reach picture servers on this computer/);
   });
 
+  it("refuses an address off this computer before trying it", async () => {
+    let called = false;
+    const { fetch } = mockServer(() => {
+      called = true;
+      return json({});
+    });
+    await expect(testImageServer(fetch, "http://192.168.1.5:7860")).rejects.toThrow(/only reach picture servers on this computer/);
+    expect(called).toBe(false);
+  });
+
   it("asks for HTTP when something else answers", async () => {
     const { fetch } = mockServer(() => new Response("not json", { status: 200 }));
     await expect(testImageServer(fetch, "http://127.0.0.1:7860")).rejects.toThrow(/HTTP \(not gRPC\)/);
@@ -62,6 +73,15 @@ describe("testImageServer", () => {
   it("wants an http address", async () => {
     const { fetch } = mockServer(() => json({}));
     await expect(testImageServer(fetch, "127.0.0.1:7860")).rejects.toThrow(/http:\/\//);
+  });
+});
+
+describe("readImageUrl", () => {
+  it("keeps a local address and falls back to the default otherwise", () => {
+    expect(readImageUrl(" http://localhost:7861 ")).toBe("http://localhost:7861");
+    expect(readImageUrl("http://192.168.1.5:7860")).toBe("http://127.0.0.1:7860");
+    expect(readImageUrl("")).toBe("http://127.0.0.1:7860");
+    expect(readImageUrl(null)).toBe("http://127.0.0.1:7860");
   });
 });
 

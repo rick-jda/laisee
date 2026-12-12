@@ -23,6 +23,13 @@ function isWide(code: number): boolean {
   return WIDE_RANGES.some(([lo, hi]) => code >= lo && code <= hi);
 }
 
+/**
+ * Tokens a chat template adds around each message (role name, start/end markers).
+ * Templates add roughly 3-10; history budgets count this per message so a long
+ * chat can't creep past the context size.
+ */
+export const MESSAGE_OVERHEAD = 4;
+
 export function estimateTokens(text: string): number {
   if (!text) return 0;
   let wide = 0;

@@ -484,6 +484,15 @@ function PicturesCard() {
     }
   };
 
+  const saveUrl = async () => {
+    try {
+      await setImageSettings({ url });
+      setStatus(null);
+    } catch (err) {
+      setStatus({ kind: "err", text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   return (
     <div className="card pictures-card">
       <h2>Pictures</h2>
@@ -498,7 +507,7 @@ function PicturesCard() {
             <input
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              onBlur={() => url !== savedUrl && void setImageSettings({ url })}
+              onBlur={() => url !== savedUrl && void saveUrl()}
               placeholder={DEFAULT_IMAGE_URL}
               spellCheck={false}
             />

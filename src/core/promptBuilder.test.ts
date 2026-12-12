@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Character, NarrativeCard } from "./cards/types";
 import { buildPrompt, type PromptInput } from "./promptBuilder";
 import { NO_REPEAT_REMINDER } from "./style";
+import { MESSAGE_OVERHEAD } from "./tokens";
 
 const character: Character = {
   id: "c",
@@ -166,6 +167,22 @@ describe("buildPrompt", () => {
     expect(tiny.historyIncluded).toBeLessThan(10);
     expect(tiny.turns.at(-1)!.content).toContain("message 9");
     expect(tiny.totalTokens).toBeLessThanOrEqual(tiny.budget);
+  });
+
+  it("counts the chat template's markers around every history message", () => {
+    const history = Array.from({ length: 40 }, (_, i) => ({
+      role: (i % 2 ? "assistant" : "user") as "user" | "assistant",
+      content: "ok",
+    }));
+    const r = buildPrompt(base({ history }));
+    const historyTokens = r.sections.find((s) => s.name.startsWith("Chat history"))!.tokens;
+    // 40 two-character messages are 80 tokens of words; the markers add MESSAGE_OVERHEAD each.
+    expect(historyTokens).toBe(40 * (2 + MESSAGE_OVERHEAD));
+    const fixed = r.totalTokens - historyTokens;
+    // Room for the words of all 40 but not their markers: older messages are dropped.
+    const tight = buildPrompt(base({ history, contextSize: fixed + 80 + 500 }));
+    expect(tight.historyIncluded).toBeLessThan(40);
+    expect(tight.totalTokens).toBeLessThanOrEqual(tight.budget);
   });
 
   it("keeps a truncated newest message when one message alone exceeds the budget", () => {

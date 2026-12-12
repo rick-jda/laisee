@@ -19,7 +19,8 @@ export function parseHeat(value: unknown): RelationshipHeat {
 
 const BASE = `## Tête-à-tête mode
 This story is a tête-à-tête between {{char}} and {{user}}: an intimate scene for two, played for immersion.
-- Write {{char}}'s spoken lines in double quotes ("like this"); everything outside the quotes is narration.
+- Start every paragraph in which someone speaks with the speaker's name and a colon, and put their words in double quotes: {{char}}: "Like this." Everything outside the quotes is narration; a paragraph of pure narration has no name.
+- Never write {{user}}'s words, choices or inner thoughts: {{user}} speaks only in the player's own turns. Narration may show how {{user}}'s body responds, but never puts words in their mouth.
 - Narration is third person about {{char}} and second person about {{user}} ("your"); {{char}} says "I" only inside their quoted lines.
 - Narration stays in the body and the room: gestures, breath, touch, heat, sound, smell. Show, never tell.
 - Pace the buildup: tease, resist, and delay before giving in. End each reply where it leaves the player wanting the next turn; never rush past the moment to its outcome.

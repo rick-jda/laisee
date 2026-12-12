@@ -838,7 +838,7 @@ function rpgShade(opacity: number): CSSProperties {
  * can be tuned while looking at the scene. App-wide, like the other VN
  * settings.
  */
-function BoxShade({ opacity }: { opacity: number }) {
+export function BoxShade({ opacity }: { opacity: number }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const percent = Math.round(opacity * 100);

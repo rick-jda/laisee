@@ -1539,26 +1539,61 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Tête-à-tête mode: the three-box stage — their lines, the narration, your prompt. */
 .relationship { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.relationship-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
-.relationship-stage { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 18px 22px; }
-.relationship-lover { display: flex; flex-direction: column; gap: 8px; }
-.lover-line { margin: 0; font-size: 1.06em; line-height: 1.55; }
 .box-name { display: block; font-size: 0.78em; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.65; margin-bottom: 2px; }
 .lover-thought-box { border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 6px; padding: 8px 10px; }
 .lover-thought-mood { display: block; font-style: normal; font-size: 0.8em; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.7; margin-bottom: 3px; }
 .lover-thought-text { margin: 0; font-style: italic; opacity: 0.9; }
 .thoughts-veil.lover-thought-box { text-align: left; }
-.relationship-tools { margin-top: -6px; }
-.relationship-narrator { display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); padding-left: 12px; }
-.relationship-narrator p { margin: 0; line-height: 1.6; opacity: 0.92; }
-.relationship-empty { margin: auto; text-align: center; opacity: 0.7; }
 .relationship-log { position: absolute; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
 .relationship-log-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: var(--bg); padding-bottom: 8px; }
 .relationship-log-entry { border-left: 2px solid var(--border); padding-left: 12px; }
 .relationship-log-who { font-size: 0.8em; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.04em; }
 .relationship-log-entry p { margin: 2px 0 0; white-space: pre-wrap; }
-.theater-nudge { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.9em; }
+.theater-nudge { position: absolute; top: 10px; left: 50%; translate: -50% 0; z-index: 25; border-radius: 10px; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.9em; }
 .theater-nudge span { flex: 1; }
 .auto-stop-input { width: 3.5em; margin: 0 4px; }
-.relationship-visual { position: relative; flex-shrink: 0; height: clamp(160px, 34vh, 380px); overflow: hidden; border-bottom: 1px solid var(--border); }
-.relationship-visual.no-picture { background: var(--panel); }
+
+/* Tête-à-tête: Visual Novel's stage with three boxes over it instead of one — the lover's lines
+   on top, the narrator in the middle, the player at the bottom (see RelationshipView.tsx). */
+.tete-boxes { position: absolute; inset: 3% 3.5%; z-index: 2; display: flex; flex-direction: column; gap: 14px; }
+.tete-top { flex: 0 0 auto; display: flex; flex-direction: column; max-height: 34%; min-height: 0; }
+.tete-middle { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.tete-box {
+  position: relative;
+  padding: 16px 24px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, #0c0b10 var(--vn-box, 55%), transparent);
+  color: #f4f2f8;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.85), 0 0 8px rgb(0 0 0 / 0.5);
+  font-size: 1.12em;
+  line-height: 1.55;
+  transition: opacity 0.25s ease;
+}
+.tete-box p { margin: 0; }
+.tete-lover { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.tete-lover, .tete-narrator, .tete-user { opacity: 0.82; }
+.tete-box.current, .tete-user:focus-within, .tete-edit, .tete-empty { opacity: 1; }
+.tete-plate {
+  display: inline-block; align-self: flex-start; margin-bottom: 6px;
+  padding: 1px 10px; border-radius: 999px;
+  background: var(--accent); color: #fff; text-shadow: none;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.tete-narrator { max-width: min(78%, 760px); text-align: center; overflow-y: auto; min-height: 0; }
+.tete-narrator .tete-prose { font-style: italic; color: #e6e1ee; }
+.tete-narrator .tete-plate { background: #5b5568; }
+.tete-stepper { padding: 2px 8px; border-radius: 999px; background: rgb(12 11 16 / 0.55); display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #cfc8dc; text-shadow: 0 1px 2px rgb(0 0 0 / 0.9); }
+.tete-stepper button { color: #e3d6ff; padding: 0 6px; font-size: 13px; }
+.tete-stepper button:disabled { opacity: 0.3; }
+.tete-user { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.tete-user .tete-plate { margin-bottom: 0; }
+.tete-user .tete-plate { background: #3d6b8f; }
+.tete-said { color: #dcd7e6; font-size: 0.95em; }
+.tete-compose { display: flex; align-items: flex-end; gap: 8px; }
+.tete-input { flex: 1; resize: none; background: transparent; border: none; border-top: 1px solid rgb(255 255 255 / 0.14); border-radius: 0; color: #f4f2f8; font: inherit; font-size: 0.95em; padding: 8px 0 2px; outline: none; text-shadow: inherit; }
+.tete-input::placeholder { color: rgb(244 242 248 / 0.55); }
+.tete-edit { margin: auto 0; opacity: 1; }
+.tete-edit textarea { width: 100%; }
+.relationship .lover-thought-box { margin-top: 10px; color: #efe9f7; }
+.relationship .relationship-log { z-index: 30; }
+.tete-input:focus, .tete-input:focus-visible { outline: none; box-shadow: none; border-color: transparent; border-top-color: rgb(255 255 255 / 0.3); }

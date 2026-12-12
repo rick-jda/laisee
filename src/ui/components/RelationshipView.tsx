@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { beatLight } from "../../core/beats";
 import { currentShot, storyShots } from "../../core/dynamicShots";
 import { withForm } from "../../core/forms";
@@ -8,14 +8,17 @@ import { isNarrator, storyCharacter } from "../../core/narrator";
 import { RELATIONSHIP_HEATS, type RelationshipHeat } from "../../core/relationship";
 import { hasSprites, personaSpriteLook, spriteLookByMood } from "../../core/sprites";
 import { isPlayersThought, splitReply } from "../../core/thoughts";
-import { stageText, type StageText } from "../../core/voices";
+import { boxesAt, stageText, type StageText, type VoiceNames } from "../../core/voices";
 import { messageMood, messageText, rawMessageText } from "../../db/repo";
 import { formAt, lastOfRole, usePlayerForms, useStoryForms } from "../forms";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
-import { VN_FADE_MS, useStore } from "../store";
+import { VN_AUTO_WAIT_MS, VN_FADE_MS, useStore } from "../store";
+import { formDisplayName } from "../../core/forms";
 import { DeleteButton } from "./DeleteButton";
 import { SendIcon, StopIcon } from "./Icons";
 import { RelightingNote } from "./LightingControls";
+import { RichText } from "./RichText";
+import { BoxShade } from "./VisualNovel";
 import { SceneBackdrop } from "./SceneBackdrop";
 import { VnFigures, type Figure } from "./VnFigures";
 import { VnShot } from "./VnShot";
@@ -88,7 +91,15 @@ export function RelationshipView() {
   // The newest reply, split into the two voices it is written in. While it
   // streams, the message's identity changes with every repaint and this
   // recomputes with it — the boxes fill as the words arrive.
-  const stage = useMemo((): StageText => (lastReply ? stageText(filled) : { lover: [], narrator: [], thought: null }), [lastReply, filled]);
+  // Who might be speaking, so each quote lands in the right box: the lover (and the Form they
+  // go by now), the player, and the story's side characters.
+  const voiceNames = useMemo((): VoiceNames => {
+    const formName = character && story?.forms[character.id] ? formDisplayName(character, story.forms[character.id]!) : "";
+    const others = cards.filter((c) => storyCardIds.includes(c.id) && c.type === "npc" && c.id !== character?.id).map((c) => c.title);
+    return { lover: [charName, formName].filter(Boolean), user: persona ? [persona.name] : [], others };
+  }, [character, story?.forms, charName, persona, cards, storyCardIds]);
+  const stage = useMemo((): StageText => (lastReply ? stageText(filled, voiceNames) : { segments: [], thought: null }), [lastReply, filled, voiceNames]);
+  const segments = stage.segments;
 
   // The player's own thoughts aren't the model's to write, as in the Thoughts strip.
   const thought = stage.thought && persona && isPlayersThought(stage.thought, persona.name) ? null : stage.thought;
@@ -97,6 +108,57 @@ export function RelationshipView() {
   const thoughtKey = `${lastReply?.id}:${lastReply?.activeSwipe}:${thought?.text ?? ""}`;
   useEffect(() => setRevealed(false), [thoughtKey]);
   const veiled = thoughtsSpoiler && !revealed && !writing;
+
+  // The reply plays in the order it was written, one segment at a time: each box holds its
+  // newest segment up to the current step. A reply that arrives while the stage is open starts
+  // at its first segment and moves on with a click, Space, or by itself with Auto (always in
+  // Theater, which nobody is there to click through); one that was already there when the
+  // stage opened shows its end.
+  const auto = useStore((s) => s.vnAuto);
+  const autoWait = VN_AUTO_WAIT_MS[useStore((s) => s.vnAutoWait)];
+  const boxOpacity = useStore((s) => s.vnBoxOpacity);
+  const [boxHidden, setBoxHidden] = useState(false);
+  const replyKey = lastReply ? `${lastReply.id}:${lastReply.activeSwipe}` : "";
+  const seenAtOpen = useRef<string | null>(writing ? null : replyKey);
+  const [stepState, setStepState] = useState<{ key: string; step: number }>({ key: replyKey, step: seenAtOpen.current === replyKey ? Infinity : 0 });
+  const rawStep = stepState.key === replyKey ? stepState.step : seenAtOpen.current === replyKey ? Infinity : 0;
+  const shownStep = Math.max(0, Math.min(rawStep, segments.length - 1));
+  const setStep = useCallback((n: number) => setStepState({ key: replyKey, step: n }), [replyKey]);
+  const atEnd = shownStep >= segments.length - 1;
+  const boxes = boxesAt(segments, shownStep);
+  const current = segments[shownStep];
+  const showThought = thoughtsOn && !!thought && atEnd && !writing;
+  const advance = useCallback(() => {
+    if (!atEnd) setStep(shownStep + 1);
+  }, [atEnd, shownStep, setStep]);
+  const onStageClick = () => advance();
+  useEffect(() => {
+    if (!(auto || theater) || atEnd || !current) return;
+    const t = setTimeout(advance, autoWait + current.text.length * 35);
+    return () => clearTimeout(t);
+  }, [auto, theater, atEnd, current, advance, autoWait]);
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.isContentEditable)) return;
+      if (e.key === " " || e.key === "ArrowDown") {
+        e.preventDefault();
+        advance();
+      } else if (e.key === "ArrowUp" && shownStep > 0) setStep(shownStep - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [advance, shownStep, setStep]);
+
+  // The player's own line that the shown reply answers, at the top of their box.
+  const userName = persona?.name ?? "You";
+  const lead = useMemo(() => {
+    // Just sent, with the reply still to come: the line itself. Otherwise the one the reply answers.
+    const last = messages.at(-1);
+    const i = last?.role === "user" ? messages.length - 1 : lastReply ? messages.findIndex((m) => m.id === lastReply.id) - 1 : -1;
+    const line = i >= 0 ? messages[i] : undefined;
+    return line?.role === "user" ? fillMacros(messageText(line), { char: charName, user: persona?.name ?? "you" }).trim() : "";
+  }, [messages, lastReply, charName, persona?.name]);
 
   // The stage's visuals: the location's picture and light, the character standing
   // in them wearing the face the newest reply tagged, and any light a beat asks
@@ -226,183 +288,234 @@ export function RelationshipView() {
   };
 
   return (
-    <div className="relationship">
-      <div className="relationship-bar">
-        <button className="ghost" onClick={() => {
+    <div className="vn relationship">
+      <div className="vn-bar" role="toolbar" aria-label="Story actions">
+        <button
+          className={logOpen ? "on" : ""}
+          onClick={() => {
             setEditing(null);
             setLogOpen((v) => !v);
-          }} aria-pressed={logOpen} title="The whole history of this branch">
+          }}
+          aria-pressed={logOpen}
+          title="The whole history of this branch"
+        >
           Log
         </button>
-        <button
-          className={`small-btn ${theater ? "on" : ""}`}
-          aria-pressed={theater}
-          disabled={!theater && (!!streamingId || impersonating)}
-          onClick={() => toggleTheater()}
-          title={theater ? "Pause: take the keyboard back" : "Auto-play: the model writes the story's turn and yours, one call at a time, until you pause"}
-        >
-          Theater
-        </button>
-        {thoughtsOn && (
-          <button
-            className={`small-btn ${thoughtsSpoiler ? "on" : ""}`}
-            aria-pressed={thoughtsSpoiler}
-            onClick={() => void setThoughts({ spoiler: !thoughtsSpoiler })}
-            title="Spoiler mode: blur the thoughts until you tap them"
-          >
-            Blur
-          </button>
-        )}
-        <div className="segmented" role="radiogroup" aria-label="Heat">
-          {RELATIONSHIP_HEATS.map((h) => (
-            <button
-              key={h}
-              role="radio"
-              aria-checked={relationshipHeat === h}
-              className={relationshipHeat === h ? "on" : ""}
-              onClick={() => void setLayout({ relationshipHeat: h })}
-              title={HEAT_TITLES[h]}
-            >
-              {HEAT_LABELS[h]}
-            </button>
-          ))}
-        </div>
-      </div>
-      {(picture?.image || figures.length > 0) && (
-      <div className={`relationship-visual ${picture?.image ? "" : "no-picture"}`} aria-hidden>
-        <SceneBackdrop image={picture?.image ?? ""} strength={1} />
-        <VnFigures key={story?.id ?? "none"} figures={figures} light={light} fadeMs={VN_FADE_MS[vnFade]} onBusy={onBusy} />
-        <VnShot key={`shot:${story?.id ?? "none"}`} shot={firedShot} shape={shotShape} fadeMs={VN_FADE_MS[vnFade]} />
-        <RelightingNote on={figures.some((f) => relighting[f.key])} />
-      </div>
-      )}
-      <div className="relationship-stage">
-        {messages.length === 0 ? (
-          <div className="relationship-empty">
-            <p>{theater ? "Theater will write the opening." : "Write the opening line below to begin."}</p>
-          </div>
-        ) : editing && !logOpen ? (
-          editBox
-        ) : (
+        {lastReply && !writing && !editing && (
           <>
-            {(stage.lover.length > 0 || (thoughtsOn && thought)) && (
-            <section className="relationship-lover" aria-label={`${charName}'s lines`}>
-              <span className="box-name">{charName}</span>
-              {stage.lover.map((seg, i) => (
-                <p className="lover-line" key={i}>
-                  {seg.text}
-                </p>
-              ))}
-              {thoughtsOn && thought && (veiled ? (
-                <button className="thoughts-veil lover-thought-box" onClick={() => setRevealed(true)} aria-label="Show thoughts">
-                  <span className="blurred" aria-hidden>
-                    {thought.text}
-                  </span>
-                  <span className="veil-hint">Tap to reveal</span>
+            {(lastReply.swipes.length > 1 || replyIsLast) && (
+              <span className="swipes">
+                <button className="ghost" disabled={busy || lastReply.activeSwipe === 0} onClick={() => void swipe(lastReply.id, -1)} aria-label="Previous version">
+                  ‹
                 </button>
-              ) : (
-                <div
-                  className="lover-thought-box"
-                  onClick={thoughtsSpoiler ? () => setRevealed(false) : undefined}
-                  title={thoughtsSpoiler ? "Tap to hide again" : undefined}
+                <span className="muted small">
+                  {lastReply.activeSwipe + 1} / {lastReply.swipes.length} versions
+                </span>
+                <button
+                  className="ghost"
+                  disabled={busy || (lastReply.activeSwipe === lastReply.swipes.length - 1 && !(replyIsLast && lastIndex > 0))}
+                  onClick={() => void swipe(lastReply.id, 1)}
+                  aria-label={lastReply.activeSwipe === lastReply.swipes.length - 1 ? "Write another version" : "Next version"}
                 >
-                  {thought.mood && <span className="lover-thought-mood">{thought.mood}</span>}
-                  <p className="lover-thought-text">
-                    {thought.text}
-                    {thought.cut && "…"}
-                  </p>
-                </div>
-              ))}
-            </section>
-            )}
-            {stage.narrator.length > 0 && (
-              <section className="relationship-narrator" aria-label="Narration">
-                <span className="box-name">Narrator</span>
-                {stage.narrator.map((seg, i) => (
-                  <p key={i}>{seg.text}</p>
-                ))}
-              </section>
-            )}
-            {writing && !stage.lover.length && !stage.narrator.length && <p className="typing">…</p>}
-            {lastReply && !writing && (
-              <div className="msg-tools relationship-tools">
-                {(lastReply.swipes.length > 1 || replyIsLast) && (
-                  <span className="swipes">
-                    <button className="ghost" disabled={busy || lastReply.activeSwipe === 0} onClick={() => void swipe(lastReply.id, -1)} aria-label="Previous version">
-                      ‹
-                    </button>
-                    <span className="muted small">
-                      {lastReply.activeSwipe + 1} / {lastReply.swipes.length}
-                    </span>
-                    <button
-                      className="ghost"
-                      disabled={busy || (lastReply.activeSwipe === lastReply.swipes.length - 1 && !(replyIsLast && lastIndex > 0))}
-                      onClick={() => void swipe(lastReply.id, 1)}
-                      aria-label={lastReply.activeSwipe === lastReply.swipes.length - 1 ? "Write another version" : "Next version"}
-                    >
-                      ›
-                    </button>
-                  </span>
-                )}
-                {replyIsLast && lastIndex > 0 && (
-                  <>
-                    <button className="ghost" disabled={busy} onClick={() => void regenerate()}>
-                      Reroll
-                    </button>
-                    <button className="ghost" disabled={busy} onClick={() => void continueReply()}>
-                      Continue
-                    </button>
-                  </>
-                )}
-                <button className="ghost" disabled={busy} onClick={() => setEditing({ id: lastReply.id, text: messageText(lastReply) })}>
-                  Edit
+                  ›
                 </button>
-                <DeleteButton disabled={busy} onDelete={() => void deleteMessage(lastReply.id)} />
-              </div>
+              </span>
             )}
+            {replyIsLast && lastIndex > 0 && (
+              <>
+                <button className="ghost" disabled={busy} onClick={() => void regenerate()}>
+                  Reroll
+                </button>
+                <button className="ghost" disabled={busy} onClick={() => void continueReply()}>
+                  Continue
+                </button>
+              </>
+            )}
+            <button className="ghost" disabled={busy} onClick={() => setEditing({ id: lastReply.id, text: messageText(lastReply) })}>
+              Edit
+            </button>
+            <DeleteButton disabled={busy} onDelete={() => void deleteMessage(lastReply.id)} />
           </>
         )}
+        <span className="vn-bar-end">
+          <button
+            className={`ghost ${theater ? "on" : ""}`}
+            aria-pressed={theater}
+            disabled={!theater && (!!streamingId || impersonating)}
+            onClick={() => toggleTheater()}
+            title={theater ? "Pause: take the keyboard back" : "Auto-play: the model writes the story's turn and yours, one call at a time, until you pause"}
+          >
+            Theater
+          </button>
+          {thoughtsOn && (
+            <button
+              className={`ghost ${thoughtsSpoiler ? "on" : ""}`}
+              aria-pressed={thoughtsSpoiler}
+              onClick={() => void setThoughts({ spoiler: !thoughtsSpoiler })}
+              title="Spoiler mode: blur the thoughts until you tap them"
+            >
+              Blur
+            </button>
+          )}
+          <span className="segmented tete-heat" role="radiogroup" aria-label="Heat">
+            {RELATIONSHIP_HEATS.map((h) => (
+              <button
+                key={h}
+                role="radio"
+                aria-checked={relationshipHeat === h}
+                className={relationshipHeat === h ? "on" : ""}
+                onClick={() => void setLayout({ relationshipHeat: h })}
+                title={HEAT_TITLES[h]}
+              >
+                {HEAT_LABELS[h]}
+              </button>
+            ))}
+          </span>
+          <button
+            className={`ghost ${auto ? "on" : ""}`}
+            onClick={() => void setLayout({ vnAuto: !auto })}
+            aria-pressed={auto}
+            title={auto ? "Auto is on: the reply moves on to its next line by itself. Click to turn it off." : "Move on to the reply's next line by itself after a pause"}
+          >
+            Auto
+          </button>
+          <BoxShade opacity={boxOpacity} />
+          <button className="ghost" onClick={() => setBoxHidden((v) => !v)} aria-pressed={boxHidden} title={boxHidden ? "Show the text boxes" : "Hide the text boxes to see the scene"}>
+            {boxHidden ? "Show text" : "Hide text"}
+          </button>
+        </span>
       </div>
-      {theaterNudge && theater && (
-        <div className="theater-nudge" role="status">
-          <span>Theater's been running a while — pause?</span>
-          <button className="ghost" onClick={() => toggleTheater()}>Pause</button>
-          <button className="ghost" onClick={() => dismissTheaterNudge()}>Dismiss</button>
-        </div>
-      )}
-      <footer className="composer">
-        <div className="composer-box">
-          <div className="composer-message-wrap">
-            <textarea
-              value={theater ? theaterUserDraft : draft}
-              onChange={(e) => !theater && setDraft(e.target.value)}
-              onKeyDown={theater ? undefined : onKey}
-              disabled={theater}
-              className="composer-message"
-              placeholder={theater ? "Theater is writing — press Theater to take over" : "What do you say or do? (Enter to send, Shift+Enter for a new line)"}
-              rows={3}
-              aria-label="Your message"
-            />
-            <div className="composer-corner">
-              {streamingId || impersonating ? (
-                <button className="icon-btn composer-icon composer-send" onClick={stop} title="Stop" aria-label="Stop">
-                  <StopIcon />
-                </button>
-              ) : (
-                <button
-                  className="icon-btn composer-icon composer-send"
-                  onClick={submit}
-                  disabled={!draft.trim() || theater}
-                  title="Send (Enter)"
-                  aria-label="Send"
-                >
-                  <SendIcon />
-                </button>
-              )}
-            </div>
+
+      <div className={`vn-stage ${picture?.image ? "" : "no-picture"}`}>
+        <SceneBackdrop image={picture?.image ?? ""} strength={1} />
+        <VnFigures key={story?.id ?? "none"} figures={figures} light={light} fadeMs={VN_FADE_MS[vnFade]} onBusy={onBusy} />
+        <RelightingNote on={figures.some((f) => relighting[f.key])} />
+        <VnShot key={`shot:${story?.id ?? "none"}`} shot={firedShot} shape={shotShape} fadeMs={VN_FADE_MS[vnFade]} />
+
+        {!boxHidden && !logOpen && (
+          <div className="tete-boxes" style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties} onClick={onStageClick}>
+            {editing ? (
+              <div className="tete-box tete-edit" onClick={(e) => e.stopPropagation()}>
+                {editBox}
+              </div>
+            ) : (
+              <>
+                <div className="tete-top">
+                  {(boxes.lover || showThought) && (
+                    <section className={`tete-box tete-lover ${current?.voice === "lover" ? "current" : ""}`} aria-label={`${charName}'s lines`}>
+                      <span className="tete-plate">{charName}</span>
+                      {boxes.lover && (
+                        <p className="tete-line">
+                          <RichText text={boxes.lover.text} />
+                          {writing && current === boxes.lover && <span className="caret" />}
+                        </p>
+                      )}
+                      {showThought && thought && (veiled ? (
+                        <button className="thoughts-veil lover-thought-box" onClick={(e) => { e.stopPropagation(); setRevealed(true); }} aria-label="Show thoughts">
+                          <span className="blurred" aria-hidden>
+                            {thought.text}
+                          </span>
+                          <span className="veil-hint">Tap to reveal</span>
+                        </button>
+                      ) : (
+                        <div
+                          className="lover-thought-box"
+                          onClick={thoughtsSpoiler ? (e) => { e.stopPropagation(); setRevealed(false); } : undefined}
+                          title={thoughtsSpoiler ? "Tap to hide again" : undefined}
+                        >
+                          {thought.mood && <span className="lover-thought-mood">{thought.mood}</span>}
+                          <p className="lover-thought-text">
+                            {thought.text}
+                            {thought.cut && "…"}
+                          </p>
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                  {messages.length === 0 && (
+                    <section className="tete-box tete-lover tete-empty">
+                      <p>{theater ? "Theater will write the opening." : "Write the opening line below to begin."}</p>
+                    </section>
+                  )}
+                  {writing && segments.length === 0 && (
+                    <section className="tete-box tete-lover">
+                      <span className="tete-plate">{charName}</span>
+                      <p className="typing">…</p>
+                    </section>
+                  )}
+                </div>
+                <div className="tete-middle">
+                  {boxes.narrator && (
+                    <section className={`tete-box tete-narrator ${current === boxes.narrator ? "current" : ""}`} aria-label={boxes.narrator.voice === "other" ? `${boxes.narrator.speaker ?? "Someone"}'s line` : "Narration"}>
+                      {boxes.narrator.voice === "other" && <span className="tete-plate">{boxes.narrator.speaker ?? "Someone"}</span>}
+                      <p className={boxes.narrator.voice === "other" ? "tete-line" : "tete-prose"}>
+                        <RichText text={boxes.narrator.text} />
+                        {writing && current === boxes.narrator && <span className="caret" />}
+                      </p>
+                    </section>
+                  )}
+                  {segments.length > 1 && (
+                    <div className="tete-stepper" onClick={(e) => e.stopPropagation()}>
+                      <button className="ghost" disabled={shownStep === 0} onClick={() => setStep(shownStep - 1)} aria-label="Previous line">
+                        ‹
+                      </button>
+                      <span>
+                        {shownStep + 1} / {segments.length}
+                      </span>
+                      <button className="ghost" disabled={shownStep >= segments.length - 1} onClick={() => setStep(shownStep + 1)} aria-label="Next line">
+                        ›
+                      </button>
+                      {shownStep < segments.length - 1 && <span className="vn-more" aria-hidden>▼</span>}
+                    </div>
+                  )}
+                </div>
+                <div className={`tete-box tete-user ${current?.voice === "user" ? "current" : ""}`} onClick={(e) => e.stopPropagation()}>
+                  <span className="tete-plate">{userName}</span>
+                  {boxes.user ? (
+                    <p className="tete-said">
+                      <RichText text={boxes.user.text} loose />
+                    </p>
+                  ) : (
+                    lead && !theater && (
+                      <p className="tete-said">
+                        <RichText text={lead} loose />
+                      </p>
+                    )
+                  )}
+                  <div className="tete-compose">
+                    <textarea
+                      value={theater ? theaterUserDraft : draft}
+                      onChange={(e) => !theater && setDraft(e.target.value)}
+                      onKeyDown={theater ? undefined : onKey}
+                      readOnly={theater}
+                      className="tete-input"
+                      placeholder={theater ? "Theater is writing — press Theater to take over" : "What do you say or do? (Enter to send, Shift+Enter for a new line)"}
+                      rows={2}
+                      aria-label="Your message"
+                    />
+                    {streamingId || impersonating ? (
+                      <button className="icon-btn composer-icon composer-send" onClick={stop} title="Stop" aria-label="Stop">
+                        <StopIcon />
+                      </button>
+                    ) : (
+                      <button className="icon-btn composer-icon composer-send" onClick={submit} disabled={!draft.trim() || theater} title="Send (Enter)" aria-label="Send">
+                        <SendIcon />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
-        </div>
-      </footer>
+        )}
+        {boxHidden && !logOpen && <button className="vn-reveal" onClick={() => setBoxHidden(false)} aria-label="Show the text boxes" />}
+        {theaterNudge && theater && (
+          <div className="theater-nudge" role="status">
+            <span>Theater's been running a while — pause?</span>
+            <button className="ghost" onClick={() => toggleTheater()}>Pause</button>
+            <button className="ghost" onClick={() => dismissTheaterNudge()}>Dismiss</button>
+          </div>
+        )}
       {logOpen && (
         <div className="relationship-log" role="dialog" aria-label="Story log">
           <div className="relationship-log-head">
@@ -435,6 +548,7 @@ export function RelationshipView() {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }

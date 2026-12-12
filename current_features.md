@@ -53,7 +53,7 @@ Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 Decemb
 - **Cast lists:** Main characters, Playing as, and Side characters, each row with a role switch (see Characters).
 - **Cards in this story**, with Attach and **Create new**, which makes a card in the Library and attaches it.
 - **Author's note** in the input area: the right quarter of the prompt box in Chat and Visual Novel, and an "Add author's note" button under the write-in in RPG mode that opens the note for whichever option or write-in is picked next. "Remove note after next message" (ticked by default) clears the note once the next reply is written with it; a reroll or Continue of that reply still uses it. Untick it to keep the note for every reply. `*Moods*` and `[Form]` brackets in the note work as if typed in your next message (Send, an RPG option or write-in): they set your mood and switch Forms just like in the message, the brackets come out of the note the model reads (asterisks stay, as in messages), and where the message and the note disagree the message wins. A note with such cues is saved with the message it went out with, so that message keeps its portrait and Form after the note is cleared, and editing the message reads them again. Continue and Impersonate don't read them. The note's tooltip says so.
-- **View switch:** Chat, Visual novel or RPG.
+- **View switch:** Chat, Visual novel, RPG or Tête-à-tête.
 
 ## Characters
 
@@ -165,6 +165,13 @@ Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 Decemb
 - A third view: the stage with the text on a soft shade at the bottom instead of a box.
 - **Choices.** The model ends each reply with up to 3 options for your next move (spoken words in quotes), shown as buttons above the text and picked by click or keys 1–3. A **write-in** option is always there in place of the prompt box. A short second call fills in missing options; each version keeps its own.
 - Everything else (sprites, lighting, fades, the pause, typewriter text, Auto, Dynamic Shots, Thoughts) works as in the Visual Novel view.
+
+## Tête-à-tête mode
+
+- A fourth view for an intimate two-hander (spec in `tete-a-tete-mode.md`). It uses Visual Novel's stage (the location's picture, the sprites, lighting, fades and Dynamic Shots), with three see-through boxes over it instead of one: the character's spoken lines on top under their name, the narration in the middle (shown only when there is any), and your side at the bottom, holding the line the reply answers and the prompt box. The Box darkness and Hide text controls work as in Visual Novel.
+- A reply plays in the order it was written: each box holds its newest piece, and a click, Space or the down arrow moves on to the next one (Auto, or Theater, does it by itself); a ‹ n / N › stepper replays it, the up arrow goes back.
+- Who says what: the mode asks the model to start each paragraph with speech with the speaker's name and a colon (`Wren: "…"`, hidden on the stage), and never to write your words. Without names it reads each quote's speech tag or the sentence before it, so your own words go to your box and a side character's line shows in the middle box under their name, never in the lover's. A quote never runs past its paragraph unless the next one opens with a quote, and `*asterisk*` style works too.
+- Theater auto-play, the Heat dial (Subtle, Steady, Intense), the character's thoughts in their box (with Blur), the beats block, the scene plan and the Log as built in the mode's phases 1 to 3.
 
 ## Dynamic Shots
 

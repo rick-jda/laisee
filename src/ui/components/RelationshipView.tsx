@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { beatLight } from "../../core/beats";
+import { currentShot, storyShots } from "../../core/dynamicShots";
 import { withForm } from "../../core/forms";
 import { locationLighting } from "../../core/lighting";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { RELATIONSHIP_HEATS, type RelationshipHeat } from "../../core/relationship";
-import { hasSprites, spriteLookByMood } from "../../core/sprites";
+import { hasSprites, personaSpriteLook, spriteLookByMood } from "../../core/sprites";
 import { isPlayersThought, splitReply } from "../../core/thoughts";
 import { stageText, type StageText } from "../../core/voices";
 import { messageMood, messageText, rawMessageText } from "../../db/repo";
-import { lastOfRole } from "../forms";
+import { formAt, lastOfRole, usePlayerForms, useStoryForms } from "../forms";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { VN_FADE_MS, useStore } from "../store";
 import { DeleteButton } from "./DeleteButton";
@@ -17,6 +18,7 @@ import { SendIcon, StopIcon } from "./Icons";
 import { RelightingNote } from "./LightingControls";
 import { SceneBackdrop } from "./SceneBackdrop";
 import { VnFigures, type Figure } from "./VnFigures";
+import { VnShot } from "./VnShot";
 
 const HEAT_LABELS: Record<RelationshipHeat, string> = {
   subtle: "Subtle",
@@ -45,7 +47,17 @@ export function RelationshipView() {
   const streamingId = useStore((s) => s.streamingId);
   const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId));
   const characters = useStore((s) => s.characters);
-  const persona = useStore((s) => s.personas.find((p) => p.id === story?.personaId));
+  const playerForms = usePlayerForms();
+  // The persona as the sprite system sees it: the player themselves, or the
+  // Form they're in (usePlayerForms degrades to the raw persona when there is
+  // none) — the same object VN mode draws "me" from.
+  const persona = playerForms.player ?? undefined;
+  const forms = useStoryForms();
+  const cards = useStore((s) => s.cards);
+  const storyCardIds = useStore((s) => s.storyCardIds);
+  const personas = useStore((s) => s.personas);
+  const showMe = useStore((s) => s.vnShowMe);
+  const shotShape = useStore((s) => s.shotShape);
   const thoughtsOn = useStore((s) => s.thoughtsOn);
   const thoughtsSpoiler = useStore((s) => s.thoughtsSpoiler);
   const relationshipHeat = useStore((s) => s.relationshipHeat);
@@ -98,17 +110,55 @@ export function RelationshipView() {
   const onBusy = useCallback((key: string, busy: boolean) => setRelighting((r) => ({ ...r, [key]: busy })), []);
   const parsed = useMemo(() => (lastReply ? splitReply(filled) : null), [lastReply, filled]);
   const light = beatLight(parsed?.beats?.light) ?? locationLighting(here, picture?.variant ?? "");
+
+  // The player's sprite look: their persona's mood channel is off in this
+  // mode, so the keyword pass reads their latest message (and the note sent
+  // with it), exactly as VN mode picks it.
+  const meLook = useMemo(() => {
+    if (!showMe || !persona || !hasSprites(persona)) return null;
+    const lastUser = lastOfRole(messages, "user");
+    return personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", "", lastUser?.note);
+  }, [showMe, persona, messages]);
+
   const figures = useMemo<Figure[]>(() => {
-    if (!story || !character || isNarrator(character.id)) return [];
+    // The player's own sprite stands in the scene when they have one and
+    // haven't asked VN to hide "me": a tête-à-tête is a two-hander, drawn by
+    // the same sprite system the rest of the app uses.
+    const me: Figure[] = meLook?.image && persona ? [{ key: `me:${persona.id}`, name: persona.name, ...meLook, role: "me" }] : [];
+    if (!story || !character || isNarrator(character.id)) return me;
     const first = withForm(character, story.forms[character.id] ?? "");
-    if (!hasSprites(first)) return [];
+    if (!hasSprites(first)) return me;
     // The staging layer's verdict, stamped on the reply it judged: the mood
     // field carries the expression sprite and the story's forms the state.
     // The player's mood channel is off in this mode, so nothing outranks it;
     // an unstamped reply stands neutral, which is the fallback by design.
     const look = spriteLookByMood(first, (lastReply ? messageMood(lastReply) : "") ?? "", "");
-    return look.image ? [{ key: `main:${character.id}`, name: charName, ...look, role: "main" }] : [];
-  }, [story, character, lastReply, charName]);
+    const main: Figure[] = look.image ? [{ key: `main:${character.id}`, name: charName, ...look, role: "main" }] : [];
+    return [...me, ...main];
+  }, [story, character, lastReply, charName, persona, meLook]);
+
+  // Dynamic Shots cut in over the stage exactly as in VN mode: a card-defined
+  // shot fires on the reply that triggers it and stays only while that reply
+  // is the latest — the player's next prompt, a reroll or Continue sends it
+  // away (currentShot enforces that; this stage has no dismiss control).
+  const shots = useMemo(
+    () => storyShots({ character, persona, cards: cards.filter((c) => storyCardIds.includes(c.id)), characters, personas, targets: forms.targets }),
+    // forms.targets is rebuilt every render but only from what's listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [character, persona, cards, storyCardIds, characters, personas],
+  );
+  const firedShot = useMemo(
+    () =>
+      shots.length
+        ? currentShot(
+            messages.map((m) => ({ id: m.id, role: m.role, raw: rawMessageText(m) })),
+            shots,
+            streamingId,
+            (i, who) => formAt(messages, i, who),
+          )
+        : null,
+    [messages, shots, streamingId],
+  );
 
   // Escape closes the log (or the edit box open in it).
   useEffect(() => {
@@ -222,6 +272,7 @@ export function RelationshipView() {
       <div className={`relationship-visual ${picture?.image ? "" : "no-picture"}`} aria-hidden>
         <SceneBackdrop image={picture?.image ?? ""} strength={1} />
         <VnFigures key={story?.id ?? "none"} figures={figures} light={light} fadeMs={VN_FADE_MS[vnFade]} onBusy={onBusy} />
+        <VnShot key={`shot:${story?.id ?? "none"}`} shot={firedShot} shape={shotShape} fadeMs={VN_FADE_MS[vnFade]} />
         <RelightingNote on={figures.some((f) => relighting[f.key])} />
       </div>
       )}

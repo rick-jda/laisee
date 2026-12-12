@@ -1,6 +1,6 @@
 # Current features
 
-Everything LAISEE does today, as of PR #134 (10 December 2026). What's planned next is in `future_features.md`.
+Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 December 2026). What's planned next is in `future_features.md`.
 
 ## Models and connections
 
@@ -43,7 +43,7 @@ Everything LAISEE does today, as of PR #134 (10 December 2026). What's planned n
 
 ## Scene pane and scene tracking
 
-- **Collapsible categories.** The Scene pane is grouped into View, Characters (Main characters, Playing as, Side characters), Setting (Genre, Current location), Cards (cards in this story with Attach and Create new, plus Fired last turn), Always sent and Chronicle. Clicking a category's name folds it shut; folded, it shows a one-line summary instead (the view, who's in the scene, the genre and location, how many cards, the share of context, how many chronicle entries). Which categories are folded is remembered between launches (setting `sceneFolded`); all start open. The Author's note stays as it is.
+- **Collapsible categories.** The Scene pane is grouped into View, Characters (Main characters, Playing as, Side characters), Setting (Genre, Current location), Plot (Narrative Arcs and Tropes), Cards (cards in this story with Attach and Create new, plus Fired last turn), Always sent and Chronicle. Clicking a category's name folds it shut; folded, it shows a one-line summary instead (the view, who's in the scene, the genre and location, how many cards, the share of context, how many chronicle entries). Which categories are folded is remembered between launches (setting `sceneFolded`); all start open. The Author's note stays as it is.
 - **Campaign ID.** Every story has a short, readable ID unique across your stories, made from its title ("The Drowned Bell" is `drowned-bell`, a second one `drowned-bell-2`; an untitled story's follows the title it gets from your first line). Shown at the top of Setting with Copy and Edit; an edit is saved only while no other story has the ID, and characters' and cards' Campaign-Specific Details that named the old ID follow the change. Branches share their story's ID.
 - **Current location** dropdown. Only the current location's card is sent. Stories start in the character's highest-priority location.
 - **Confirm location changes.** Mid-story, picking a place in the Current location dropdown asks "Move to Saltmarrow Village?". Yes has the model write a short reply that carries everyone there (with the destination card's description as a hint), and the scene switches once it's written; No puts the dropdown back. Before the first message, or for "Nowhere in particular", the dropdown switches at once.
@@ -74,7 +74,7 @@ Everything LAISEE does today, as of PR #134 (10 December 2026). What's planned n
 
 ## Narrative cards and the Library
 
-- **Card types:** Genre, Premise, Location, Lore, Item, Rule and Custom, each with keywords, priority and when it's sent (always, on a keyword, while it's the current location or genre, or off).
+- **Card types:** Genre, Premise, Narrative Arc, Trope, Location, Lore, Item, Rule and Custom, each with keywords, priority and when it's sent (always, on a keyword, while it's the current location or genre, or off).
 - **Campaign-Specific Details on every card.** Genre, Premise, Location, Lore, Item, Rule and Custom cards have the same Campaign-Specific Details entries as characters (text plus required campaign IDs). Whenever the card is sent in a story whose ID an entry names, the entry follows the card's own text (on a Rule, under its bullet), and a card with no text of its own is still sent there. So a place can be ruined, an item lost or a faction fallen in one campaign while the card stays as it was everywhere else. The Scene pane's Campaign ID note lists the cards with details for the open story too, and renaming the ID updates them.
 - **Keyword cards** fire on whole-word matches in the last 4 messages, capped at 25% of the context, highest priority first.
 - **Keyword-first sending, to keep prompts short.** Only a few things go with every reply: the Rules, the Premise, the story's Genre, the current Location, the Main(s), the player's character and a sequel's own cards. New Lore, NPC, Item and Custom cards (and side characters) are sent only when a keyword comes up. A keyword card with no keywords uses its title (also without a leading "The", "A" or "An", and an NPC's first name too), so it still comes in when it's named. Picking "Always sent" on a Lore, NPC, Item or Custom card shows a note that it takes room in every prompt. Cards already set to Always (including constant entries from imported lorebooks) keep their setting.
@@ -90,6 +90,18 @@ Everything LAISEE does today, as of PR #134 (10 December 2026). What's planned n
 - **Starter genres:** Fantasy, Science fiction, Noir, Horror, Mystery, Romance and Slice of life, from "Add starter genres".
 - **Create with Lacy:** a genre chat under Genres. Lacy asks about the genre's tropes, conventions, tone and themes, style, pacing, stakes and things to avoid, then writes the card as short labelled lines in the side pane. Edit it there, Save to library, and ask for changes; Update in library saves over the same card. The chat is kept until Start over.
 - **Refine with Lacy** on a saved genre card opens it in that chat to rework it.
+
+## Narrative Arc and Trope cards
+
+- A **Narrative Arc** card is an ordered list of beats, two to start with. Each beat is one box: an event that must happen ("Wren is betrayed by Corin"), a change in a character ("Wren realizes she loves Alice"), or both. **+ Before** and **+ After** on any beat add one there, and ✕ removes one; empty beats are skipped.
+- The story is always at one beat of each arc in it (the first, to begin with). The prompt gets a short "Story arc" section after the location and tone: the beat the story is at and the next one, with a line to steer there over the coming scenes, letting the player's detours play out and never forcing it in one reply. Beats further ahead are never sent.
+- The Scene pane's **Plot** category shows each arc as a strip of dots (beats done filled, the current one lit), the current beat and the next. **Beat reached** moves on, **Back** goes back one, and clicking a dot jumps there. **Hold on current beat** keeps the story where it is: the prompt then names only the current beat and says to stay in it, and the strip shows a pause mark.
+- The chronicle pass, which already reads each reply, also says when an arc's next beat clearly happened. That only offers "The chronicle thinks the next beat just happened" with **Beat reached** / **Not yet**; the arc never moves on its own. Held arcs aren't checked.
+- A **Trope** card describes a convention the story should use, such as "Defrosting Ice Queen". Its **Target card** dropdown is None by default: the trope then goes in a short "Tropes" list sent with every reply (its name and its first sentence, cut short), and the model brings it in when the scene invites it.
+- Aimed at a character, location, Narrative Arc (any beat, or one beat) or genre, a trope is sent in full only while its target is in play: the character is a Main, the one you play, a side character sent this turn, or named in the recent chat; the story is at the location; the arc is at that beat; the genre is the story's. **+ Add another target** aims it at several, and then all of them must be in play at once.
+- **Track its progress** suits tropes that unfold over time. The chronicle pass keeps one short note on where it stands (no extra model call), sent with the trope; the Plot category shows it, with **Reset**.
+- In the Plot category each trope shows **In play**, **Light touch** or **Waiting** (hover for its targets), and **Pin** sends it in full with every reply, whatever its targets, until unpinned.
+- Where each arc stands, holds, pins and progress notes are kept per story (`stories.plot`, migration 0028), not per branch. Arcs export to other apps as their numbered beats; the JSON story backup keeps beats, targets by name and tracking.
 
 ## Steering the model
 

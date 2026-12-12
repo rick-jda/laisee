@@ -1495,3 +1495,41 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .sequel-section-note { margin: -4px 0 8px; }
 .messages .previously button.link { color: var(--text); text-decoration: none; }
 .messages .previously button.link.previously-edit { color: var(--muted); text-decoration: underline; }
+
+/* Narrative Arc and Trope cards (see core/plot). */
+.type-badge.arc { background: color-mix(in srgb, #7c3aed 22%, var(--panel)); }
+.type-badge.trope { background: color-mix(in srgb, #c026d3 20%, var(--panel)); }
+.tile-pic.t-arc { --tint: #7c3aed; }
+.tile-pic.t-trope { --tint: #c026d3; }
+.beats-field, .targets-field { display: flex; flex-direction: column; gap: 6px; }
+.beats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.beat { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid color-mix(in srgb, #7c3aed 45%, var(--border)); }
+.beat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.beat-num { font-size: 12.5px; font-weight: 600; }
+.target-row { display: flex; align-items: center; gap: 6px; }
+.target-row select { flex: 1; min-width: 0; }
+.targets-field > .small-btn { align-self: flex-start; }
+.arc-block h3 .link { font: inherit; color: inherit; }
+.arc-strip { list-style: none; margin: 2px 0 6px; padding: 0; display: flex; align-items: center; }
+.arc-strip li { flex: 1; display: flex; align-items: center; }
+.arc-strip li:not(:last-child)::after { content: ""; flex: 1; height: 2px; background: var(--border); margin: 0 2px; }
+.arc-strip li.done:not(:last-child)::after { background: #7c3aed; }
+.arc-strip li:last-child { flex: 0; }
+.arc-dot { width: 12px; height: 12px; padding: 0; border-radius: 50%; border: 2px solid var(--border); background: var(--panel); flex-shrink: 0; display: grid; place-items: center; cursor: pointer; }
+.arc-dot:disabled { cursor: default; opacity: 1; }
+.done .arc-dot { background: #7c3aed; border-color: #7c3aed; }
+.now .arc-dot { width: 16px; height: 16px; background: #7c3aed; border-color: color-mix(in srgb, #7c3aed 40%, var(--panel)); box-shadow: 0 0 0 3px color-mix(in srgb, #7c3aed 25%, transparent); }
+.now.held .arc-dot { background: var(--panel); border-color: #7c3aed; box-shadow: none; }
+.arc-dot .pause { width: 6px; height: 7px; border-left: 2px solid #7c3aed; border-right: 2px solid #7c3aed; }
+.arc-now { margin: 0; }
+.arc-next { margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.arc-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.arc-actions .hold { font-size: 12.5px; padding: 1px 6px; border: 1px solid transparent; border-radius: 6px; }
+.arc-actions .hold.in-effect { border-color: var(--ok); }
+.beat-suggest { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, #7c3aed 12%, var(--panel)); }
+.trope-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.trope-head { display: flex; align-items: center; gap: 6px; }
+.trope-head .link { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trope-mode.full { background: color-mix(in srgb, var(--ok) 25%, var(--panel)); }
+.trope-mode.waiting { opacity: 0.75; }
+.pin.on { border-color: var(--ok); }

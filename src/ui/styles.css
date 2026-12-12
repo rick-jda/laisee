@@ -1535,3 +1535,20 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .trope-mode.waiting { opacity: 0.75; }
 .pin.on { border-color: var(--ok); }
 .targets-field { overflow: hidden; padding: 3px; margin: -3px; }
+
+/* Tête-à-tête mode: the three-box stage — their lines, the narration, your prompt. */
+.relationship { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.relationship-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.relationship-stage { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 18px 22px; }
+.relationship-lover { display: flex; flex-direction: column; gap: 8px; }
+.lover-line { margin: 0; font-size: 1.06em; line-height: 1.55; }
+.lover-thought { margin: 0; font-style: italic; opacity: 0.85; border-left: 2px solid var(--accent); padding-left: 10px; }
+.lover-thought summary { cursor: pointer; opacity: 0.8; }
+.relationship-narrator { display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); padding-left: 12px; }
+.relationship-narrator p { margin: 0; line-height: 1.6; opacity: 0.92; }
+.relationship-empty { margin: auto; text-align: center; opacity: 0.7; }
+.relationship-log { position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; }
+.relationship-log-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: var(--bg); padding-bottom: 8px; }
+.relationship-log-entry { border-left: 2px solid var(--border); padding-left: 12px; }
+.relationship-log-who { font-size: 0.8em; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.04em; }
+.relationship-log-entry p { margin: 2px 0 0; white-space: pre-wrap; }

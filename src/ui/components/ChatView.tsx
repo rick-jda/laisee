@@ -17,6 +17,7 @@ import { Avatar } from "./Avatar";
 import { DeleteButton } from "./DeleteButton";
 import { PreviouslyOn } from "./PreviouslyOn";
 import { VisualNovel } from "./VisualNovel";
+import { RelationshipView } from "./RelationshipView";
 import { ChatRail, ContextMeter } from "./ChatRail";
 import { ChevronIcon, MoreIcon, QuillIcon, SendIcon, SlidersIcon, StopIcon } from "./Icons";
 import { PromptInspector } from "./PromptInspector";
@@ -45,6 +46,7 @@ export function ChatView() {
   // Visual Novel and RPG both show the stage; RPG's write-in option takes the prompt box's place.
   const vn = useStore((s) => s.chatMode !== "chat");
   const rpg = useStore((s) => s.chatMode === "rpg");
+  const relationship = useStore((s) => s.chatMode === "relationship");
   // The stage pausing for a sprite change: the prompt box waits until the text box is back.
   const stagePaused = useStore((s) => s.stagePaused) && vn;
   const { setLayout, setThoughts, send, stop, updateStory, setView, newStory, swipe, regenerate, continueReply, editMessage, deleteMessage, branchFrom, switchBranch, cancelBranch } =
@@ -192,9 +194,11 @@ export function ChatView() {
           </div>
           {showToneMood && <ToneMoodBar />}
         </header>
-        {thoughtsPlace === "top" && <ThoughtsStrip place="top" />}
+        {thoughtsPlace === "top" && !relationship && <ThoughtsStrip place="top" />}
 
-        {vn ? (
+        {relationship ? (
+          <RelationshipView />
+        ) : vn ? (
           <div className="vn-holder">
             <VisualNovel key={rpg ? "rpg" : "vn"} rpg={rpg} />
             <PreviouslyOn key={`stage:${story.id}`} stage />
@@ -360,8 +364,8 @@ export function ChatView() {
             </button>
           </div>
         )}
-        {thoughtsPlace === "composer" && <ThoughtsStrip place="composer" atBottom={rpg} />}
-        {!rpg && (
+        {thoughtsPlace === "composer" && !relationship && <ThoughtsStrip place="composer" atBottom={rpg} />}
+        {!rpg && !relationship && (
         <footer className={`composer ${thoughtsOn && thoughtsPlace === "composer" ? "under-thoughts" : ""}`}>
           {/* The message takes three quarters of the box, the Author's note the right quarter. */}
           <div className="composer-box">

@@ -1,4 +1,5 @@
 import { CHOICES_TAG, stripChoices, withChoices } from "./choices";
+import { stripBeats, type Beats } from "./beats";
 import { faceTag, stripFace } from "./expressions";
 import { stripForms } from "./forms";
 import type { ChatTurn } from "./types";
@@ -74,8 +75,12 @@ export function stripReasoning(text: string): string {
  * character's thoughts and the expression it named (see expressions.ts).
  * Reasoning blocks are dropped from all of them.
  */
-export function splitReply(raw: string): { text: string; thought: Thought | null; face: string; choices?: string[] } {
-  const { text: unchosen, choices } = stripChoices(stripReasoning(raw));
+export function splitReply(raw: string): { text: string; thought: Thought | null; face: string; choices?: string[]; beats?: Beats | null } {
+  const reasoned = stripReasoning(raw);
+  // Beat blocks are staging, not story: out before anything reads the text,
+  // the way the choices block is (see beats.ts).
+  const { text: unbeaten, beats } = stripBeats(reasoned);
+  const { text: unchosen, choices } = stripChoices(unbeaten);
   const { text: clean, face } = stripFace(stripForms(unchosen).text);
   let body: string | null = null;
   let tagName = "";
@@ -99,7 +104,7 @@ export function splitReply(raw: string): { text: string; thought: Thought | null
     thought = { ...thought, cut: true };
   }
   // RPG mode's options, when the reply has a choices block (see choices.ts).
-  return { text, thought, face, choices: choices ?? undefined };
+  return { text, thought, face, choices: choices ?? undefined, beats: beats ?? undefined };
 }
 
 /** The reply as the chat shows it: no thoughts, no expression tag, no reasoning. */

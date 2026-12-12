@@ -1560,3 +1560,5 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .theater-nudge { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: 0.9em; }
 .theater-nudge span { flex: 1; }
 .auto-stop-input { width: 3.5em; margin: 0 4px; }
+.relationship-visual { position: relative; flex-shrink: 0; height: clamp(160px, 34vh, 380px); overflow: hidden; border-bottom: 1px solid var(--border); }
+.relationship-visual.no-picture { background: var(--panel); }

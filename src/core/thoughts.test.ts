@@ -295,3 +295,22 @@ describe("changing whose thoughts are shown", () => {
     expect(thoughtsCandidates({ character: "", npcs: [], messages, playerName: "" })).toEqual(["Bram", "John", "Odile"]);
   });
 });
+
+describe("beats through splitReply", () => {
+  it("returns the beats and keeps them out of the shown text", () => {
+    const r = splitReply(`"Line." *Action.*\n<laisee-beats>\nlight: candle\n</laisee-beats>`);
+    expect(r.beats).toEqual({ light: "candle" });
+    expect(r.text).not.toContain("laisee-beats");
+    expect(r.text).toContain("Line.");
+  });
+
+  it("is absent for a reply without a block", () => {
+    expect(splitReply("Just prose.").beats).toBeUndefined();
+  });
+
+  it("holds a half-written block back mid-stream", () => {
+    const r = splitReply("prose\n<laisee-beats>\nlig");
+    expect(r.beats).toBeUndefined();
+    expect(r.text).not.toContain("<");
+  });
+});

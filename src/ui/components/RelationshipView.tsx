@@ -1,14 +1,22 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { beatLight } from "../../core/beats";
+import { withForm } from "../../core/forms";
+import { locationLighting } from "../../core/lighting";
 import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { RELATIONSHIP_HEATS, type RelationshipHeat } from "../../core/relationship";
-import { isPlayersThought } from "../../core/thoughts";
+import { hasSprites, spriteLookByMood } from "../../core/sprites";
+import { isPlayersThought, splitReply } from "../../core/thoughts";
 import { stageText, type StageText } from "../../core/voices";
 import { messageText, rawMessageText } from "../../db/repo";
 import { lastOfRole } from "../forms";
-import { useStore } from "../store";
+import { useCurrentLocation, useLocationPicture } from "../locationPicture";
+import { VN_FADE_MS, useStore } from "../store";
 import { DeleteButton } from "./DeleteButton";
 import { SendIcon, StopIcon } from "./Icons";
+import { RelightingNote } from "./LightingControls";
+import { SceneBackdrop } from "./SceneBackdrop";
+import { VnFigures, type Figure } from "./VnFigures";
 
 const HEAT_LABELS: Record<RelationshipHeat, string> = {
   subtle: "Subtle",
@@ -57,14 +65,18 @@ export function RelationshipView() {
   const charName = character?.name ?? "Character";
   const lastReply = useMemo(() => lastOfRole(messages, "assistant"), [messages]);
 
+  // The newest reply's text with macros filled — the boxes and the stage read
+  // the same fill, computed once. The raw text: messageText would already
+  // have dropped the thoughts block.
+  const filled = useMemo(
+    () => (lastReply ? fillMacros(rawMessageText(lastReply), { char: charName, user: persona?.name ?? "you" }) : ""),
+    [lastReply, charName, persona?.name],
+  );
+
   // The newest reply, split into the two voices it is written in. While it
   // streams, the message's identity changes with every repaint and this
   // recomputes with it — the boxes fill as the words arrive.
-  const stage = useMemo((): StageText => {
-    if (!lastReply) return { lover: [], narrator: [], thought: null };
-    // The raw text: messageText would already have dropped the thoughts block.
-    return stageText(fillMacros(rawMessageText(lastReply), { char: charName, user: persona?.name ?? "you" }));
-  }, [lastReply, charName, persona?.name]);
+  const stage = useMemo((): StageText => (lastReply ? stageText(filled) : { lover: [], narrator: [], thought: null }), [lastReply, filled]);
 
   // The player's own thoughts aren't the model's to write, as in the Thoughts strip.
   const thought = stage.thought && persona && isPlayersThought(stage.thought, persona.name) ? null : stage.thought;
@@ -73,6 +85,27 @@ export function RelationshipView() {
   const thoughtKey = `${lastReply?.id}:${lastReply?.activeSwipe}:${thought?.text ?? ""}`;
   useEffect(() => setRevealed(false), [thoughtKey]);
   const veiled = thoughtsSpoiler && !revealed && !writing;
+
+  // The stage's visuals: the location's picture and light, the character standing
+  // in them wearing the face the newest reply tagged, and any light a beat asks
+  // for. All of it degrades to nothing — no band, no figures — when there is no
+  // location picture and no sprites, so the boxes carry the scene on their own
+  // exactly as they did before staging (the spec's neutral fallback).
+  const here = useCurrentLocation();
+  const picture = useLocationPicture(here);
+  const vnFade = useStore((s) => s.vnFade);
+  const [relighting, setRelighting] = useState<Record<string, boolean>>({});
+  const onBusy = useCallback((key: string, busy: boolean) => setRelighting((r) => ({ ...r, [key]: busy })), []);
+  const parsed = useMemo(() => (lastReply ? splitReply(filled) : null), [lastReply, filled]);
+  const light = beatLight(parsed?.beats?.light) ?? locationLighting(here, picture?.variant ?? "");
+  const playerMood = story && character ? (story.moods[character.id] ?? "") : "";
+  const figures = useMemo<Figure[]>(() => {
+    if (!story || !character || isNarrator(character.id)) return [];
+    const first = withForm(character, story.forms[character.id] ?? "");
+    if (!hasSprites(first)) return [];
+    const look = spriteLookByMood(first, parsed?.face ?? "", playerMood);
+    return look.image ? [{ key: `main:${character.id}`, name: charName, ...look, role: "main" }] : [];
+  }, [story, character, parsed?.face, playerMood, charName]);
 
   // Escape closes the log (or the edit box open in it).
   useEffect(() => {
@@ -182,6 +215,13 @@ export function RelationshipView() {
           ))}
         </div>
       </div>
+      {(picture?.image || figures.length > 0) && (
+      <div className={`relationship-visual ${picture?.image ? "" : "no-picture"}`} aria-hidden>
+        <SceneBackdrop image={picture?.image ?? ""} strength={1} />
+        <VnFigures key={story?.id ?? "none"} figures={figures} light={light} fadeMs={VN_FADE_MS[vnFade]} onBusy={onBusy} />
+        <RelightingNote on={figures.some((f) => relighting[f.key])} />
+      </div>
+      )}
       <div className="relationship-stage">
         {messages.length === 0 ? (
           <div className="relationship-empty">

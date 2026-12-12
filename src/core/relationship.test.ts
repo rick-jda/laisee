@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseHeat, RELATIONSHIP_HEATS, relationshipInstruction } from "./relationship";
+import { LIGHT_PRESETS } from "./beats";
 
 describe("relationship mode directives", () => {
   it("falls back to the middle heat for unknown values", () => {
@@ -32,5 +33,19 @@ describe("relationship mode directives", () => {
     expect(texts[0]).toContain("Heat: slow burn");
     expect(texts[1]).toContain("Heat: steady");
     expect(texts[2]).toContain("Heat: intense");
+  });
+});
+
+describe("the light-beat convention", () => {
+  it("teaches the block and every preset name at every heat level", () => {
+    // The directive interpolates the preset names, so this also pins the two
+    // from drifting: a preset the prompt doesn't teach is a beat the model
+    // can never write.
+    for (const h of RELATIONSHIP_HEATS) {
+      const text = relationshipInstruction(h);
+      expect(text).toContain("<laisee-beats>");
+      expect(text).toContain("</laisee-beats>");
+      for (const name of Object.keys(LIGHT_PRESETS)) expect(text).toContain(name);
+    }
   });
 });

@@ -357,9 +357,40 @@ export function isRepeat(a: string, b: string): boolean {
   const x = words(a);
   const y = words(b);
   if (!x.size || !y.size) return a.trim().toLowerCase() === b.trim().toLowerCase();
+  // A correction that flips an event ("she never left") is not a repeat of the
+  // original ("she left"): word overlap carries no signal about negation, so
+  // compare the negation counts first and keep contradictions as new entries.
+  if (negationCount(a) !== negationCount(b)) return false;
   let shared = 0;
   for (const w of x) if (y.has(w)) shared++;
   return shared / (x.size + y.size - shared) >= 0.7;
+}
+
+const NEGATION_WORDS = new Set(["not", "never", "no", "nor", "nothing", "nobody", "none", "nowhere", "without", "cannot", "cant", "wont"]);
+
+/** Counts negation markers; apostrophes keep contractions ("didn't") whole. */
+function negationCount(s: string): number {
+  const tokens = s.toLowerCase().match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
+  return tokens.filter((w) => NEGATION_WORDS.has(w) || w.endsWith("n't")).length;
+}
+
+/**
+ * A recap the model answered with something that isn't one — "Sure! Here is a
+ * summary…" or a fragment — would otherwise advance the recap past entries it
+ * never covered and retire them from recall. Reject on the two signals that
+ * survive small-model garbage: none of the covered entries' content words
+ * appear in the answer, or a substantial previous recap collapsed to a fraction
+ * of itself. False rejections are safe: the old recap stays and the entries
+ * are offered again on a later pass.
+ */
+export function recapLooksSane(previousText: string | null, covered: ChronicleEntry[], candidate: string): boolean {
+  if (!candidate.trim()) return false;
+  const said = new Set(candidate.toLowerCase().match(/[a-z]{4,}/g) ?? []);
+  const coveredWords = new Set<string>();
+  for (const e of covered) for (const w of e.summary.toLowerCase().match(/[a-z]{4,}/g) ?? []) coveredWords.add(w);
+  if (coveredWords.size >= 3 && ![...coveredWords].some((w) => said.has(w))) return false;
+  if (previousText && previousText.length >= 300 && candidate.length < previousText.length * 0.35) return false;
+  return true;
 }
 
 export function formatEntry(e: ChronicleEntry): string {

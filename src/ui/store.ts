@@ -8,7 +8,7 @@ import { addCampaignTo, campaignDetailsMap, campaignIdFrom, campaignIdProblem, u
 import { askMessage, carriedCard, detailsMessage, partMessage, presentationMessages, sequelChatDraft, sequelChatPlan } from "../core/sequelChat";
 import { cleanSequelDetail, cleanSequelPart, ledgerPeople, needsSequelDetail, SEQUEL_DETAIL_LIMIT, SEQUEL_PART_INFO, SEQUEL_PARTS, sequelDetailTurns, sequelPartCard, sequelPartTurns, sequelSubjects, sequelTitle, withSequelDetail, type SequelDetailDraft, type SequelPart, type SequelRole, type SequelSource, type SequelSubject } from "../core/sequel";
 import { CARD_TYPE_INFO } from "../core/cards/types";
-import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
+import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapLooksSane, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
 import { asPlayer, castCards, moreMains, playerInForm, type CastEntry } from "../core/storyCast";
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff, travelCue } from "../core/pacing";
@@ -1138,6 +1138,13 @@ export const useStore = create<State>((rawSet, get) => {
     if (get().activeStoryId !== story.id) return;
     if (!text) {
       set({ chronicleNote: "Couldn't update the recap: the model's answer was empty." });
+      return;
+    }
+    if (!recapLooksSane(recap?.text ?? null, fresh, text)) {
+      // The answer didn't read like a recap of these turns (a model's "Sure! Here
+      // is a summary…" or a fragment). Keep the old recap; the entries stay
+      // unread so a later pass summarizes them again.
+      set({ chronicleNote: "Couldn't update the recap: the model's answer didn't match the story so far." });
       return;
     }
     const last = fresh.at(-1)!;

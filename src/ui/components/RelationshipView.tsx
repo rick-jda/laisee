@@ -41,13 +41,16 @@ export function RelationshipView() {
   const thoughtsOn = useStore((s) => s.thoughtsOn);
   const thoughtsSpoiler = useStore((s) => s.thoughtsSpoiler);
   const relationshipHeat = useStore((s) => s.relationshipHeat);
-  const { send, stop, setLayout, setThoughts, swipe, regenerate, continueReply, editMessage, deleteMessage } = useStore.getState();
+  const theater = useStore((s) => s.theater);
+  const theaterUserDraft = useStore((s) => s.theaterUserDraft);
+  const impersonating = useStore((s) => s.impersonating);
+  const { send, stop, setLayout, setThoughts, swipe, regenerate, continueReply, editMessage, deleteMessage, toggleTheater } = useStore.getState();
 
   const [draft, setDraft] = useState("");
   const [logOpen, setLogOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [revealed, setRevealed] = useState(false);
-  const busy = !!streamingId;
+  const busy = !!streamingId || theater || impersonating;
 
   const character = story ? storyCharacter(story.characterId, characters) : null;
   const charName = character?.name ?? "Character";
@@ -132,6 +135,15 @@ export function RelationshipView() {
           }} aria-pressed={logOpen} title="The whole history of this branch">
           Log
         </button>
+        <button
+          className={`small-btn ${theater ? "on" : ""}`}
+          aria-pressed={theater}
+          disabled={!theater && (!!streamingId || impersonating)}
+          onClick={() => toggleTheater()}
+          title={theater ? "Pause: take the keyboard back" : "Auto-play: the model writes the story's turn and yours, one call at a time, until you pause"}
+        >
+          Theater
+        </button>
         {thoughtsOn && (
           <button
             className={`small-btn ${thoughtsSpoiler ? "on" : ""}`}
@@ -160,7 +172,7 @@ export function RelationshipView() {
       <div className="relationship-stage">
         {messages.length === 0 ? (
           <div className="relationship-empty">
-            <p>Write the opening line below to begin.</p>
+            <p>{theater ? "Theater will write the opening." : "Write the opening line below to begin."}</p>
           </div>
         ) : editing && !logOpen ? (
           editBox
@@ -242,16 +254,17 @@ export function RelationshipView() {
         <div className="composer-box">
           <div className="composer-message-wrap">
             <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKey}
+              value={theater ? theaterUserDraft : draft}
+              onChange={(e) => !theater && setDraft(e.target.value)}
+              onKeyDown={theater ? undefined : onKey}
+              disabled={theater}
               className="composer-message"
-              placeholder="What do you say or do? (Enter to send, Shift+Enter for a new line)"
+              placeholder={theater ? "Theater is writing — press Theater to take over" : "What do you say or do? (Enter to send, Shift+Enter for a new line)"}
               rows={3}
               aria-label="Your message"
             />
             <div className="composer-corner">
-              {streamingId ? (
+              {streamingId || impersonating ? (
                 <button className="icon-btn composer-icon composer-send" onClick={stop} title="Stop" aria-label="Stop">
                   <StopIcon />
                 </button>

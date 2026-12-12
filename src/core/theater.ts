@@ -15,3 +15,14 @@
  */
 export const THEATER_USER_GUIDE =
   "Theater is writing this turn for me. Settle the rough sketch first — what I say and do — then write it out in my voice. Move the scene forward and give {{char}} something new to answer; never stall and never hand the whole scene back. Keep the length and voice of my earlier turns.";
+
+/**
+ * Whose turn Theater writes next on a branch: the player's when the branch
+ * ends on a reply (the story's opening, a reply to a typed line, or a run
+ * paused after the story's turn); the story's otherwise, including an empty
+ * story, which Theater opens. Starting from the wrong side would write a
+ * second reply onto the same line and fork the branch.
+ */
+export function theaterPlayerNext(messages: readonly { role: string }[]): boolean {
+  return messages.at(-1)?.role === "assistant";
+}

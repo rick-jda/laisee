@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { THEATER_USER_GUIDE } from "./theater";
+import { THEATER_USER_GUIDE, theaterPlayerNext } from "./theater";
 
 /**
  * The guide is a prompt contract: Impersonate folds it into the cue as the
@@ -19,5 +19,17 @@ describe("the theater guide", () => {
     expect(THEATER_USER_GUIDE).toContain("{{char}}");
     expect(THEATER_USER_GUIDE).toMatch(/never stall/i);
     expect(THEATER_USER_GUIDE).toMatch(/hand the whole scene back/i);
+  });
+});
+
+describe("whose turn Theater writes next", () => {
+  it("is the story's on an empty branch and after a player's turn", () => {
+    expect(theaterPlayerNext([])).toBe(false);
+    expect(theaterPlayerNext([{ role: "assistant" }, { role: "user" }])).toBe(false);
+  });
+
+  it("is the player's when the branch ends on a reply, the opening included", () => {
+    expect(theaterPlayerNext([{ role: "assistant" }])).toBe(true);
+    expect(theaterPlayerNext([{ role: "user" }, { role: "assistant" }])).toBe(true);
   });
 });

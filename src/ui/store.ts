@@ -25,7 +25,7 @@ import { buildPrompt, type BuiltPrompt } from "../core/promptBuilder";
 import { userPov } from "../core/pov";
 import { parseHeat, type RelationshipHeat } from "../core/relationship";
 import { IMPERSONATE_MAX_TOKENS, impersonateCue, tidyImpersonation } from "../core/impersonate";
-import { THEATER_USER_GUIDE } from "../core/theater";
+import { THEATER_USER_GUIDE, theaterPlayerNext } from "../core/theater";
 import { CHOICES_EXTRA_TOKENS, choicesTurns, parseChoicesAnswer, withChoices } from "../core/choices";
 import { readContextSize, type ServerContext } from "../core/adapters/contextSize";
 import { readVision } from "../core/adapters/vision";
@@ -614,6 +614,8 @@ let sequelCarriedNow: Partial<Record<SequelPart, string>> = {};
 let impersonateAbort: AbortController | null = null;
 /** Bumped whenever a Theater run is retired (pause, stop, toggle): stale loops exit at their next check. */
 let theaterRun = 0;
+/** Settles when the newest Theater run has fully exited (its after-passes included). */
+let theaterExit: Promise<void> = Promise.resolve();
 /**
  * The Author's note kept with a message of yours: only when it holds *mood*
  * actions or [bracketed] words, which then work as if typed in the message.
@@ -910,14 +912,58 @@ export const useStore = create<State>((rawSet, get) => {
   }
 
   /**
+   * Saves the player's turn the way a send does — the mood and Form it was
+   * written in, [bracket] Form switches, the Author's note's cues — shows it
+   * while its story is the one on show, and names an untitled story after it.
+   * Shared by send() and Theater's player turn, so an auto-written turn is
+   * saved exactly like a typed one. Returns null if the story switched away
+   * (the message stays saved in its own story).
+   */
+  async function commitPlayerTurn(story: Story, text: string, images?: string[]): Promise<Message | null> {
+    const repo = await getRepo();
+    const last = get().messages.at(-1) ?? null;
+    // Your persona's mood is saved with your message, so its portrait stays as it was.
+    const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
+    // So is the Form your character is in, so its portrait keeps that look too,
+    // and any Form you switched by writing its name in [brackets].
+    const formTargets = storyFormTargets(story);
+    const player = formTargets.find((t) => t.player);
+    const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
+    // *Moods* and [Forms] in the Author's note count as if typed in the message, which wins where they differ.
+    const cues = noteCues(story.authorNote);
+    const switched = bracketSwitches(withNote(text, cues), formTargets, formsBefore);
+    const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
+    const pictures = images?.length ? images : undefined;
+    const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues, pictures);
+    await followBrackets(story, switched);
+    if (get().activeStoryId !== story.id) return null;
+    set({ messages: [...get().messages, userMsg], error: null });
+
+    // Name an untitled story after the player's first line.
+    if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
+      const title = text.trim() ? titleFrom(text) : "A picture";
+      await repo.updateStory(story.id, { title });
+      // Its campaign ID, still the placeholder's, follows the new title.
+      if (/^new-story(-\d+)?$/.test(story.campaignId)) {
+        await repo.setCampaignId(story.id, uniqueCampaignId(campaignIdFrom(title), takenCampaignIds().filter((x) => x !== story.campaignId)));
+      }
+    }
+    return userMsg;
+  }
+
+  /**
    * Theater's auto-play: alternate the written turn (the usual reply
    * pipeline) with the player's turn (the Impersonate pass, committed to the
    * branch instead of landed in the box), until the player pauses, stops, or
    * an error ends the run. Every turn is its own call on the usual trimmed
-   * context, so a long run never becomes one giant prompt. The generation
-   * counter retires a paused run so its stale iterations exit at their next
-   * check; an exit the player didn't ask for still disengages, so the
-   * composer never stays locked with nothing writing.
+   * context, so a long run never becomes one giant prompt. The run picks up
+   * whoever is next: when the branch ends on a reply (the opening, a reply
+   * to a typed line, or a pause after the story's turn) the player's turn
+   * comes first, and every turn follows the branch's newest message, so
+   * starting or resuming never forks the story. The generation counter
+   * retires a paused run so its stale iterations exit at their next check;
+   * an exit the player didn't ask for still disengages, so the composer
+   * never stays locked with nothing writing.
    */
   async function theaterLoop(run: number) {
     const startStory = get().activeStoryId;
@@ -940,10 +986,14 @@ export const useStore = create<State>((rawSet, get) => {
       while (alive()) {
         const story = activeStory();
         if (!story) break;
+        if (theaterPlayerNext(get().messages)) {
+          if (!(await theaterUserTurn(run, story.id))) break;
+          continue;
+        }
         const repo = await getRepo();
-        // The written turn answers the player's newest message; an empty story opens with none.
-        const lastUser = [...get().messages].reverse().find((m) => m.role === "user");
-        const reply = await repo.addMessage(story.id, "assistant", "", lastUser?.id ?? null);
+        // The written turn follows the branch's newest message; an empty story opens with none.
+        const last = get().messages.at(-1) ?? null;
+        const reply = await repo.addMessage(story.id, "assistant", "", last?.id ?? null);
         if (!alive()) {
           await dropReply(reply.id, story.id);
           break;
@@ -954,14 +1004,22 @@ export const useStore = create<State>((rawSet, get) => {
           await dropReply(reply.id, story.id);
           break;
         }
-        const written = await generate(reply, "new");
+        // As send(): the Author's note in force is spent by a reply when the
+        // player chose "Remove note after next message", and the hidden
+        // reroll setting applies to Theater's turns too.
+        const note = activeStory()?.authorNote ?? "";
+        const written = await generate(reply, "new", get().hiddenReroll);
         if (written) {
+          await spendNote(reply.id, note);
           await refresh.stories();
-          await afterReply("", written, []);
+          const playerTurn = last?.role === "user" ? messageText(last) : "";
+          await afterReply(playerTurn, written, []);
         }
         if (!alive() || !written) break;
-        if (!(await theaterUserTurn(run, story.id))) break;
       }
+    } catch (err) {
+      // A run is fire-and-forget: an error ends it and says so, never as an unhandled rejection.
+      if (!isAbort(err)) set({ error: describe(err) });
     } finally {
       // Only this run's exit clears the theater state: a newer run (or the
       // player's pause, which retires the generation) already did its own.
@@ -975,10 +1033,12 @@ export const useStore = create<State>((rawSet, get) => {
   /**
    * The player's turn in Theater: the Impersonate pass under the mode's guide,
    * typed into the player's box as it arrives (the illusion is the box being
-   * written), then committed as a real user message so the next turn answers
-   * it. A turn that outlives its run — paused, stopped or switched away
-   * mid-write — is dropped rather than half-committed; unlike a written turn,
-   * which Stop keeps as far as it got (the app's standing Stop semantics).
+   * written), then committed through the same path as a typed send — mood,
+   * Form, [bracket] switches, the Author's note's cues, the story's title —
+   * so the next turn answers it. A turn that outlives its run — paused,
+   * stopped or switched away mid-write — is dropped rather than
+   * half-committed; unlike a written turn, which Stop keeps as far as it got
+   * (the app's standing Stop semantics).
    */
   async function theaterUserTurn(run: number, storyId: string): Promise<boolean> {
     set({ theaterUserDraft: "" });
@@ -986,14 +1046,11 @@ export const useStore = create<State>((rawSet, get) => {
       if (theaterRun === run) set({ theaterUserDraft: t });
     });
     set({ theaterUserDraft: "" });
-    if (!text || theaterRun !== run || get().activeStoryId !== storyId) return false;
-    const repo = await getRepo();
-    const lastReply = [...get().messages].reverse().find((m) => m.role === "assistant");
-    const userMsg = await repo.addMessage(storyId, "user", text, lastReply?.id ?? null);
-    if (get().activeStoryId === storyId) {
-      set({ messages: [...get().messages, userMsg], error: null });
-      await saveLeaf();
-    }
+    const story = activeStory();
+    if (!text || theaterRun !== run || !story || story.id !== storyId) return false;
+    const userMsg = await commitPlayerTurn(story, text);
+    if (!userMsg) return false;
+    await saveLeaf();
     return true;
   }
 
@@ -2650,9 +2707,13 @@ export const useStore = create<State>((rawSet, get) => {
         return;
       }
       if (get().streamingId || get().impersonating) return;
-      theaterRun++;
+      const run = ++theaterRun;
       set({ theater: true, theaterUserDraft: "" });
-      void theaterLoop(theaterRun);
+      // A paused run may still be finishing its reply's after-passes (thoughts,
+      // chronicle); the new run starts once that one has fully exited, so two
+      // runs never write to the branch at the same time.
+      const before = theaterExit;
+      theaterExit = before.then(() => theaterLoop(run));
     },
 
     async send(rawText, images) {
@@ -2689,35 +2750,9 @@ export const useStore = create<State>((rawSet, get) => {
         const here = () => get().activeStoryId === story.id;
         const mine = () => !pendingSendStopped && here();
 
-        const last = get().messages.at(-1) ?? null;
-        // Your persona's mood is saved with your message, so its portrait stays as it was.
-        const personaMood = story.personaId ? (story.moods[story.personaId] ?? "").trim() : "";
-        // So is the Form your character is in, so its portrait keeps that look too,
-        // and any Form you switched by writing its name in [brackets].
-        const formTargets = storyFormTargets(story);
-        const player = formTargets.find((t) => t.player);
-        const formsBefore = formsNow(get().messages.map(messageForms), story.forms, formTargets);
-        // *Moods* and [Forms] in the Author's note count as if typed in the message, which wins where they differ.
-        const cues = noteCues(story.authorNote);
-        const switched = bracketSwitches(withNote(text, cues), formTargets, formsBefore);
-        const stamp: FormMap = { ...(player && formsBefore[player.id] ? { [player.id]: formsBefore[player.id]! } : {}), ...switched };
-        const pictures = images?.length ? images : undefined;
-        const userMsg = await repo.addMessage(story.id, "user", text, last?.id ?? null, personaMood, Object.keys(stamp).length ? stamp : undefined, cues, pictures);
-        await followBrackets(story, switched);
+        const userMsg = await commitPlayerTurn(story, text, images);
         // A Stop keeps the player's message on show; only a story switch hides it.
-        if (!here()) return;
-        set({ messages: [...get().messages, userMsg], error: null });
-
-        // Name an untitled story after the player's first line.
-        if (story.title === "New story" && !get().messages.some((m) => m.role === "user" && m.id !== userMsg.id)) {
-          const title = text.trim() ? titleFrom(text) : "A picture";
-          await repo.updateStory(story.id, { title });
-          // Its campaign ID, still the placeholder's, follows the new title.
-          if (/^new-story(-\d+)?$/.test(story.campaignId)) {
-            await repo.setCampaignId(story.id, uniqueCampaignId(campaignIdFrom(title), takenCampaignIds().filter((x) => x !== story.campaignId)));
-          }
-        }
-        if (!mine()) return;
+        if (!userMsg || !mine()) return;
 
         const reply = await repo.addMessage(story.id, "assistant", "", userMsg.id);
         // The empty reply bubble goes again if this send ended while it was being saved.

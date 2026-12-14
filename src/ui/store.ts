@@ -78,6 +78,7 @@ const THEATER_AUTO_STOP = "theaterAutoStop";
 const VN_SHOW_ME = "vnShowMe";
 const VN_BOX_OPACITY = "vnBoxOpacity";
 const VN_FADE = "vnFade";
+const VN_HEAD_ICON = "vnHeadIcon";
 const SHOT_SHAPE = "shotShape";
 const VN_TEXT_SPEED = "vnTextSpeed";
 const VN_AUTO = "vnAuto";
@@ -100,6 +101,16 @@ export const VN_FADE_MS: Record<VnFade, number> = { off: 0, fast: 200, normal: 4
 export const VN_PAUSE_MS: Record<VnFade, number> = { off: 0, fast: 500, normal: 1000, slow: 1600 };
 function readVnFade(raw: string | null): VnFade {
   return raw === "off" || raw === "fast" || raw === "slow" ? raw : "normal";
+}
+
+/**
+ * When the speaker head icon shows in the VN and RPG text box: always (the
+ * default, so the box names who's talking without a name), only when the
+ * speaker isn't standing on the stage, or never. It never shows the player.
+ */
+export type VnHeadIcon = "always" | "offstage" | "off";
+function readVnHeadIcon(raw: string | null): VnHeadIcon {
+  return raw === "offstage" || raw === "off" ? raw : "always";
 }
 
 /** How fast a new reply's words appear in the Visual Novel and RPG views: off shows them at once. */
@@ -323,6 +334,8 @@ interface State {
   vnBoxOpacity: number;
   /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
   vnFade: VnFade;
+  /** When the speaker head icon shows in the VN and RPG text box (always by default). */
+  vnHeadIcon: VnHeadIcon;
   /** How fast new words appear in the VN and RPG views (normal by default; off shows them at once). */
   vnTextSpeed: VnTextSpeed;
   /** Whether VN and RPG pages turn on their own once read (off by default), and how long that waits. */
@@ -354,6 +367,7 @@ interface State {
     vnShowMe?: boolean;
     vnBoxOpacity?: number;
     vnFade?: VnFade;
+    vnHeadIcon?: VnHeadIcon;
     vnTextSpeed?: VnTextSpeed;
     vnAuto?: boolean;
     vnAutoWait?: VnAutoWait;
@@ -2049,6 +2063,7 @@ export const useStore = create<State>((rawSet, get) => {
     vnShowMe: false,
     vnBoxOpacity: DEFAULT_VN_BOX_OPACITY,
     vnFade: "normal",
+    vnHeadIcon: "always",
     vnTextSpeed: "normal",
     vnAuto: false,
     vnAutoWait: "normal",
@@ -2091,7 +2106,7 @@ export const useStore = create<State>((rawSet, get) => {
         } else await repo.unifyCharacters(false);
         // Stories from before campaign IDs get one made from their title.
         await repo.ensureCampaignIds();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved, theaterAutoStopSaved] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved, theaterAutoStopSaved, vnHeadIcon] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -2128,6 +2143,7 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(TITLE_STYLE),
           repo.getSetting(RELATIONSHIP_HEAT),
           repo.getSetting(THEATER_AUTO_STOP),
+          repo.getSetting(VN_HEAD_ICON),
         ]);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
@@ -2153,6 +2169,7 @@ export const useStore = create<State>((rawSet, get) => {
           vnShowMe: vnShowMe === "1",
           vnBoxOpacity: readFraction(vnBoxOpacity, DEFAULT_VN_BOX_OPACITY),
           vnFade: readVnFade(vnFade),
+          vnHeadIcon: readVnHeadIcon(vnHeadIcon),
           vnTextSpeed: readVnTextSpeed(vnTextSpeed),
           vnAuto: vnAuto === "1",
           vnAutoWait: readVnAutoWait(vnAutoWait),
@@ -2404,6 +2421,7 @@ export const useStore = create<State>((rawSet, get) => {
       if (patch.vnShowMe !== undefined) await repo.setSetting(VN_SHOW_ME, patch.vnShowMe ? "1" : "0");
       if (patch.vnBoxOpacity !== undefined) await repo.setSetting(VN_BOX_OPACITY, String(patch.vnBoxOpacity));
       if (patch.vnFade !== undefined) await repo.setSetting(VN_FADE, patch.vnFade);
+      if (patch.vnHeadIcon !== undefined) await repo.setSetting(VN_HEAD_ICON, patch.vnHeadIcon);
       if (patch.vnTextSpeed !== undefined) await repo.setSetting(VN_TEXT_SPEED, patch.vnTextSpeed);
       if (patch.vnAuto !== undefined) await repo.setSetting(VN_AUTO, patch.vnAuto ? "1" : "0");
       if (patch.vnAutoWait !== undefined) await repo.setSetting(VN_AUTO_WAIT, patch.vnAutoWait);

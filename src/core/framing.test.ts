@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NO_IMAGE, parseExpressions } from "./expressions";
-import { AUTO_HEAD, autoFrame, describeFrame, frameFor, frameJson, frameLayout, HORIZON, isCropped, isPlainFrame, NO_FRAME, parseFrame, parseOwnFrame, shownHeight, tidyFrame, withMainFrame } from "./framing";
+import { AUTO_HEAD, autoFrame, autoHead, describeFrame, frameFor, frameJson, frameLayout, HEAD_MIN, headCrop, headPlacement, HORIZON, isCropped, isPlainFrame, isStagePlain, NO_FRAME, parseFrame, parseOwnFrame, shownHeight, tidyFrame, tidyHead, withMainFrame } from "./framing";
 import { withForm } from "./forms";
 import { personaSpriteLook, spriteFor, spriteLook } from "./sprites";
 import type { Character, SpriteFrame } from "./cards/types";
@@ -150,5 +150,53 @@ describe("auto framing", () => {
     const at = frameLayout(f);
     expect(f.y).toBe(0);
     expect(at.bottom + 0.9 * at.height).toBeCloseTo(AUTO_HEAD, 2);
+  });
+});
+
+describe("head icon crop", () => {
+  it("defaults to the top third of the picture, centred", () => {
+    expect(headCrop(null)).toEqual({ size: 0.333, y: 0, x: 0.5 });
+  });
+
+  it("defaults to the top third of what the crop leaves", () => {
+    const f = tidyFrame({ crop: { top: 0.1, bottom: 0.3, left: 0.2, right: 0 } });
+    expect(headCrop(f)).toEqual({ size: 0.2, y: 0.1, x: 0.6 });
+  });
+
+  it("uses a set head and keeps it in range", () => {
+    expect(headCrop(tidyFrame({ head: { x: 0.4, y: 0.05, size: 0.25 } }))).toEqual({ x: 0.4, y: 0.05, size: 0.25 });
+    expect(tidyHead({ x: 2, y: 0.9, size: 0.5 })).toEqual({ x: 1, y: 0.5, size: 0.5 });
+    expect(tidyHead({ size: 0 }).size).toBe(HEAD_MIN);
+  });
+
+  it("a frame with only a head is kept but stands unframed on the stage", () => {
+    const f = { ...NO_FRAME, head: { x: 0.5, y: 0.1, size: 0.3 } };
+    expect(isPlainFrame(f)).toBe(false);
+    expect(isStagePlain(f)).toBe(true);
+    expect(parseFrame(JSON.stringify(f))?.head).toEqual({ x: 0.5, y: 0.1, size: 0.3 });
+    expect(JSON.parse(frameJson(f)).head).toEqual({ x: 0.5, y: 0.1, size: 0.3 });
+    expect(describeFrame(f)).toContain("head icon set");
+  });
+
+  it("variants keep the main sprite's head unless they have their own", () => {
+    const main = { spriteFrame: { ...NO_FRAME, size: 0.8, head: { x: 0.5, y: 0.1, size: 0.3 } } };
+    expect(frameFor(main, {})?.head).toEqual({ x: 0.5, y: 0.1, size: 0.3 });
+    expect(frameFor(main, { frame: { ...NO_FRAME, size: 0.9 } })?.head).toEqual({ x: 0.5, y: 0.1, size: 0.3 });
+    expect(frameFor(main, { frame: { ...NO_FRAME, head: { x: 0.3, y: 0, size: 0.2 } } })?.head).toEqual({ x: 0.3, y: 0, size: 0.2 });
+    // A variant standing unframed on purpose still stands unframed, with the main head.
+    const plain = frameFor(main, { frame: NO_FRAME });
+    expect(plain && isStagePlain(plain)).toBe(true);
+    expect(plain?.head).toEqual({ x: 0.5, y: 0.1, size: 0.3 });
+  });
+
+  it("auto head takes the top third of the figure", () => {
+    const h = autoHead({ left: 0.3, right: 0.7, top: 0.1, bottom: 1 });
+    expect(h.size).toBeCloseTo(0.3, 3);
+    expect(h.x).toBeCloseTo(0.5, 3);
+    expect(h.y).toBeCloseTo(0.082, 3);
+  });
+
+  it("places the picture so the square fills the icon", () => {
+    expect(headPlacement({ x: 0.5, y: 0.1, size: 0.25 })).toEqual({ height: 4, top: -0.4, shift: -0.5 });
   });
 });

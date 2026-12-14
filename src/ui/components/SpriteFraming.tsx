@@ -1,18 +1,25 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import {
   autoFrame,
+  autoHead,
   CROP_MAX,
   DISTANCE_MAX,
   DISTANCE_MIN,
   frameLayout,
+  HEAD_MAX,
+  HEAD_MIN,
+  headCrop,
   HORIZON,
   NO_FRAME,
   SIZE_MAX,
   SIZE_MIN,
   tidyFrame,
+  tidyHead,
+  type HeadCrop,
   type SpriteFrame,
 } from "../../core/framing";
 import { framedPicture } from "./VnFigures";
+import { headPictureStyle } from "./HeadIcon";
 import { findFigure } from "../figureBox";
 import forestUrl from "../../assets/test-images/forest.png";
 
@@ -71,6 +78,10 @@ export function SpriteFraming({
   // Whether the draft is (still) the main sprite's, for a variant that follows it.
   const [following, setFollowing] = useState(!!follows);
   const [cropping, setCropping] = useState(false);
+  // The head icon's square, shown on the picture while it's being set.
+  const [heading, setHeading] = useState(false);
+  // Whether the head was set here; a variant saved without touching it keeps following the main sprite's.
+  const [headTouched, setHeadTouched] = useState(false);
   const [beside, setBeside] = useState(() => compares[0]?.key ?? "");
   // What stands behind the stage: black, as the spec asks, or the test forest to see the sprite in a scene.
   const [behind, setBehind] = useState<"black" | "forest">("black");
@@ -85,7 +96,18 @@ export function SpriteFraming({
       return;
     }
     setAutoNote("");
-    change({ ...autoFrame(found.box, found.aspect) });
+    change({ ...autoFrame(found.box, found.aspect), head: draft.head });
+  };
+  const runAutoHead = async () => {
+    setAutoBusy(true);
+    const found = await findFigure(image);
+    setAutoBusy(false);
+    if (!found) {
+      setAutoNote(`Auto head needs a see-through background to find ${name}'s edges. Move the square by hand.`);
+      return;
+    }
+    setAutoNote("");
+    changeHead(autoHead(found.box));
   };
   const [aspect, setAspect] = useState(0);
   const slot = useRef<HTMLDivElement>(null);
@@ -95,6 +117,12 @@ export function SpriteFraming({
   const change = (next: SpriteFrame) => {
     setDraft(tidyFrame(next));
     setFollowing(false);
+  };
+  /** Sets the head icon's square; null goes back to the default, the top third. */
+  const changeHead = (head: HeadCrop | null) => {
+    const { head: _old, ...rest } = latest.current;
+    change(head ? { ...rest, head: tidyHead(head) } : rest);
+    setHeadTouched(true);
   };
 
   useEffect(() => {
@@ -163,6 +191,16 @@ export function SpriteFraming({
     });
   };
 
+  const startHeadMove = (e: ReactPointerEvent) => {
+    const h0 = headCrop(draft);
+    const tall = frameLayout(draft).height;
+    drag(e, (dx, dy, h) => {
+      const picH = h * tall;
+      const picW = picH * (aspect || 0.5);
+      changeHead({ ...h0, x: h0.x + dx / picW, y: h0.y + dy / picH });
+    });
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     const step = e.shiftKey ? 0.05 : 0.01;
     const f = draft;
@@ -188,6 +226,9 @@ export function SpriteFraming({
   const otherPicture = other ? framedPicture(other.frame ?? NO_FRAME) : null;
   const c = draft.crop;
   const pct = (n: number) => `${n * 100}%`;
+  const head = headCrop(draft);
+  // The head square's width as a share of the picture's width (it's square in pixels).
+  const headWide = aspect > 0 ? head.size / aspect : head.size;
 
   // Composition lines, as shares of the stage: the frame's top, its thirds (the upper one is the horizon), the floor.
   const top = (1 - SLOT) * 100;
@@ -242,6 +283,16 @@ export function SpriteFraming({
                 }}
                 onPointerDown={cropping ? undefined : startMove}
               />
+              {heading && !cropping && aspect > 0 && (
+                <div className="vn-sprite framed framing-cropbox" style={{ ...own.style, clipPath: undefined, aspectRatio: String(aspect) }}>
+                  <div
+                    className="framing-cropwin framing-headwin"
+                    style={{ top: pct(head.y), height: pct(head.size), left: pct(head.x - headWide / 2), width: pct(headWide) }}
+                    onPointerDown={startHeadMove}
+                    title="Drag to move the head icon's square"
+                  />
+                </div>
+              )}
               {cropping && aspect > 0 && (
                 <div className="vn-sprite framed framing-cropbox" style={{ ...own.style, clipPath: undefined, aspectRatio: String(aspect) }}>
                   <div className="framing-cropwin" style={{ top: pct(c.top), right: pct(c.right), bottom: pct(c.bottom), left: pct(c.left) }} onPointerDown={startMove}>
@@ -301,6 +352,45 @@ export function SpriteFraming({
               home={0}
             />
             {autoNote && <p className="field-note warn framing-auto-note">{autoNote}</p>}
+            {heading && (
+              <div className="framing-head" role="group" aria-label="Head icon">
+                <div className="head-icon framing-head-preview" role="img" aria-label={`${name}'s head icon`}>
+                  <img className="head-picture" src={image} alt="" draggable={false} style={headPictureStyle(head)} />
+                </div>
+                <div className="framing-head-sliders">
+                  <ScaleSlider
+                    label="Size"
+                    readout={draft.head ? `${Math.round(head.size * 100)}% tall` : "Top third"}
+                    position={(head.size - HEAD_MIN) / (HEAD_MAX - HEAD_MIN)}
+                    onPosition={(p) => changeHead({ ...head, size: HEAD_MIN + p * (HEAD_MAX - HEAD_MIN) })}
+                    home={(1 / 3 - HEAD_MIN) / (HEAD_MAX - HEAD_MIN)}
+                    // Typed as itself, a percent of the picture's height.
+                    field={{
+                      value: Math.round(head.size * 1000) / 10,
+                      min: HEAD_MIN * 100,
+                      max: HEAD_MAX * 100,
+                      set: (n) => changeHead({ ...head, size: n / 100 }),
+                      label: "Head size in percent of the picture's height",
+                      unit: "of the picture's height",
+                    }}
+                  />
+                  <ScaleSlider
+                    label="Up/down"
+                    readout={`Top ${Math.round(head.y * 100)}% down`}
+                    position={head.y}
+                    onPosition={(p) => changeHead({ ...head, y: p })}
+                    home={0}
+                  />
+                  <ScaleSlider
+                    label="Left/right"
+                    readout={`Middle ${Math.round(head.x * 100)}% across`}
+                    position={head.x}
+                    onPosition={(p) => changeHead({ ...head, x: p })}
+                    home={0.5}
+                  />
+                </div>
+              </div>
+            )}
             {cropping && (
               <div className="framing-crops" role="group" aria-label="Crop">
                 {(["top", "bottom", "left", "right"] as Edge[]).map((edge) => (
@@ -324,7 +414,13 @@ export function SpriteFraming({
               >
                 {autoBusy ? "Finding…" : "Auto"}
               </button>
-              <button className={cropping ? "on" : ""} aria-pressed={cropping} onClick={() => setCropping((v) => !v)} title="Drag the edges of the picture to cut them away">
+              <button
+                className={cropping ? "on" : ""}
+                aria-pressed={cropping}
+                onClick={() => {
+                  setCropping((v) => !v);
+                  setHeading(false);
+                }} title="Drag the edges of the picture to cut them away">
                 {cropping ? "Done cropping" : "Crop"}
               </button>
               <button className="ghost" onClick={() => change({ ...draft, crop: NO_FRAME.crop })} disabled={!c.top && !c.right && !c.bottom && !c.left}>
@@ -336,9 +432,30 @@ export function SpriteFraming({
               <button className="ghost" onClick={() => change({ ...draft, y: 0 })} disabled={draft.y === 0} title="The bottom of the picture back on the floor">
                 Picture on floor
               </button>
-              <button className="ghost" onClick={() => change(NO_FRAME)} title="Fitted to the stage, as an unframed sprite">
+              <button className="ghost" onClick={() => change({ ...NO_FRAME, head: draft.head })} title="Fitted to the stage, as an unframed sprite (the head icon stays as set)">
                 Reset
               </button>
+              <button
+                className={heading ? "on" : ""}
+                aria-pressed={heading}
+                onClick={() => {
+                  setHeading((v) => !v);
+                  setCropping(false);
+                }}
+                title={`The square of ${name}'s sprite shown as a small portrait in the text box when they speak`}
+              >
+                {heading ? "Done with head icon" : "Head icon"}
+              </button>
+              {heading && (
+                <>
+                  <button className="ghost" disabled={autoBusy} onClick={() => void runAutoHead()} title={`The top third of ${name}'s figure, found by the see-through background`}>
+                    Auto head
+                  </button>
+                  <button className="ghost" disabled={!draft.head} onClick={() => changeHead(null)} title="Back to the default: the top third of the picture">
+                    Top third
+                  </button>
+                </>
+              )}
             </div>
             <div className="framing-row">
               <label className="framing-beside-pick">
@@ -402,8 +519,14 @@ export function SpriteFraming({
           <button
             className="primary"
             onClick={() => {
-              // A variant left following the main sprite keeps following it.
-              if (!(isVariant && following)) onSave(draft);
+              // A variant left following the main sprite keeps following it, and one whose head
+              // wasn't set here keeps the main sprite's head (the head is set once per character).
+              if (!(isVariant && following)) {
+                if (isVariant && !headTouched) {
+                  const { head: _h, ...rest } = draft;
+                  onSave(rest);
+                } else onSave(draft);
+              }
               onClose();
             }}
           >
@@ -461,7 +584,7 @@ function ScaleSlider({
   /** Where double-click returns to (and a tick it also snaps onto): size 100%, the front of the stage, no crop. */
   home: number;
   /** The typed value in the setting's own percent, in place of a place on the scale (Size). */
-  field?: { value: number; min: number; max: number; set: (n: number) => void; label: string };
+  field?: { value: number; min: number; max: number; set: (n: number) => void; label: string; unit?: string };
 }) {
   const free = useRef(false);
   const [typed, setTyped] = useState<string | null>(null);
@@ -527,7 +650,7 @@ function ScaleSlider({
               }
             }}
             aria-label={field ? field.label : `${label}, place on the scale in percent`}
-            title={field ? `${field.min}–${field.max}% of the stage's height` : "0–100% along the scale"}
+            title={field ? `${field.min}–${field.max}% ${field.unit ?? "of the stage's height"}` : "0–100% along the scale"}
           />
           <span className="muted small">%</span>
         </label>

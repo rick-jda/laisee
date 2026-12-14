@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Lighting } from "../../core/lighting";
-import { frameLayout, isCropped, tidyFrame, type SpriteFrame } from "../../core/framing";
+import { frameLayout, isCropped, isStagePlain, tidyFrame, type SpriteFrame } from "../../core/framing";
 import { useRelit } from "../relight";
 
 /** One figure on the Visual Novel stage. */
@@ -20,7 +20,8 @@ export interface Figure {
  * and its crop. With no frame the picture is simply fitted into the slot.
  */
 export function framedPicture(frame: SpriteFrame | null | undefined): { className: string; style: CSSProperties } {
-  if (!frame) return { className: "", style: {} };
+  // A frame that only sets the head icon changes nothing on the stage.
+  if (!frame || isStagePlain(frame)) return { className: "", style: {} };
   const f = tidyFrame(frame);
   const at = frameLayout(f);
   const c = f.crop;

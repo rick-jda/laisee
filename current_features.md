@@ -159,12 +159,12 @@ Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 Decemb
 - **Location title cards.** While the sprites are away, a card announces the new place, before the travel reply or after it (Settings > Appearance: Before, After or Off; Before by default). Click it to move on sooner. Each location card can also show **its description** in small print on its title card (off by default), and pick its own style.
 - **Title card styles.** **Minimal modern** (thin spaced capitals and a fine rule), **Old fantasy** (Cinzel Decorative capitals between ornaments on a warm glow) and **Cinematic** (letterbox bars, name at the lower left), with a preview in Settings and on each location card.
 - **Sprite framing.** A Frame stage with composition lines to move, zoom, crop and set distance, with others standing beside for comparison. **Auto** framing finds the figure and puts every sprite at the same height. Snap ticks, typed values, and **Save for all**.
-- **Speaker head icon.** A small square portrait of whoever is speaking sits at the right of the Visual Novel box and the RPG text, and the text keeps clear of it. It's cut from the speaker's sprite as it stands, with the same mood variant and Form, crossfades with it at the sprite fade speed, and takes the location's Brightness and Warmth. It shows the first character the reply's hidden tag names, also when they aren't on the stage (with their mood from the tag), and never the player's own character, so first-person play with "Show me on stage" off stays first-person. Where it's cut is set on each sprite's Frame page under **Head icon**: a square to drag or size, **Auto head** (the top third of the figure, found by its see-through background) and **Top third** (the default: the top third of what the stage shows of the picture). It's set once per character and Form: variants keep the main sprite's square unless given their own. Settings > Appearance > Speaker head icon: Always (default), Only when they're not on the stage, or Off.
 
 ## RPG mode
 
 - A third view: the stage with the text on a soft shade at the bottom instead of a box.
 - **Choices.** The model ends each reply with up to 3 options for your next move (spoken words in quotes), shown as buttons above the text and picked by click or keys 1–3. A **write-in** option is always there in place of the prompt box. A short second call fills in missing options; each version keeps its own.
+- **Speaker head icon.** A small square portrait of whoever is speaking sits at the right of the RPG text, and the text keeps clear of it. It's RPG mode only: the Visual Novel box has none. It's cut from the speaker's sprite as it stands, with the same mood variant and Form, crossfades with it at the sprite fade speed, and takes the location's Brightness and Warmth. It shows the first character the reply's hidden tag names, also when they aren't on the stage (with their mood from the tag), and never the player's own character, so first-person play with "Show me on stage" off stays first-person. Where it's cut is set on each sprite's Frame page under **Head icon**: a square to drag or size, **Auto head** (the top third of the figure, found by its see-through background) and **Top third** (the default: the top third of what the stage shows of the picture). It's set once per character and Form: variants keep the main sprite's square unless given their own. Settings > Appearance > RPG speaker head icon: Always (default), Only when they're not on the stage, or Off.
 - Everything else (sprites, lighting, fades, the pause, typewriter text, Auto, Dynamic Shots, Thoughts) works as in the Visual Novel view.
 
 ## Tête-à-tête mode
@@ -194,7 +194,7 @@ Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 Decemb
 ## Appearance and settings
 
 - Light, dark or system theme, and chat text size.
-- Settings > Appearance: Thoughts placement, location backdrop, sprite fade speed, speaker head icon, Visual Novel text speed, auto-advance wait and Dynamic Shot shape.
+- Settings > Appearance: Thoughts placement, location backdrop, sprite fade speed, RPG speaker head icon, Visual Novel text speed, auto-advance wait and Dynamic Shot shape.
 - A **Settings** button at the foot of the sidebar, beside the model tab.
 - The LAISEE wordmark with "Local AI Story Engine and Editor" under it.
 

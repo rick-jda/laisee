@@ -32,7 +32,8 @@ const headKey = (h: HeadCrop) => `${h.x},${h.y},${h.size}`;
  * figure), relit for the location like the sprites, and crossfading at the
  * sprite fade speed when the picture or the speaker changes. It's the
  * fallback for a speaker the stage has no room for, and it names who's
- * talking in a box that shows no names.
+ * talking in text that shows no names. Shown in RPG mode only (the Visual
+ * Novel box has none).
  *
  * Only the picture and its framing go in, so a later Vertical mode can stand
  * it wherever its own text box is.

@@ -236,9 +236,10 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, streamingId, lastUser, character, persona, userName, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
 
-  // The speaker head icon at the right of the text box: off, always, or only for a speaker the
-  // stage has no figure for. Not while editing, so the edit box keeps its width.
-  const head = talking && !editing && (headIconWhen === "always" || (headIconWhen === "offstage" && !talkingOnStage)) ? talking : null;
+  // The speaker head icon at the right of the RPG text (RPG mode only; the Visual Novel box has
+  // none): off, always, or only for a speaker the stage has no figure for. Not while editing, so
+  // the edit box keeps its width.
+  const head = rpg && talking && !editing && (headIconWhen === "always" || (headIconWhen === "offstage" && !talkingOnStage)) ? talking : null;
   const headIcon = head && <HeadIcon key={story.id} name={head.name} image={head.image} frame={head.frame} light={light} fadeMs={fadeMs} />;
 
   // The box reads like a novel, so no name is shown on it; the speaker is
@@ -406,13 +407,12 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
 
         {!boxHidden && !logOpen && !rpg && (
           <div
-            className={`vn-box ${held ? "paused" : ""} ${headIcon ? "with-head" : ""}`}
+            className={`vn-box ${held ? "paused" : ""}`}
             aria-label={speaker || undefined}
             aria-hidden={held || undefined}
             style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}
           >
             {editBox || words}
-            {headIcon}
           </div>
         )}
 

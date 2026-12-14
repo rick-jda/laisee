@@ -592,11 +592,11 @@ function AppearanceCard() {
           </select>
         </label>
         <label>
-          Speaker head icon
+          RPG speaker head icon
           <select
             value={vnHeadIcon}
             onChange={(e) => void setLayout({ vnHeadIcon: e.target.value as VnHeadIcon })}
-            title="A small portrait of whoever is speaking, at the right of the Visual Novel and RPG text box, cut from their sprite with its mood and the location's lighting. Set where it's cut on each sprite's Frame page (Head icon); the top third by default. It never shows your own character."
+            title="RPG mode only: a small portrait of whoever is speaking, at the right of the text, cut from their sprite with its mood and the location's lighting. Set where it's cut on each sprite's Frame page (Head icon); the top third by default. It never shows your own character."
           >
             <option value="always">Always</option>
             <option value="offstage">Only when they're not on the stage</option>

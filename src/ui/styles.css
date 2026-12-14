@@ -1598,12 +1598,10 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .relationship .relationship-log { z-index: 30; }
 .tete-input:focus, .tete-input:focus-visible { outline: none; box-shadow: none; border-color: transparent; border-top-color: rgb(255 255 255 / 0.3); }
 
-/* Speaker head icon (see HeadIcon.tsx): a small portrait of whoever is speaking at the right of the
-   VN box or the RPG text, cut from their sprite as it stands. The text keeps clear of it. */
-.vn-box, .rpg-dialogue { --head-size: clamp(76px, 9vw, 120px); }
+/* Speaker head icon (see HeadIcon.tsx), RPG mode only: a small portrait of whoever is speaking at
+   the right of the RPG text, cut from their sprite as it stands. The text keeps clear of it. */
+.rpg-dialogue { --head-size: clamp(76px, 9vw, 120px); }
 .rpg-dialogue { position: relative; }
-.vn-box.with-head { padding-right: calc(30px + var(--head-size) + 22px); }
-.vn-box > .head-icon { position: absolute; top: 22px; right: 30px; }
 .rpg-dialogue.with-head { padding-left: calc(8% + var(--head-size) + 18px); padding-right: calc(8% + var(--head-size) + 18px); }
 .rpg-dialogue > .head-icon { position: absolute; top: 44px; right: 8%; }
 .head-icon {

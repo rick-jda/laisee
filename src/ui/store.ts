@@ -104,8 +104,8 @@ function readVnFade(raw: string | null): VnFade {
 }
 
 /**
- * When the speaker head icon shows in the VN and RPG text box: always (the
- * default, so the box names who's talking without a name), only when the
+ * When the speaker head icon shows in the RPG text (RPG mode only): always (the
+ * default, so the text names who's talking without a name), only when the
  * speaker isn't standing on the stage, or never. It never shows the player.
  */
 export type VnHeadIcon = "always" | "offstage" | "off";
@@ -334,7 +334,7 @@ interface State {
   vnBoxOpacity: number;
   /** How quickly a sprite fades into its next picture, or onto and off the stage (normal by default). */
   vnFade: VnFade;
-  /** When the speaker head icon shows in the VN and RPG text box (always by default). */
+  /** When the speaker head icon shows in RPG mode (always by default). */
   vnHeadIcon: VnHeadIcon;
   /** How fast new words appear in the VN and RPG views (normal by default; off shows them at once). */
   vnTextSpeed: VnTextSpeed;

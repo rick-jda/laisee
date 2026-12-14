@@ -7,7 +7,7 @@ import type { DetectedBackend } from "../../core/detect";
 import type { BackendKind, ConnectionProfile } from "../../core/types";
 import { newId } from "../../db/repo";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
-import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnAutoWait, type VnFade, type VnTextSpeed } from "../store";
+import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnAutoWait, type VnFade, type VnHeadIcon, type VnTextSpeed } from "../store";
 import type { ShotShape } from "../../core/dynamicShots";
 import {
   BUILT_IN_PRESETS,
@@ -546,6 +546,7 @@ function AppearanceCard() {
   const backdropStrength = useStore((s) => s.backdropStrength);
   const bubbleOpacity = useStore((s) => s.bubbleOpacity);
   const vnFade = useStore((s) => s.vnFade);
+  const vnHeadIcon = useStore((s) => s.vnHeadIcon);
   const vnTextSpeed = useStore((s) => s.vnTextSpeed);
   const vnAutoWait = useStore((s) => s.vnAutoWait);
   const shotShape = useStore((s) => s.shotShape);
@@ -588,6 +589,18 @@ function AppearanceCard() {
             <option value="fast">Fast</option>
             <option value="normal">Normal</option>
             <option value="slow">Slow</option>
+          </select>
+        </label>
+        <label>
+          Speaker head icon
+          <select
+            value={vnHeadIcon}
+            onChange={(e) => void setLayout({ vnHeadIcon: e.target.value as VnHeadIcon })}
+            title="A small portrait of whoever is speaking, at the right of the Visual Novel and RPG text box, cut from their sprite with its mood and the location's lighting. Set where it's cut on each sprite's Frame page (Head icon); the top third by default. It never shows your own character."
+          >
+            <option value="always">Always</option>
+            <option value="offstage">Only when they're not on the stage</option>
+            <option value="off">Off</option>
           </select>
         </label>
         <label>

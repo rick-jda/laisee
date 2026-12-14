@@ -7,7 +7,7 @@ import { fillMacros } from "../../core/macros";
 import { isNarrator, storyCharacter } from "../../core/narrator";
 import { npcLooks } from "../../core/npcLink";
 import { hasSprites, personaSpriteLook, spriteLookByMood } from "../../core/sprites";
-import { stageSpeakers, type StageCast, type StageTurn } from "../../core/stage";
+import { replySpeakers, stageSpeakers, type StageCast, type StageTurn } from "../../core/stage";
 import { messageText, rawMessageText, type Message } from "../../db/repo";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { useStore, VN_AUTO_WAIT_MS, VN_FADE_MS, VN_PAUSE_MS, VN_TEXT_CPS } from "../store";
@@ -17,6 +17,7 @@ import { DeleteButton } from "./DeleteButton";
 import { RichText } from "./RichText";
 import { SceneBackdrop } from "./SceneBackdrop";
 import { useReducedMotion, VnFigures, type Figure } from "./VnFigures";
+import { HeadIcon } from "./HeadIcon";
 import { RelightingNote } from "./LightingControls";
 import { locationLighting } from "../../core/lighting";
 import { currentShot, storyShots } from "../../core/dynamicShots";
@@ -50,6 +51,7 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   const cards = useStore((s) => s.cards);
   const storyCardIds = useStore((s) => s.storyCardIds);
   const showMe = useStore((s) => s.vnShowMe);
+  const headIconWhen = useStore((s) => s.vnHeadIcon);
   const boxOpacity = useStore((s) => s.vnBoxOpacity);
   const fadeSpeed = useStore((s) => s.vnFade);
   const reducedMotion = useReducedMotion();
@@ -174,8 +176,12 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
   // it says has left steps off. You count too when "Show me on stage" is on. Only someone with a
   // sprite takes a place. Each stands with the mood the tag gave them when they last spoke,
   // unless you set one in the chat header.
+  //
+  // The speaker head icon goes with it: the first character the shown reply's tag names (see
+  // core/stage replySpeakers, which never names the player), standing as they do on the stage,
+  // or, if they aren't on it, as the tag's mood shows them.
   const turnCache = useRef(new WeakMap<Message, StageTurn>());
-  const figures = useMemo<Figure[]>(() => {
+  const { figures, talking, talkingOnStage } = useMemo<{ figures: Figure[]; talking: Figure | null; talkingOnStage: boolean }>(() => {
     const attached = new Set(storyCardIds);
     const lookOf = (c: (typeof cards)[number]) => {
       const src = c.link?.kind === "character" ? (characters.find((x) => x.id === c.link!.id) ?? null) : null;
@@ -202,25 +208,38 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
         turnCache.current.set(m, turn);
         return turn;
       });
-    const out: Figure[] = [];
-    for (const s of stageSpeakers(turns, cast)) {
+    const figureOf = (s: { key: string; mood: string }): Figure | null => {
       const id = s.key.slice(s.key.indexOf(":") + 1);
       const mood = story.moods[id] ?? "";
       if (s.key === cast.player?.key && persona) {
         const look = personaSpriteLook(persona, lastUser ? messageText(lastUser) : "", mood, lastUser?.note);
-        if (look.image) out.push({ key: s.key, name: userName, ...look, role: "me" });
+        return look.image ? { key: s.key, name: userName, ...look, role: "me" } : null;
       } else if (s.key === cast.first?.key && first) {
         const look = spriteLookByMood(first, s.mood, mood);
-        if (look.image) out.push({ key: s.key, name: character!.name, ...look, role: "main" });
-      } else {
-        const c = others.find((x) => x.id === id);
-        const look = c ? spriteLookByMood(lookOf(c), s.mood, mood) : null;
-        if (c && look?.image) out.push({ key: s.key, name: c.title, ...look, role: c.castMain ? "main" : "npc" });
+        return look.image ? { key: s.key, name: character!.name, ...look, role: "main" } : null;
       }
+      const c = others.find((x) => x.id === id);
+      const look = c ? spriteLookByMood(lookOf(c), s.mood, mood) : null;
+      return c && look?.image ? { key: s.key, name: c.title, ...look, role: c.castMain ? "main" : "npc" } : null;
+    };
+    const out: Figure[] = [];
+    for (const s of stageSpeakers(turns, cast)) {
+      const f = figureOf(s);
+      if (f) out.push(f);
     }
-    return out;
+    // Whoever the shown reply has speaking first. A player's own line shows no icon: it's you.
+    const last = turns[turns.length - 1];
+    const opener = last?.role === "assistant" ? replySpeakers(last, cast)[0] : undefined;
+    const onStage = opener ? out.find((f) => f.key === opener.key) : undefined;
+    const speaking = onStage ?? (opener ? figureOf(opener) : null);
+    return { figures: out, talking: speaking && speaking.role !== "me" ? speaking : null, talkingOnStage: !!onStage };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, streamingId, lastUser, character, persona, userName, cards, storyCardIds, characters, personas, story.moods, showMe, forms.now]);
+
+  // The speaker head icon at the right of the text box: off, always, or only for a speaker the
+  // stage has no figure for. Not while editing, so the edit box keeps its width.
+  const head = talking && !editing && (headIconWhen === "always" || (headIconWhen === "offstage" && !talkingOnStage)) ? talking : null;
+  const headIcon = head && <HeadIcon key={story.id} name={head.name} image={head.image} frame={head.frame} light={light} fadeMs={fadeMs} />;
 
   // The box reads like a novel, so no name is shown on it; the speaker is
   // still given to screen readers. A character in a Form is named as that
@@ -386,8 +405,14 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
         )}
 
         {!boxHidden && !logOpen && !rpg && (
-          <div className={`vn-box ${held ? "paused" : ""}`} aria-label={speaker || undefined} aria-hidden={held || undefined} style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}>
+          <div
+            className={`vn-box ${held ? "paused" : ""} ${headIcon ? "with-head" : ""}`}
+            aria-label={speaker || undefined}
+            aria-hidden={held || undefined}
+            style={{ "--vn-box": `${Math.round(boxOpacity * 100)}%` } as CSSProperties}
+          >
             {editBox || words}
+            {headIcon}
           </div>
         )}
 
@@ -409,8 +434,9 @@ export function VisualNovel({ rpg = false }: { rpg?: boolean }) {
                 onStop={stop}
               />
             )}
-            <div className={`rpg-dialogue ${editBox ? "editing" : ""}`} aria-label={speaker || undefined}>
+            <div className={`rpg-dialogue ${editBox ? "editing" : ""} ${headIcon ? "with-head" : ""}`} aria-label={speaker || undefined}>
               {editBox || words}
+              {headIcon}
             </div>
           </div>
         )}

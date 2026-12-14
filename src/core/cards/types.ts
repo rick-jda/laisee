@@ -269,6 +269,22 @@ export interface SpriteFrame {
   x: number;
   y: number;
   crop: { top: number; right: number; bottom: number; left: number };
+  /**
+   * The square cut from the picture for the speaker head icon (see core/framing
+   * headCrop); none uses the top third of what the stage shows.
+   */
+  head?: HeadCrop;
+}
+
+/**
+ * Where a sprite's head icon is cut from its picture: a square whose side is
+ * `size` (a share of the picture's height), its top edge at `y` (a share of
+ * the height) and its middle at `x` (a share of the width).
+ */
+export interface HeadCrop {
+  x: number;
+  y: number;
+  size: number;
 }
 
 /** One Core Sprite pose's picture, with its own framing (else it stands like the main sprite). */

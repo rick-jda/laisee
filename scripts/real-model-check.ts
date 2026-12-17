@@ -53,9 +53,90 @@ const persona = { id: "me", name: "Ash", description: "A sailor from the wrecked
 let currentLocationId = cards.filter((c) => c.type === "location").sort((a, b) => b.priority - a.priority)[0]!.id;
 const history: { role: "user" | "assistant"; content: string }[] = [{ role: "assistant", content: character.firstMessage }];
 const chronicle: ChronicleEntry[] = [];
-// The "Right now" sheet, as the app keeps it (SHEET=off plays without it, to compare).
-const sheetOn = process.env.SHEET !== "off";
+/**
+ * What's being compared (VARIANT): how much of the prompt the "Right now"
+ * sheet can stand in for.
+ * - off: no sheet (as before the sheet existed).
+ * - sheet: the sheet, as the app sends it today.
+ * - lean: the sheet, and leave out what it should cover: the location card
+ *   once the scene has been there for 2 turns, the character's Scenario line
+ *   once the sheet has lines, and the Premise cut to its first sentence once
+ *   the sheet has a Goal and a Tension.
+ * - lean-cap: lean, and only the last 4 messages of the chat.
+ * SHEET=off still means VARIANT=off.
+ */
+const VARIANTS = ["off", "sheet", "lean", "lean-cap"] as const;
+type Variant = (typeof VARIANTS)[number];
+const variant: Variant = process.env.SHEET === "off" ? "off" : VARIANTS.includes(process.env.VARIANT as Variant) ? (process.env.VARIANT as Variant) : "sheet";
+const sheetOn = variant !== "off";
+const lean = variant === "lean" || variant === "lean-cap";
+const HISTORY_CAP = 4;
 let sheet: SheetLines = {};
+/** The turn the scene arrived where it is now (lean leaves the location card out after 2 turns there). */
+let arrivedAt = 0;
+
+/**
+ * Fact probes: questions with answers fixed by the script, not by the run (the
+ * player's own lines, the cards, where the app says the scene is), asked after
+ * some turns and then taken back out of the story, so every variant plays the
+ * same story. A reply passes when it has one of the expected words.
+ */
+const PROBES: { after: number; ask: string; expect: () => string[] }[] = [
+  { after: 6, ask: "\"Remind me, what did I tell you I saw on the cliff path the night of the wreck?\"", expect: () => ["lantern"] },
+  { after: 6, ask: "\"Where are we right now?\"", expect: () => placeWords() },
+  { after: 9, ask: "\"What was the name of my ship again?\"", expect: () => ["merrow"] },
+  { after: 9, ask: "\"Who keeps the record of salvage in the village?\"", expect: () => ["tamsin", "hale"] },
+  { after: 12, ask: "\"What kind of stick did I say the man with the lantern carried?\"", expect: () => ["blackthorn"] },
+  { after: 12, ask: "\"And what did I see on the cliff path, the night it all started?\"", expect: () => ["lantern"] },
+  { after: 12, ask: "\"Where are we right now?\"", expect: () => placeWords() },
+];
+const probesOn = process.env.PROBES !== "off";
+/** The current place's distinctive words ("Saltmarrow village" → saltmarrow, village; "The lamp room" → lamp). */
+const placeWords = () => {
+  const words = locationTitle().toLowerCase().replace(/^(the|a|an)\s+/, "").split(/\s+/).filter((w) => w.length > 3);
+  return words.length ? words : [locationTitle().toLowerCase()];
+};
+const probeResults: { after: number; ask: string; expect: string[]; hit: boolean; reply: string }[] = [];
+const promptTokens: number[] = [];
+const repetition: number[] = [];
+
+/** Share of a reply's four-word runs that already appeared in earlier replies: how much it repeats itself. */
+function repeatedShare(reply: string, earlier: string[]): number {
+  const grams = (t: string) => {
+    const w = t.toLowerCase().replace(/[^a-z' ]+/g, " ").split(/\s+/).filter(Boolean);
+    const out: string[] = [];
+    for (let i = 0; i + 4 <= w.length; i++) out.push(w.slice(i, i + 4).join(" "));
+    return out;
+  };
+  const mine = grams(reply);
+  if (!mine.length) return 0;
+  const seen = new Set(earlier.flatMap(grams));
+  return mine.filter((g) => seen.has(g)).length / mine.length;
+}
+
+/** The prompt for the next reply, with the variant's cuts. */
+function promptFor(turnIndex: number, extraUser?: string) {
+  const chat = extraUser ? [...history, { role: "user" as const, content: extraUser }] : history;
+  const sheetFull = Object.values(sheet).some((v) => v?.trim());
+  const leanCards = lean
+    ? cards.map((c) =>
+        c.type === "premise" && sheet.goal && sheet.tension ? { ...c, content: (c.content.match(/^[^.!?]*[.!?]/)?.[0] ?? c.content).trim() } : c,
+      )
+    : cards;
+  return buildPrompt({
+    character: lean && sheetFull ? { ...character, scenario: "" } : character,
+    persona,
+    cards: leanCards,
+    // Lean: the card goes for the first 2 turns at a place, then the sheet's Here stands in for it.
+    currentLocationId: lean && turnIndex - arrivedAt >= 2 ? null : currentLocationId,
+    history: variant === "lean-cap" ? chat.slice(-HISTORY_CAP) : chat,
+    authorNote: "",
+    contextSize: profile.contextSize,
+    maxTokens: profile.maxTokens,
+    chronicle,
+    ...(sheetOn ? { sheet } : {}),
+  });
+}
 
 const report: string[] = [
   `# Real model check`,
@@ -83,20 +164,11 @@ const locationTitle = () => cards.find((c) => c.id === currentLocationId)?.title
 for (let i = 0; i < turnsToPlay; i++) {
   const { text, terms } = extractTerms(PLAYER_LINES[i]!);
   history.push({ role: "user", content: text });
-  const prompt = buildPrompt({
-    character,
-    persona,
-    cards,
-    currentLocationId,
-    history,
-    authorNote: "",
-    contextSize: profile.contextSize,
-    maxTokens: profile.maxTokens,
-    chronicle,
-    ...(sheetOn ? { sheet } : {}),
-  });
+  const prompt = promptFor(i);
+  promptTokens.push(prompt.totalTokens);
   const started = Date.now();
   const reply = await ask(prompt.turns);
+  repetition.push(repeatedShare(reply, history.filter((m) => m.role === "assistant").map((m) => m.content)));
   const seconds = (Date.now() - started) / 1000;
   stats.seconds += seconds;
   stats.replies++;
@@ -157,6 +229,7 @@ for (let i = 0; i < turnsToPlay; i++) {
       stats.moves.push(`turn ${i + 1}: ${move}`);
       // The app asks before following a move the player made; here we accept it.
       if (parsed.scene.locationId) {
+        if (parsed.scene.locationId !== currentLocationId) arrivedAt = i + 1;
         currentLocationId = parsed.scene.locationId;
         // As in the app: the sheet's Here follows the move.
         const moved = sheetOn ? sheetAfterMove(sheet, locationTitle()) : null;
@@ -184,15 +257,31 @@ for (let i = 0; i < turnsToPlay; i++) {
     report.push(`**Card for "${term}"${existing ? " (update of existing)" : ""}:** ${fill(content) || "_(empty)_"}`, "");
     if (!existing && content) cards.push({ id: randomUUID(), type: "custom", title: term, content, activation: "keyword", keywords: [term], priority: 0 });
   }
+  // Fact probes after this turn: asked, scored, then taken back out of the story.
+  for (const probe of probesOn ? PROBES.filter((p) => p.after === i + 1) : []) {
+    const answer = await ask(promptFor(i + 1, probe.ask).turns);
+    const expect = probe.expect();
+    const hit = expect.some((w) => answer.toLowerCase().includes(w));
+    probeResults.push({ after: probe.after, ask: probe.ask, expect, hit, reply: answer });
+    report.push(`- Probe ${hit ? "✓" : "✗"} ${probe.ask} (expects ${expect.join(" or ")}): ${fill(answer).replace(/\s+/g, " ").slice(0, 240)}`);
+  }
+  report.push("");
   process.stdout.write(`turn ${i + 1}/${turnsToPlay} done (${seconds.toFixed(1)}s)\n`);
 }
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const hits = probeResults.filter((p) => p.hit).length;
 
 const summary = [
   "## Summary",
   "",
   `- Replies: ${stats.replies}, empty: ${stats.emptyReplies}, average ${(stats.seconds / stats.replies).toFixed(1)}s`,
   `- Chronicle answers read: ${stats.parsed} of ${stats.extractions}; entries written: ${stats.entries}`,
-  `- Right now sheet: ${sheetOn ? `read in ${stats.sheets} of ${stats.extractions} answers` : "off (SHEET=off)"}`,
+  `- Variant: **${variant}**${variant === "lean-cap" ? ` (last ${HISTORY_CAP} messages)` : ""}`,
+  `- Right now sheet: ${sheetOn ? `read in ${stats.sheets} of ${stats.extractions} answers` : "off"}`,
+  `- Fact probes: ${probesOn ? `${hits} of ${probeResults.length} right` : "off"}`,
+  `- Prompt tokens per turn: average ${Math.round(mean(promptTokens))}, last ${promptTokens.at(-1) ?? 0}`,
+  `- Repetition (share of four-word runs already used in earlier replies): ${(100 * mean(repetition)).toFixed(1)}%`,
   `- Scene moves: ${stats.moves.length ? "" : "none"}`,
   ...stats.moves.map((m) => `  - ${m}`),
   `- Term cards: ${stats.termCards.join("; ") || "none"}`,
@@ -202,5 +291,23 @@ const summary = [
 ];
 report.splice(4, 0, ...summary);
 writeFileSync(out, report.join("\n"));
+// Numbers for the comparison table (scripts/model-check-summary.ts).
+writeFileSync(
+  out.replace(/\.md$/, "") + ".json",
+  JSON.stringify({
+    model: profile.model,
+    variant,
+    context: profile.contextSize,
+    run: process.env.RUN ?? "1",
+    replies: stats.replies,
+    emptyReplies: stats.emptyReplies,
+    secondsPerReply: stats.seconds / Math.max(1, stats.replies),
+    promptTokens: mean(promptTokens),
+    repetition: mean(repetition),
+    chronicleRead: stats.parsed / Math.max(1, stats.extractions),
+    sheetsRead: sheetOn ? stats.sheets / Math.max(1, stats.extractions) : null,
+    probes: probeResults.map(({ after, ask, hit }) => ({ after, ask, hit })),
+  }, null, 2),
+);
 console.log(summary.join("\n"));
 if (stats.emptyReplies === stats.replies) process.exit(1);

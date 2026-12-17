@@ -4,6 +4,11 @@ name: Real model check
 # machine) and saves a report, so prompt and chronicle changes are checked
 # against an actual model, not only the fake one. Runs on request, and on
 # pull requests that change how LAISEE talks to models.
+#
+# Suite "full" compares how much of the prompt the "Right now" sheet can stand
+# in for: 4 variants (off, sheet, lean, lean-cap; see the script) at 8K and 4K
+# context, 3 runs each (24 jobs, roughly 6 to 8 hours of Actions minutes in all),
+# then one comparison table in the run summary.
 on:
   workflow_dispatch:
     inputs:
@@ -13,9 +18,17 @@ on:
       turns:
         description: Turns to play (up to 12)
         default: "12"
-      sheet:
-        description: Keep the "Right now" sheet (on), or play without it to compare (off)
-        default: "on"
+      suite:
+        description: "single: one run of the variant below. full: every variant at 8K and 4K, 3 runs each"
+        type: choice
+        options: [single, full]
+        default: single
+      variant:
+        description: "For a single run: off, sheet, lean or lean-cap"
+        default: sheet
+      context:
+        description: For a single run, the context size in tokens
+        default: "8192"
   pull_request:
     paths:
       - scripts/real-model-check.ts
@@ -29,13 +42,38 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          SUITE: ${{ inputs.suite || 'single' }}
+          VARIANT: ${{ inputs.variant || 'sheet' }}
+          CONTEXT: ${{ inputs.context || '8192' }}
+        run: |
+          if [ "$SUITE" = full ]; then
+            m=$(for v in off sheet lean lean-cap; do for c in 8192 4096; do for r in 1 2 3; do printf '{"variant":"%s","context":"%s","run":"%s"},' "$v" "$c" "$r"; done; done; done)
+          else
+            m=$(printf '{"variant":"%s","context":"%s","run":"1"},' "$VARIANT" "$CONTEXT")
+          fi
+          echo "matrix={\"include\":[${m%,}]}" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: check (${{ matrix.variant }}, ${{ matrix.context }}, run ${{ matrix.run }})
     env:
       MODEL: ${{ inputs.model || 'llama3.2' }}
       TURNS: ${{ inputs.turns || '12' }}
-      SHEET: ${{ inputs.sheet || 'on' }}
+      VARIANT: ${{ matrix.variant }}
+      CONTEXT: ${{ matrix.context }}
+      RUN: ${{ matrix.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -61,6 +99,30 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: real-model-report
-          path: real-model-report.md
+          name: real-model-report-${{ matrix.variant }}-${{ matrix.context }}-${{ matrix.run }}
+          path: |
+            real-model-report.md
+            real-model-report.json
           if-no-files-found: ignore
+
+  compare:
+    needs: check
+    if: always() && inputs.suite == 'full'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: real-model-report-*
+          path: reports
+      - name: Compare the variants
+        run: npx tsx scripts/model-check-summary.ts reports model-check-summary.md | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: model-check-summary
+          path: model-check-summary.md

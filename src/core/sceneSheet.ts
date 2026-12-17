@@ -52,8 +52,11 @@ export interface SceneSheet {
  * Lines the pass writes fresh every time instead of copying: small models
  * copy whatever they're shown, so a stale "Here" (the lamp room, long after
  * everyone left for the village) would otherwise ride along for turns.
+ * Time isn't one: asked to write it fresh, llama3.2 moved the clock on every
+ * turn (morning, afternoon, evening, morning…), so it's kept unless the story
+ * shows time passing.
  */
-export const FRESH_FIELDS: readonly SheetField[] = ["time", "here"];
+export const FRESH_FIELDS: readonly SheetField[] = ["here"];
 
 /** The longest one line may be: a share of the whole sheet's limit. */
 export function sheetFieldLimit(): number {
@@ -181,7 +184,8 @@ export function sheetInstruction(): string[] {
   return [
     `- now: the scene as it stands at the end of these exchanges, as short notes (not full sentences), each under ${max} characters:`,
     ...SHEET_FIELDS.map((f) => `  ${f}: ${SHEET_HINTS[f]}.`),
-    "  Always write time and here fresh, from the end of the latest exchange: where everyone is now and who is with them, and when it is. Never copy them from earlier; if the scene moved, they change.",
+    "  Always write here fresh, from the end of the latest exchange: where everyone is now and who is with them. Never copy it from earlier; if the scene moved, it changes.",
+    "  Change time only when the story shows time passing (night falls, they sleep, hours go by); one exchange is usually minutes.",
     '  For the other lines, start from the current sheet below and change only what these exchanges changed; copy the rest as it is. Write "none" to clear a line that no longer applies (a wound healed, the goal reached).',
     "  Only what the story has shown: don't guess the time or invent objects.",
   ];
@@ -190,12 +194,10 @@ export function sheetInstruction(): string[] {
 /** The current sheet for the pass's prompt, with pinned lines marked so the model keeps them. */
 export function sheetForPass(lines: SheetLines, pins: SheetLines): string[] {
   const shown = effectiveSheet(lines, pins);
-  // Time and here aren't offered to copy (see FRESH_FIELDS), unless the player pinned them.
-  // The earlier time is given apart, so a day count or the weather isn't lost.
+  // Here isn't offered to copy (see FRESH_FIELDS), unless the player pinned it.
   const copy = SHEET_FIELDS.filter((f) => shown[f] && (!FRESH_FIELDS.includes(f) || pins[f]?.trim()));
-  const earlierTime = !pins.time?.trim() && shown.time ? [`Earlier the time was: ${shown.time} (move it on if time passed).`] : [];
-  if (!copy.length) return ["Current sheet: empty, fill in what the story has shown.", ...earlierTime];
-  return ["Current sheet:", ...copy.map((f) => `${f}: ${shown[f]}${pins[f]?.trim() ? " (fixed by the player; keep it)" : ""}`), ...earlierTime];
+  if (!copy.length) return ["Current sheet: empty, fill in what the story has shown."];
+  return ["Current sheet:", ...copy.map((f) => `${f}: ${shown[f]}${pins[f]?.trim() ? " (fixed by the player; keep it)" : ""}`)];
 }
 
 /**

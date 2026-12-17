@@ -104,12 +104,12 @@ describe("pins and the sheet on show", () => {
   });
 });
 
-describe("keeping time and here fresh", () => {
-  it("offers pinned time and here to keep, and nothing to copy when only they are set", () => {
+describe("keeping here fresh", () => {
+  it("offers a pinned here to keep, and nothing to copy when only here is set", () => {
     expect(sheetForPass({ time: "night", here: "lamp room" }, { here: "Ash hidden in the loft" })).toEqual([
       "Current sheet:",
+      "time: night",
       "here: Ash hidden in the loft (fixed by the player; keep it)",
-      "Earlier the time was: night (move it on if time passed).",
     ]);
     expect(sheetForPass({ here: "lamp room" }, {})).toEqual(["Current sheet: empty, fill in what the story has shown."]);
   });
@@ -141,10 +141,11 @@ describe("the sheet in prompts", () => {
     });
     expect(system!.content).toContain('{"now":{"time":"…"');
     expect(system!.content).toContain("- now: the scene as it stands");
-    // Time and here are written fresh, never offered to copy; the earlier time comes apart.
-    expect(user!.content).toContain("Current sheet:\ngoal: find the signaller (fixed by the player; keep it)\nEarlier the time was: dusk (move it on if time passed).");
+    // Here is written fresh, never offered to copy; time is kept unless time passes.
+    expect(user!.content).toContain("Current sheet:\ntime: dusk\ngoal: find the signaller (fixed by the player; keep it)");
     expect(user!.content).not.toContain("here: Wren, Ash");
-    expect(system!.content).toContain("Always write time and here fresh");
+    expect(system!.content).toContain("Always write here fresh");
+    expect(system!.content).toContain("Change time only when the story shows time passing");
     expect(user!.content).toContain("Still in the scene at the end, by the story's own note: Wren, Tamsin Hale");
   });
 

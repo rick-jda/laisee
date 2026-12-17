@@ -9,6 +9,7 @@ import { newId } from "../../db/repo";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL } from "../../core/imageGen";
 import { useStore, type TextSize, type Theme, type ThoughtsPlace, type VnAutoWait, type VnFade, type VnHeadIcon, type VnTextSpeed } from "../store";
 import type { ShotShape } from "../../core/dynamicShots";
+import { COMPACT_PROFILE, type LimitsProfileName } from "../../core/limits";
 import {
   BUILT_IN_PRESETS,
   DEFAULT_SAMPLERS,
@@ -443,10 +444,11 @@ function Command({ text, note }: { text: string; note: string }) {
  * The picture server for making portraits and expressions. Draw Things only for
  * now: its HTTP API server needs no key, and it only listens on this Mac.
  */
-/** How replies are written: the hidden reroll. */
+/** How replies are written: the hidden reroll, and the story size that bounds the prompt. */
 function RepliesCard() {
   const hiddenReroll = useStore((s) => s.hiddenReroll);
-  const { setHiddenReroll } = useStore.getState();
+  const limitsName = useStore((s) => s.limitsProfile);
+  const { setHiddenReroll, setLimitsProfileName } = useStore.getState();
   return (
     <div className="card">
       <h2>Replies</h2>
@@ -458,6 +460,20 @@ function RepliesCard() {
         Each reply to your turn is written twice and only the second is shown, the way a reroll often follows your
         lead better. The first is thrown away unseen. Replies take about twice as long on a local model, and the
         chat shows "Thinking…" meanwhile. Continue and rerolls you ask for are written once.
+      </p>
+      <div className="form two">
+        <label>
+          Story size
+          <select value={limitsName} onChange={(e) => void setLimitsProfileName(e.target.value as LimitsProfileName)}>
+            <option value="standard">Standard</option>
+            <option value="compact">Compact, for small models</option>
+          </select>
+        </label>
+      </div>
+      <p className="muted small">
+        {limitsName === "compact"
+          ? `Compact keeps prompts small for small models and short context windows: shorter limits on every field (a character's description ${COMPACT_PROFILE.limits["character.description"].toLocaleString()} characters, a lore card ${COMPACT_PROFILE.limits.lore}), keyword cards and the chronicle get a smaller share of the context, keywords are looked for in the last ${COMPACT_PROFILE.scanDepth} messages, replies stop at ${COMPACT_PROFILE.replyCap} tokens and example dialogue isn't sent. The Scene pane says when a story has more cards attached than Compact allows. Text over a limit is kept whole and only marked red.`
+          : "Standard suits models with room to spare. Pick Compact for small models: shorter fields, smaller shares of the context for keyword cards and the chronicle, shorter replies and no example dialogue."}
       </p>
     </div>
   );

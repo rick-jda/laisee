@@ -7,7 +7,8 @@ import { builderTurns, campaignPlan, draftCampaignId, GREETING, libraryCampaignC
 import { addCampaignTo, campaignDetailsMap, campaignIdFrom, campaignIdProblem, uniqueCampaignId } from "../core/campaignDetails";
 import { askMessage, carriedCard, detailsMessage, partMessage, presentationMessages, sequelChatDraft, sequelChatPlan } from "../core/sequelChat";
 import { cleanSequelDetail, cleanSequelPart, ledgerPeople, needsSequelDetail, SEQUEL_DETAIL_LIMIT, SEQUEL_PART_INFO, SEQUEL_PARTS, sequelDetailTurns, sequelPartCard, sequelPartTurns, sequelSubjects, sequelTitle, withSequelDetail, type SequelDetailDraft, type SequelPart, type SequelRole, type SequelSource, type SequelSubject } from "../core/sequel";
-import { CARD_TYPE_INFO } from "../core/cards/types";
+import { canSendByKeyword, CARD_TYPE_INFO } from "../core/cards/types";
+import { limitsProfile, replyTokens, setLimitsProfile, type LimitsProfileName } from "../core/limits";
 import { CATCH_UP_LIMIT, cleanRecap, entriesForRecap, extractionTurns, latestRecap, outdatedIds, parseExtraction, readKey, recapLooksSane, recapTurns, type ChronicleEntry, type Recap } from "../core/chronicle";
 import { SIDE_TARGET, cleanSide, cutSide, sideBasisOf, sideSource, sideTurns, type SideSource } from "../core/side";
 import { asPlayer, castCards, moreMains, playerInForm, type CastEntry } from "../core/storyCast";
@@ -59,6 +60,8 @@ const THOUGHTS_ON = "thoughtsOn";
 const THOUGHTS_SPOILER = "thoughtsSpoiler";
 const THOUGHTS_PLACE = "thoughtsPlace";
 const HIDDEN_REROLL = "hiddenReroll";
+/** Story size: "standard" or "compact" limits (see core/limits). */
+const LIMITS_PROFILE = "limitsProfile";
 const NOTE_ONCE = "noteOnce";
 const SAMPLER_PRESETS = "samplerPresets";
 const CAMPAIGN_DRAFT = "campaignDraft";
@@ -303,6 +306,14 @@ interface State {
   /** True while the thrown-away first pass of a hidden reroll is being written. */
   hiddenPass: boolean;
   setHiddenReroll(on: boolean): Promise<void>;
+  /**
+   * Story size: Standard limits, or Compact for small models (shorter fields,
+   * smaller shares of the context, shorter replies, no example dialogue).
+   */
+  limitsProfile: LimitsProfileName;
+  setLimitsProfileName(name: LimitsProfileName): Promise<void>;
+  /** Set always-sent Lore, NPC, Item and Custom cards to be sent by keyword instead. */
+  sendByKeyword(ids: string[]): Promise<void>;
   /**
    * "Remove note after next message": the Author's note is cleared once the next
    * reply has been written with it. On by default; off keeps it until it's changed.
@@ -856,7 +867,7 @@ export const useStore = create<State>((rawSet, get) => {
     };
     try {
       // With thoughts on, leave room for the block after a full-length reply.
-      const room = { ...profile, maxTokens: profile.maxTokens + extraReplyTokens() };
+      const room = { ...profile, maxTokens: replyTokens(profile.maxTokens) + extraReplyTokens() };
       // Hidden reroll: the same prompt is answered once in the background and the answer
       // dropped unseen. It never reaches the bubble, the database or anything that reads
       // replies (thoughts, moods, choices, Forms, shots, scene moves, the chronicle).
@@ -2047,6 +2058,7 @@ export const useStore = create<State>((rawSet, get) => {
     thoughtsOn: false,
     thoughtsSpoiler: false,
     hiddenReroll: true,
+    limitsProfile: "standard",
     noteOnce: true,
     samplerPresets: [],
     hiddenPass: false,
@@ -2106,7 +2118,7 @@ export const useStore = create<State>((rawSet, get) => {
         } else await repo.unifyCharacters(false);
         // Stories from before campaign IDs get one made from their title.
         await repo.ensureCampaignIds();
-        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved, theaterAutoStopSaved, vnHeadIcon] = await Promise.all([
+        const [profiles, stories, savedActive, savedPersona, every, theme, textSize, thoughtsOn, thoughtsSpoiler, thoughtsPlace, campaign, genreDraft, scenePane, toneMoodBar, imageUrl, imageStyle, backdropOn, backdropStrength, bubbleOpacity, chatMode, vnShowMe, vnBoxOpacity, cardsLayout, vnFade, shotShape, hiddenReroll, sceneFolded, noteOnce, vnTextSpeed, vnAuto, vnAutoWait, samplerPresets, titleCards, titleStyle, relationshipHeatSaved, theaterAutoStopSaved, vnHeadIcon, limitsSaved] = await Promise.all([
           repo.listProfiles(),
           repo.listStories(),
           repo.getSetting(ACTIVE_PROFILE),
@@ -2144,7 +2156,10 @@ export const useStore = create<State>((rawSet, get) => {
           repo.getSetting(RELATIONSHIP_HEAT),
           repo.getSetting(THEATER_AUTO_STOP),
           repo.getSetting(VN_HEAD_ICON),
+          repo.getSetting(LIMITS_PROFILE),
         ]);
+        const limitsName: LimitsProfileName = limitsSaved === "compact" ? "compact" : "standard";
+        setLimitsProfile(limitsName);
         set({
           chronicleEvery: every === null ? 1 : Number(every) || 0,
           theme: theme === "light" || theme === "dark" ? theme : "system",
@@ -2152,6 +2167,7 @@ export const useStore = create<State>((rawSet, get) => {
           thoughtsOn: thoughtsOn === "1",
           thoughtsSpoiler: thoughtsSpoiler === "1",
           hiddenReroll: hiddenReroll !== "0",
+          limitsProfile: limitsName,
           noteOnce: noteOnce !== "0",
           samplerPresets: parsePresets(samplerPresets),
           thoughtsPlace: thoughtsPlace === "top" ? "top" : "composer",
@@ -2331,6 +2347,20 @@ export const useStore = create<State>((rawSet, get) => {
       const next = get().samplerPresets.filter((x) => x.id !== id);
       await (await getRepo()).setSetting(SAMPLER_PRESETS, JSON.stringify(next));
       set({ samplerPresets: next });
+    },
+
+    async setLimitsProfileName(name) {
+      await (await getRepo()).setSetting(LIMITS_PROFILE, name);
+      setLimitsProfile(name);
+      set({ limitsProfile: name });
+    },
+
+    async sendByKeyword(ids) {
+      const wanted = new Set(ids);
+      for (const c of get().cards) {
+        if (!wanted.has(c.id) || !canSendByKeyword(c)) continue;
+        await get().saveCard({ ...c, activation: "keyword" });
+      }
     },
 
     async setHiddenReroll(on) {
@@ -2873,7 +2903,12 @@ export const useStore = create<State>((rawSet, get) => {
         // Characters' and cards' ids never clash (UUIDs), so one map holds both; side characters' cast cards carry none of their own.
         campaignDetails: campaignDetailsMap([...characters, ...cards.filter((c) => !c.cast && attached.has(c.id))], story.campaignId),
         contextSize: profile.contextSize,
-        maxTokens: profile.maxTokens + extraReplyTokens(),
+        maxTokens: replyTokens(profile.maxTokens) + extraReplyTokens(),
+        // Story size (Settings > Replies): how the context is shared out and what's left out.
+        triggeredShare: limitsProfile().triggeredShare,
+        chronicleShare: limitsProfile().chronicleShare,
+        scanDepth: limitsProfile().scanDepth,
+        exampleDialogue: limitsProfile().exampleDialogue,
         choices: get().chatMode === "rpg",
         relationship:
           get().chatMode === "relationship"

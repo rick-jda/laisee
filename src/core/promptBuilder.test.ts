@@ -536,3 +536,21 @@ describe("Campaign-Specific Details", () => {
     expect(system({ cards: [item], campaignDetails: { i1: ["Cracked in the last campaign."] } })).toContain("## The Bell\nCampaign-specific details");
   });
 });
+
+describe("story size", () => {
+  it("tags always-sent cards' sections with their card, and only theirs", () => {
+    const always = card({ title: "Old Kingdom", activation: "always" });
+    const kw = card({ title: "Gull", activation: "keyword", keywords: ["inside"] });
+    const r = buildPrompt(base({ cards: [always, kw] }));
+    expect(r.sections.find((s) => s.name === "Old Kingdom")?.cardId).toBe(always.id);
+    expect(r.sections.find((s) => s.name === "Gull (keyword)")?.cardId).toBeUndefined();
+    expect(r.sections.filter((s) => s.cardId)).toHaveLength(1);
+  });
+
+  it("leaves example dialogue out when told to", () => {
+    expect(buildPrompt(base()).exampleDialogueIncluded).toBe(true);
+    const r = buildPrompt(base({ exampleDialogue: false }));
+    expect(r.exampleDialogueIncluded).toBe(false);
+    expect(systemOf(r)).not.toContain("You're late.");
+  });
+});

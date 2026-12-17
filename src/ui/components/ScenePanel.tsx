@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { outdatedIds, RECAP_LIMIT, type ChronicleEntry } from "../../core/chronicle";
-import { CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
+import { canSendByKeyword, CARD_TYPE_INFO, CARD_TYPES, type NarrativeCard } from "../../core/cards/types";
 import { CAST_ACTIVATION_LABELS, CAST_ACTIVATIONS, type CastActivation } from "../../core/storyCast";
 import { sideIsStale } from "../../core/side";
 import { findExpression, shownImage, usableExpressions } from "../../core/expressions";
@@ -18,7 +18,7 @@ import { CampaignIdRow } from "./CampaignDetails";
 import { ChevronIcon } from "./Icons";
 import { PlotPanel } from "./PlotPanel";
 import { arcPosition } from "../../core/plot";
-import { ALWAYS_ON_WARNING_SHARE, LIMITS } from "../../core/limits";
+import { LIMITS, limitsProfile, overCaps } from "../../core/limits";
 import { useStore } from "../store";
 
 /** The story's scene: who's playing, where, which cards shape replies, and how much room they take. */
@@ -39,7 +39,9 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const outdated = useMemo(() => outdatedIds(chronicle), [chronicle]);
   const cast = useStore((s) => s.cast);
   const streamingId = useStore((s) => s.streamingId);
-  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres, travelTo } = useStore.getState();
+  const limitsName = useStore((s) => s.limitsProfile);
+  const [switching, setSwitching] = useState(false);
+  const { updateStory, setStoryCard, setView, previewPrompt, setChronicleEvery, addToCast, saveCastEntry, removeFromCast, addMain, setCastRole, removeMain, setGenre, addStarterGenres, travelTo, sendByKeyword } = useStore.getState();
   const [adding, setAdding] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   // A location picked in the dropdown waits here until the player says Yes or No.
@@ -61,6 +63,10 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const firstMain = isNarrator(story.characterId) ? null : characters.find((c) => c.id === story.characterId);
   const mainRows = [...(firstMain ? [firstMain] : []), ...cast.flatMap((e) => (e.role === "main" ? characters.filter((c) => c.id === e.characterId) : []))];
   const sideRows = cast.filter((e) => e.role !== "main");
+  // Compact story size: how many of each kind may be attached at once (none on Standard).
+  const capCounts = { side: sideRows.length } as Record<string, number>;
+  for (const c of attachedCards) if (!c.sequelPart) capCounts[c.type] = (capCounts[c.type] ?? 0) + 1;
+  const capsOver = overCaps(capCounts);
   // Who can join as a main character: anyone not a main already (a side character moves up).
   // Point of view: only a story with exactly one Main can pick first person for them.
   const povLocked = mainRows.length !== 1;
@@ -108,10 +114,26 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
     const always = preview.sections
       .filter((s) => !s.name.startsWith("Chat history") && !s.name.endsWith("(keyword)") && s.name !== "Example dialogue")
       .reduce((n, s) => n + s.tokens, 0);
-    return { tokens: always, share: always / profile.contextSize };
+    // Always-sent Lore, NPC, Item and Custom cards that could go by keyword instead, biggest first.
+    const switchable = preview.sections
+      .flatMap((s) => {
+        const card = s.cardId ? cards.find((c) => c.id === s.cardId) : undefined;
+        return card && canSendByKeyword(card) ? [{ card, tokens: s.tokens }] : [];
+      })
+      .sort((a, b) => b.tokens - a.tokens);
+    return { tokens: always, share: always / profile.contextSize, switchable, switchableTokens: switchable.reduce((n, x) => n + x.tokens, 0) };
     // Recompute when anything that feeds the prompt changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [story, cards, storyCardIds, personas, characters, profile, messages.length]);
+  }, [story, cards, storyCardIds, personas, characters, profile, messages.length, limitsName]);
+  const warnShare = limitsProfile().alwaysOnWarningShare;
+  const switchToKeyword = async (ids: string[]) => {
+    setSwitching(true);
+    try {
+      await sendByKeyword(ids);
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   const fired = lastPrompt ? cards.filter((c) => lastPrompt.firedCardIds.includes(c.id)) : [];
 
@@ -501,15 +523,61 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
       </Category>
 
       {meter && profile && (
-        <Category id="budget" title="Always sent" summary={`${Math.round(meter.share * 100)}% of context`}>
-          <div className={`meter ${meter.share > ALWAYS_ON_WARNING_SHARE ? "warn" : ""}`}>
+        <Category
+          id="budget"
+          title="Always sent"
+          summary={[`${Math.round(meter.share * 100)}% of context`, limitsName === "compact" && "Compact", capsOver.length > 0 && "over caps"].filter(Boolean).join(" · ")}
+        >
+          <div className={`meter ${meter.share > warnShare ? "warn" : ""}`}>
             <div style={{ width: `${Math.min(100, meter.share * 100)}%` }} />
           </div>
-          <p className={`small ${meter.share > ALWAYS_ON_WARNING_SHARE ? "warn-text" : "muted"}`}>
+          <p className={`small ${meter.share > warnShare ? "warn-text" : "muted"}`}>
             About {meter.tokens.toLocaleString()} of {profile.contextSize.toLocaleString()} tokens (
             {Math.round(meter.share * 100)}%).
-            {meter.share > ALWAYS_ON_WARNING_SHARE && " That leaves little room for the chat. Trim or switch off some always-on cards."}
+            {meter.share > warnShare && " That leaves little room for the chat. Trim or switch off some always-on cards."}
           </p>
+          {meter.switchable.length > 0 && (
+            <div className="sub budget-cards">
+              <h3>Cards set to Always</h3>
+              <p className="muted small">
+                {meter.switchable.length === 1 ? "This card takes" : `These ${meter.switchable.length} cards take`} about{" "}
+                {meter.switchableTokens.toLocaleString()} tokens with every reply. Sent by keyword, a card goes only when its keywords (or its
+                title, if it has none) come up in the chat. The change applies in every story the card is in.
+              </p>
+              <ul className="attached">
+                {meter.switchable.map(({ card, tokens }) => (
+                  <li key={card.id}>
+                    <span className={`type-badge ${card.type}`}>{CARD_TYPE_INFO[card.type].label}</span>
+                    <button className="link budget-title" title={card.title} onClick={() => setView({ name: "cards", id: card.id })}>
+                      {card.title}
+                    </button>
+                    <span className="budget-meta">
+                      <span className="muted small">{tokens.toLocaleString()} tokens</span>
+                      <button className="link small" disabled={switching} onClick={() => void switchToKeyword([card.id])}>
+                        Send by keyword
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {meter.switchable.length > 1 && (
+                <button className="small-btn" disabled={switching} onClick={() => void switchToKeyword(meter.switchable.map((x) => x.card.id))}>
+                  Send all {meter.switchable.length} by keyword
+                </button>
+              )}
+            </div>
+          )}
+          {capsOver.length > 0 && (
+            <div className="sub">
+              <h3>Over the Compact caps</h3>
+              <ul className="small warn-text caps-over">
+                {capsOver.map((o) => (
+                  <li key={o.kind}>{o.text}</li>
+                ))}
+              </ul>
+              <p className="muted small">Small models do best with fewer cards at once. Detach some in Cards above; they stay in the library.</p>
+            </div>
+          )}
         </Category>
       )}
 

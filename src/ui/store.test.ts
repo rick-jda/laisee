@@ -1143,3 +1143,52 @@ describe("scene plans", () => {
     expect(storyCalls()[1]).toContain("current pace is swift");
   }, 15000);
 });
+
+describe("story size and the always-sent check", () => {
+  let server: Awaited<ReturnType<typeof countingServer>>;
+  beforeEach(async () => {
+    server = await countingServer();
+    const profile: ConnectionProfile = {
+      id: "p1",
+      name: "Test",
+      kind: "lmstudio",
+      baseUrl: server.url,
+      model: "test-model",
+      contextSize: 8192,
+      maxTokens: 400,
+      temperature: 0.8,
+    };
+    await repo.ensureNarrator();
+    useStore.setState({ profiles: [profile], activeProfileId: "p1", activeStoryId: null, messages: [], chronicleEvery: 0, thoughtsOn: false, hiddenReroll: false });
+    await useStore.getState().newStory();
+  });
+  afterEach(async () => {
+    await useStore.getState().setLimitsProfileName("standard");
+    server.close();
+  });
+
+  it("caps replies at Compact's length and keeps the choice", async () => {
+    await useStore.getState().send("Hello.");
+    expect((server.requests[0] as unknown as { max_tokens: number }).max_tokens).toBe(400);
+    await useStore.getState().setLimitsProfileName("compact");
+    expect(useStore.getState().limitsProfile).toBe("compact");
+    expect(await repo.getSetting("limitsProfile")).toBe("compact");
+    await useStore.getState().send("Again.");
+    expect((server.requests[1] as unknown as { max_tokens: number }).max_tokens).toBe(250);
+  });
+
+  it("switches always-sent Lore cards to keyword, leaving others alone", async () => {
+    const { saveCard, setStoryCard } = useStore.getState();
+    await saveCard({ id: "lore-a", type: "lore", title: "Old Kingdom", content: "Fell a century ago.", activation: "always", keywords: [], priority: 0 });
+    await saveCard({ id: "rule-a", type: "rule", title: "Tense", content: "Past tense.", activation: "always", keywords: [], priority: 0 });
+    await setStoryCard("lore-a", true);
+    await setStoryCard("rule-a", true);
+    const preview = useStore.getState().previewPrompt()!;
+    expect(preview.sections.find((s) => s.cardId === "lore-a")).toBeTruthy();
+    await useStore.getState().sendByKeyword(["lore-a", "rule-a"]);
+    const cards = useStore.getState().cards;
+    expect(cards.find((c) => c.id === "lore-a")!.activation).toBe("keyword");
+    expect(cards.find((c) => c.id === "rule-a")!.activation).toBe("always");
+    expect(useStore.getState().previewPrompt()!.sections.some((s) => s.cardId === "lore-a")).toBe(false);
+  });
+});

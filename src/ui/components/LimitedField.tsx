@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { LIMITS, limitState, type LimitKey } from "../../core/limits";
 import { estimateTokens } from "../../core/tokens";
+import { useStore } from "../store";
 
 interface Props {
   label: string;
@@ -19,6 +20,8 @@ interface Props {
 /** A text area with a live character counter that turns amber near its limit and red over it. */
 export function LimitedField({ label, value, onChange, limit, rows = 4, hint, placeholder, action, note }: Props) {
   const id = useId();
+  // Re-render when Settings switches the story size, so the counter shows the new limit.
+  useStore((s) => s.limitsProfile);
   const state = limitState(value, limit);
   return (
     <div className="field">

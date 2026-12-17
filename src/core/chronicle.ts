@@ -1,5 +1,6 @@
 import { matchesKeywords } from "./keywords";
 import type { ChatTurn } from "./types";
+import { LIMITS } from "./limits";
 
 export const CHRONICLE_KINDS = ["event", "change", "relationship", "move", "revelation"] as const;
 export type ChronicleKind = (typeof CHRONICLE_KINDS)[number];
@@ -48,6 +49,7 @@ export function readKey(messageId: string, swipe: number): string {
   return `${messageId}:${swipe}`;
 }
 
+/** The longest an entry may be on Standard; the active story size's figure (`LIMITS.chronicle`) is what applies. */
 export const SUMMARY_LIMIT = 300;
 
 /** A new entry as the background pass reports it. */
@@ -120,7 +122,7 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
     `{"entries":[{"summary":"Mira admitted she sold the map to the guild.","kind":"revelation","importance":2,"keywords":["map","guild"],"involves":["Mira","The Harbor Guild"]${several ? ',"at":1' : ""}}],"scene":null}`,
     "",
     "Fields:",
-    '- summary: one sentence, past tense, under 300 characters. Use names, not "he" or "she".',
+    `- summary: one sentence, past tense, under ${LIMITS.chronicle} characters. Use names, not "he" or "she".`,
     '- kind: one of "event", "change", "relationship", "move", "revelation".',
     "- keywords: names and objects involved. involves: titles from the known cards, if any.",
     ...(several ? ["- at: the number of the exchange it happened in."] : []),
@@ -197,7 +199,7 @@ export function parseExtraction(
     if (!replacing && seen.some((x) => isRepeat(summary, x))) continue;
     seen.push(summary);
     entries.push({
-      summary: clip(summary, SUMMARY_LIMIT),
+      summary: clip(summary, LIMITS.chronicle),
       kind,
       importance,
       keywords,

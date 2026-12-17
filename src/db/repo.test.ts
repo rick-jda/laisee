@@ -245,4 +245,32 @@ describe("Campaign IDs", () => {
     await repo.saveCard(lore);
     expect((await repo.listCards())[0]?.campaignDetails).toBeUndefined();
   });
+
+  it("keeps Right now sheets per reply version, and drops a removed version's sheet", async () => {
+    const repo = repoWithClock();
+    const story = await repo.createStory("Lighthouse");
+    const hi = await repo.addMessage(story.id, "user", "Hi", null);
+    let reply = await repo.addMessage(story.id, "assistant", "One", hi.id);
+    reply = await repo.addSwipe(reply, "Two");
+    reply = await repo.addSwipe(reply, "Three");
+    const base = { storyId: story.id, turn: 2, messageId: reply.id, changed: [] };
+    await repo.saveSheet({ ...base, id: "s0", swipe: 0, lines: { time: "dawn" }, changed: ["time"] });
+    await repo.saveSheet({ ...base, id: "s1", swipe: 1, lines: { time: "noon" } });
+    await repo.saveSheet({ ...base, id: "s2", swipe: 2, lines: { time: "dusk", here: "Wren" } });
+    await repo.saveSheet({ ...base, id: "s2", swipe: 2, lines: { time: "night", here: "Wren" } });
+    expect((await repo.listSheets(story.id)).map((s) => [s.id, s.swipe, s.lines.time])).toEqual([
+      ["s0", 0, "dawn"],
+      ["s1", 1, "noon"],
+      ["s2", 2, "night"],
+    ]);
+    expect((await repo.listSheets(story.id))[0]!.changed).toEqual(["time"]);
+    await repo.removeSwipe(reply, 1);
+    expect((await repo.listSheets(story.id)).map((s) => [s.id, s.swipe])).toEqual([
+      ["s0", 0],
+      ["s2", 1],
+    ]);
+    await repo.deleteStory(story.id);
+    expect(await repo.listSheets(story.id)).toEqual([]);
+  });
+
 });

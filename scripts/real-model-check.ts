@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { streamChat } from "../src/core/adapters";
 import type { NarrativeCard } from "../src/core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../src/core/chronicle";
+import { nextSheet, parseSheet, sheetLines, SHEET_LABELS, type SheetLines } from "../src/core/sceneSheet";
 import { buildPrompt } from "../src/core/promptBuilder";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../src/core/shortcut";
 import { starterCharacter } from "../src/core/starter";
@@ -52,6 +53,9 @@ const persona = { id: "me", name: "Ash", description: "A sailor from the wrecked
 let currentLocationId = cards.filter((c) => c.type === "location").sort((a, b) => b.priority - a.priority)[0]!.id;
 const history: { role: "user" | "assistant"; content: string }[] = [{ role: "assistant", content: character.firstMessage }];
 const chronicle: ChronicleEntry[] = [];
+// The "Right now" sheet, as the app keeps it (SHEET=off plays without it, to compare).
+const sheetOn = process.env.SHEET !== "off";
+let sheet: SheetLines = {};
 
 const report: string[] = [
   `# Real model check`,
@@ -59,7 +63,7 @@ const report: string[] = [
   `Model **${profile.model}** via ${profile.kind} at ${profile.baseUrl}, context ${profile.contextSize}. ${new Date().toISOString()}`,
   "",
 ];
-const stats = { stopped: [] as string[], replies: 0, emptyReplies: 0, extractions: 0, parsed: 0, entries: 0, moves: [] as string[], termCards: [] as string[], seconds: 0 };
+const stats = { sheets: 0, stopped: [] as string[], replies: 0, emptyReplies: 0, extractions: 0, parsed: 0, entries: 0, moves: [] as string[], termCards: [] as string[], seconds: 0 };
 
 async function ask(turns: ChatTurn[], overrides: Partial<ConnectionProfile> = {}, json = false): Promise<string> {
   let text = "";
@@ -89,6 +93,7 @@ for (let i = 0; i < turnsToPlay; i++) {
     contextSize: profile.contextSize,
     maxTokens: profile.maxTokens,
     chronicle,
+    ...(sheetOn ? { sheet } : {}),
   });
   const started = Date.now();
   const reply = await ask(prompt.turns);
@@ -119,15 +124,23 @@ for (let i = 0; i < turnsToPlay; i++) {
     cards: cards.map((c) => ({ id: c.id, title: c.title, type: c.type, keywords: c.keywords })),
     exchanges: [{ player: text, reply }],
     known: chronicle.slice(-8).map((e, i) => ({ ref: `E${i + 1}`, summary: e.summary })),
+    ...(sheetOn ? { sheet: { lines: sheet, pins: {} } } : {}),
   };
   stats.extractions++;
   let raw = "";
   try {
-    raw = await ask(extractionTurns(ctx), { maxTokens: 500, temperature: 0.2 }, true);
+    raw = await ask(extractionTurns(ctx), { maxTokens: sheetOn ? 620 : 500, temperature: 0.2 }, true);
   } catch (err) {
     raw = `(failed: ${err instanceof Error ? err.message : String(err)})`;
   }
   const parsed = parseExtraction(raw, ctx);
+  const sheetAnswer = sheetOn ? parseSheet(raw) : null;
+  if (sheetAnswer) {
+    const next = nextSheet(sheet, sheetAnswer);
+    sheet = next.lines;
+    stats.sheets++;
+    report.push(`- Right now${next.changed.length ? ` (changed: ${next.changed.map((f) => SHEET_LABELS[f]).join(", ")})` : ""}: ${fill(sheetLines(sheet).join(" · ")) || "_(empty)_"}`);
+  } else if (sheetOn) report.push("- Right now: _no sheet in the answer; the old one stays_");
   if (!parsed) {
     report.push("Chronicle: _could not read the model's answer_", "", "```", raw.slice(0, 600), "```", "");
   } else {
@@ -171,6 +184,7 @@ const summary = [
   "",
   `- Replies: ${stats.replies}, empty: ${stats.emptyReplies}, average ${(stats.seconds / stats.replies).toFixed(1)}s`,
   `- Chronicle answers read: ${stats.parsed} of ${stats.extractions}; entries written: ${stats.entries}`,
+  `- Right now sheet: ${sheetOn ? `read in ${stats.sheets} of ${stats.extractions} answers` : "off (SHEET=off)"}`,
   `- Scene moves: ${stats.moves.length ? "" : "none"}`,
   ...stats.moves.map((m) => `  - ${m}`),
   `- Term cards: ${stats.termCards.join("; ") || "none"}`,

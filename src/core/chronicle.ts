@@ -1,6 +1,7 @@
 import { matchesKeywords } from "./keywords";
 import type { ChatTurn } from "./types";
 import { LIMITS } from "./limits";
+import { sheetForPass, sheetInstruction, type SheetLines } from "./sceneSheet";
 
 export const CHRONICLE_KINDS = ["event", "change", "relationship", "move", "revelation"] as const;
 export type ChronicleKind = (typeof CHRONICLE_KINDS)[number];
@@ -102,6 +103,13 @@ export interface ExtractionContext {
   arcs?: { title: string; now: string; next: string }[];
   /** Tracked tropes, each with what it's about and its progress so far, so the pass can update that. */
   tropes?: { title: string; about: string; progress: string }[];
+  /**
+   * The "Right now" sheet as it stands (see core/sceneSheet), with the player's
+   * pinned lines, so the pass writes the next one. None leaves the sheet out.
+   */
+  sheet?: { lines: SheetLines; pins: SheetLines };
+  /** Who the newest reply's hidden tag says is still in the scene, a hint for the sheet's "here" line. */
+  present?: string[];
 }
 
 /** The prompt for the background pass that writes chronicle entries and spots scene moves. */
@@ -119,9 +127,11 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
     'write a new entry with what is true now and set "updates" to the old entry\'s id.',
     "",
     "Reply with JSON only. Example:",
-    `{"entries":[{"summary":"Mira admitted she sold the map to the guild.","kind":"revelation","importance":2,"keywords":["map","guild"],"involves":["Mira","The Harbor Guild"]${several ? ',"at":1' : ""}}],"scene":null}`,
+    // The sheet goes first: if the rest of the answer runs on or breaks, it can still be read on its own.
+    `{${ctx.sheet ? '"now":{"time":"…","here":"…","things":"…","condition":"…","goal":"…","tension":"…"},' : ""}"entries":[{"summary":"Mira admitted she sold the map to the guild.","kind":"revelation","importance":2,"keywords":["map","guild"],"involves":["Mira","The Harbor Guild"]${several ? ',"at":1' : ""}}],"scene":null}`,
     "",
     "Fields:",
+    ...(ctx.sheet ? sheetInstruction() : []),
     `- summary: one sentence, past tense, under ${LIMITS.chronicle} characters. Use names, not "he" or "she".`,
     '- kind: one of "event", "change", "relationship", "move", "revelation".',
     "- keywords: names and objects involved. involves: titles from the known cards, if any.",
@@ -148,6 +158,7 @@ export function extractionTurns(ctx: ExtractionContext): ChatTurn[] {
     "",
     ...(ctx.arcs?.length ? ["Story arcs:", ...ctx.arcs.map((a) => `- ${a.title}. Now: ${a.now} Next beat: ${a.next}`), ""] : []),
     ...(ctx.tropes?.length ? ["Tracked tropes:", ...ctx.tropes.map((t) => `- ${t.title}: ${t.about} So far: ${t.progress || "not started"}`), ""] : []),
+    ...(ctx.sheet ? [...sheetForPass(ctx.sheet.lines, ctx.sheet.pins), ...(ctx.present?.length ? [`Still in the scene at the end, by the story's own note: ${ctx.present.join(", ")}`] : []), ""] : []),
     ...(ctx.known.length ? ["Already in the chronicle:", ...ctx.known.map((k) => `[${k.ref}] ${k.summary}`), ""] : []),
     ...(several ? ctx.exchanges.flatMap((x, i) => [`Exchange ${i + 1}:`, ...exchange(x), ""]) : [...exchange(ctx.exchanges[0] ?? { player: "", reply: "" }), ""]),
   ]

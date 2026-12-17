@@ -29,6 +29,8 @@ const DESKTOP_LIMITS = {
   item: 600,
   rule: 500,
   chronicle: 300,
+  // The "Right now" sheet (core/sceneSheet), all its lines together; sent with every reply.
+  sheet: 300,
   authorNote: 800,
 } as const;
 
@@ -61,6 +63,7 @@ const COMPACT_LIMITS: Record<LimitKey, number> = {
   item: 250,
   rule: 250,
   chronicle: 160,
+  sheet: 200,
   authorNote: 300,
 };
 

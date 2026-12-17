@@ -538,6 +538,15 @@ button.cat-toggle:focus-visible { outline: 2px solid var(--accent); outline-offs
 .chronicle li { border-left: 2px solid var(--border); padding-left: 8px; }
 .chronicle li.pinned { border-left-color: var(--accent); }
 .chronicle li.outdated p { opacity: 0.55; text-decoration: line-through; }
+.sheet-lines { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sheet-lines li { display: grid; grid-template-columns: 72px 1fr auto; align-items: start; gap: 4px; border-left: 2px solid transparent; padding-left: 6px; }
+.sheet-lines li.pinned { border-left-color: var(--accent); }
+.sheet-lines li.changed { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.sheet-label { color: var(--muted, inherit); opacity: 0.8; padding-top: 3px; }
+.sheet-changed { color: var(--ok); }
+.sheet-value { text-align: left; white-space: normal; padding: 2px 4px; min-height: 22px; }
+.sheet-input { width: 100%; font-size: 12px; }
+.sheet-pin { padding: 0 4px; font-size: 12px; }
 .recap { border-left: 2px solid var(--accent); padding-left: 8px; margin-bottom: 8px; }
 .recap p { margin: 2px 0 0; white-space: pre-wrap; }
 .recap textarea { width: 100%; }

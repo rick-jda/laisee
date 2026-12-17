@@ -13,6 +13,9 @@ on:
       turns:
         description: Turns to play (up to 12)
         default: "12"
+      sheet:
+        description: Keep the "Right now" sheet (on), or play without it to compare (off)
+        default: "on"
   pull_request:
     paths:
       - scripts/real-model-check.ts
@@ -20,6 +23,7 @@ on:
       - src/core/chronicle.ts
       - src/core/promptBuilder.ts
       - src/core/shortcut.ts
+      - src/core/sceneSheet.ts
 
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
     env:
       MODEL: ${{ inputs.model || 'llama3.2' }}
       TURNS: ${{ inputs.turns || '12' }}
+      SHEET: ${{ inputs.sheet || 'on' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

@@ -43,10 +43,11 @@ function pickedThoughts(who) {
 }
 
 const chronicle = JSON.stringify({
+  now: { time: "night, the storm still blowing", here: "the player and Mira on the harbor docks", things: "the ship's horn sounding; Mira has the tavern keys", condition: "both soaked", goal: "find out why the ship is leaving early", tension: "the dockhands won't say who paid them" },
   entries: [{ summary: "Dockhands dragged the player and Mira from the tavern to the harbor as the ship cast off.", kind: "move", importance: 2, keywords: ["harbor", "ship"], involves: ["Mira"] }],
   scene: { to: "The Harbor", cause: "story", reason: "dockhands dragged everyone to the docks", description: "Rain-slick docks where ships cast off at the horn." },
 });
-const quiet = JSON.stringify({ entries: [{ summary: "Mira told the player they were late; the others left for the harbor.", kind: "event", importance: 1, keywords: ["harbor"], involves: ["Mira"] }], scene: null });
+const quiet = JSON.stringify({ now: { time: "night, a storm outside", here: "the player and Mira in the tavern", goal: "get a room for the night" }, entries: [{ summary: "Mira told the player they were late; the others left for the harbor.", kind: "event", importance: 1, keywords: ["harbor"], involves: ["Mira"] }], scene: null });
 
 // Quick Campaign Creator: proposes cards, and writes them once the player says yes.
 const campaignCards = {

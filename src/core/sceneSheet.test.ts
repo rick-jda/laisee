@@ -5,6 +5,8 @@ import { setLimitsProfile, LIMITS } from "./limits";
 import { buildPrompt } from "./promptBuilder";
 import {
   cleanLine,
+  sheetAfterMove,
+  sheetForPass,
   effectiveSheet,
   fitSheet,
   latestSheet,
@@ -102,6 +104,29 @@ describe("pins and the sheet on show", () => {
   });
 });
 
+describe("keeping time and here fresh", () => {
+  it("offers pinned time and here to keep, and nothing to copy when only they are set", () => {
+    expect(sheetForPass({ time: "night", here: "lamp room" }, { here: "Ash hidden in the loft" })).toEqual([
+      "Current sheet:",
+      "here: Ash hidden in the loft (fixed by the player; keep it)",
+      "Earlier the time was: night (move it on if time passed).",
+    ]);
+    expect(sheetForPass({ here: "lamp room" }, {})).toEqual(["Current sheet: empty, fill in what the story has shown."]);
+  });
+
+  it("points Here at the new place after a move", () => {
+    // The real model check: Here still said the lamp room four turns after the move.
+    expect(sheetAfterMove({ time: "night", here: "The lamp room, Ash" }, "Saltmarrow village")).toEqual({ time: "night", here: "at Saltmarrow village" });
+    expect(sheetAfterMove({}, "The Anchor")).toEqual({ here: "at The Anchor" });
+  });
+
+  it("leaves Here alone when it already names the place", () => {
+    expect(sheetAfterMove({ here: "Wren and Ash in Saltmarrow Village square" }, "Saltmarrow village")).toBeNull();
+    expect(sheetAfterMove({ here: "Wren at the lamp room" }, "The lamp room")).toBeNull();
+    expect(sheetAfterMove({ here: "x" }, "  ")).toBeNull();
+  });
+});
+
 describe("the sheet in prompts", () => {
   it("asks the chronicle pass for the sheet first, with the current one and who's present", () => {
     const [system, user] = extractionTurns({
@@ -116,7 +141,10 @@ describe("the sheet in prompts", () => {
     });
     expect(system!.content).toContain('{"now":{"time":"…"');
     expect(system!.content).toContain("- now: the scene as it stands");
-    expect(user!.content).toContain("Current sheet:\ntime: dusk\nhere: Wren, Ash\ngoal: find the signaller (fixed by the player; keep it)");
+    // Time and here are written fresh, never offered to copy; the earlier time comes apart.
+    expect(user!.content).toContain("Current sheet:\ngoal: find the signaller (fixed by the player; keep it)\nEarlier the time was: dusk (move it on if time passed).");
+    expect(user!.content).not.toContain("here: Wren, Ash");
+    expect(system!.content).toContain("Always write time and here fresh");
     expect(user!.content).toContain("Still in the scene at the end, by the story's own note: Wren, Tamsin Hale");
   });
 

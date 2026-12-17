@@ -37,7 +37,7 @@ import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { actionText, faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
-import { effectiveSheet, latestSheet, nextSheet, parseSheet, parseSheetPins, cleanLine, fitSheet, sheetPinsKey, type SceneSheet, type SheetField, type SheetLines } from "../core/sceneSheet";
+import { effectiveSheet, latestSheet, nextSheet, sheetAfterMove, parseSheet, parseSheetPins, cleanLine, fitSheet, sheetPinsKey, type SceneSheet, type SheetField, type SheetLines } from "../core/sceneSheet";
 import { presentNames } from "../core/stage";
 import { stripFace } from "../core/expressions";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, imageUrlNotLocal, readImageUrl, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
@@ -1628,6 +1628,28 @@ export const useStore = create<State>((rawSet, get) => {
   }
 
   /**
+   * After a move, the sheet's Here names the new place (unless it already does,
+   * or the player pinned it). Saved as a new sheet for the message on show.
+   */
+  async function sheetFollowsMove(storyId: string, place: string) {
+    if (get().activeStoryId !== storyId || get().sheetPins.here) return;
+    const sheet = get().sheet;
+    const lines = sheetAfterMove(sheet?.lines ?? {}, place);
+    if (!lines) return;
+    const last = get().messages.at(-1);
+    const next: SceneSheet = {
+      id: newId(),
+      storyId,
+      turn: get().messages.length,
+      ...(last ? { messageId: last.id, swipe: last.activeSwipe } : {}),
+      lines,
+      changed: ["here"],
+    };
+    await (await getRepo()).saveSheet(next);
+    set({ allSheets: [...get().allSheets, next] });
+  }
+
+  /**
    * What the chronicle pass said about the plot: a tracked trope's new progress
    * is saved; an arc's next beat having happened is only offered to the
    * player, who decides with "Beat reached".
@@ -2768,6 +2790,9 @@ export const useStore = create<State>((rawSet, get) => {
         await repo.setSetting(key, JSON.stringify(noteScene(scenes, get().messages.at(-1)?.id ?? null, story.currentLocationId, fields.currentLocationId)));
         // A new location starts on its main image; only what's said from now on picks a variant.
         await arriveAt(fields.currentLocationId, Date.now());
+        // The "Right now" sheet's Here follows, so the old place isn't sent another turn.
+        const place = get().cards.find((c) => c.id === fields.currentLocationId)?.title;
+        if (place) await sheetFollowsMove(story.id, place);
         // A move is a scene boundary: the plan is redrawn for the new place.
         if (get().chatMode === "relationship") startScenePlan(story.id, "move");
       }

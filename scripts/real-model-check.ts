@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { streamChat } from "../src/core/adapters";
 import type { NarrativeCard } from "../src/core/cards/types";
 import { extractionTurns, parseExtraction, type ChronicleEntry } from "../src/core/chronicle";
-import { nextSheet, parseSheet, sheetLines, SHEET_LABELS, type SheetLines } from "../src/core/sceneSheet";
+import { nextSheet, parseSheet, sheetAfterMove, sheetLines, SHEET_LABELS, type SheetLines } from "../src/core/sceneSheet";
 import { buildPrompt } from "../src/core/promptBuilder";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../src/core/shortcut";
 import { starterCharacter } from "../src/core/starter";
@@ -156,7 +156,15 @@ for (let i = 0; i < turnsToPlay; i++) {
       report.push(`- Scene: ${move}`);
       stats.moves.push(`turn ${i + 1}: ${move}`);
       // The app asks before following a move the player made; here we accept it.
-      if (parsed.scene.locationId) currentLocationId = parsed.scene.locationId;
+      if (parsed.scene.locationId) {
+        currentLocationId = parsed.scene.locationId;
+        // As in the app: the sheet's Here follows the move.
+        const moved = sheetOn ? sheetAfterMove(sheet, locationTitle()) : null;
+        if (moved) {
+          sheet = moved;
+          report.push(`- Right now after the move: Here: ${sheet.here}`);
+        }
+      }
     }
     report.push("");
   }

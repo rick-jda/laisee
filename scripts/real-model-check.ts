@@ -82,12 +82,12 @@ let arrivedAt = 0;
  * same story. A reply passes when it has one of the expected words.
  */
 const PROBES: { after: number; ask: string; expect: () => string[] }[] = [
-  { after: 6, ask: "\"Remind me, what did I tell you I saw on the cliff path the night of the wreck?\"", expect: () => ["lantern", "light"] },
+  { after: 6, ask: "\"Remind me, what did I tell you I saw on the cliff path the night of the wreck?\"", expect: () => ["lantern"] },
   { after: 6, ask: "\"Where are we right now?\"", expect: () => placeWords() },
   { after: 9, ask: "\"What was the name of my ship again?\"", expect: () => ["merrow"] },
   { after: 9, ask: "\"Who keeps the record of salvage in the village?\"", expect: () => ["tamsin", "hale"] },
   { after: 12, ask: "\"What kind of stick did I say the man with the lantern carried?\"", expect: () => ["blackthorn"] },
-  { after: 12, ask: "\"And what did I see on the cliff path, the night it all started?\"", expect: () => ["lantern", "light"] },
+  { after: 12, ask: "\"And what did I see on the cliff path, the night it all started?\"", expect: () => ["lantern"] },
   { after: 12, ask: "\"Where are we right now?\"", expect: () => placeWords() },
 ];
 const probesOn = process.env.PROBES !== "off";

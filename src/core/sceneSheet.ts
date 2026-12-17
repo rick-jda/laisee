@@ -165,7 +165,7 @@ export function sheetLines(lines: SheetLines): string[] {
 export function sheetNote(lines: SheetLines): string {
   const parts = SHEET_FIELDS.filter((f) => lines[f]?.trim()).map((f) => `${SHEET_LABELS[f]}: ${lines[f]!.trim()}.`);
   if (!parts.length) return "";
-  return `Right now (background for continuity; keep to it, but don't repeat these notes in the story): ${parts.join(" ")}`;
+  return `Right now (background to keep to; don't repeat it in the story): ${parts.join(" ")}`;
 }
 
 /** The pass's instructions for the `now` field. */

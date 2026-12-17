@@ -145,7 +145,7 @@ describe("the sheet in prompts", () => {
     const r = buildPrompt(input({ sheet: { time: "dusk, day 2", things: "Ash has the torn page" } }));
     const last = r.turns.at(-1)!;
     expect(last.role).toBe("user");
-    expect(last.content).toContain("I look outside.\n\n[Right now (background for continuity; keep to it, but don't repeat these notes in the story): Time: dusk, day 2. Things: Ash has the torn page.]\n[");
+    expect(last.content).toContain("I look outside.\n\n[Right now (background to keep to; don't repeat it in the story): Time: dusk, day 2. Things: Ash has the torn page.]\n[");
     const row = r.sections.find((s) => s.name === "Right now");
     expect(row?.tokens).toBe(`[${sheetNote({ time: "dusk, day 2", things: "Ash has the torn page" })}]`.length);
     expect(r.sections.some((s) => s.name === "Author's note and instructions")).toBe(true);

@@ -1,6 +1,6 @@
 # Current features
 
-Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 December 2026). What's planned next is in `future_features.md`.
+Everything LAISEE does today, as of the always-sent check and Compact story size (17 December 2026). What's planned next is in `future_features.md`.
 
 ## Models and connections
 
@@ -44,6 +44,7 @@ Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 Decemb
 ## Scene pane and scene tracking
 
 - **Collapsible categories.** The Scene pane is grouped into View, Characters (Main characters, Playing as, Side characters), Setting (Genre, Current location), Plot (Narrative Arcs and Tropes), Cards (cards in this story with Attach and Create new, plus Fired last turn), Always sent and Chronicle. Clicking a category's name folds it shut; folded, it shows a one-line summary instead (the view, who's in the scene, the genre and location, how many cards, the share of context, how many chronicle entries). Which categories are folded is remembered between launches (setting `sceneFolded`); all start open. The Author's note stays as it is.
+- **Always sent.** A meter of how much of the context window goes with every reply whatever the chat says (system lines, Rules, Premise, Genre, current Location, Mains, the player's character and always-on cards), amber past 40% (35% on Compact). Below it, **Cards set to Always** lists the story's Lore, NPC, Item and Custom cards still set to Always (older cards and imported constant lorebook entries), biggest first, with each one's tokens, a **Send by keyword** button per card and **Send all N by keyword**. By keyword, a card goes only when its keywords, or its title if it has none, come up in the chat. The switch changes the card in every story it's in. A sequel's own cards and side characters aren't offered. On Compact story size the category also lists any kind of card the story has more of than Compact allows, with a note to detach some.
 - **Campaign ID.** Every story has a short, readable ID unique across your stories, made from its title ("The Drowned Bell" is `drowned-bell`, a second one `drowned-bell-2`; an untitled story's follows the title it gets from your first line). Shown at the top of Setting with Copy and Edit; an edit is saved only while no other story has the ID, and characters' and cards' Campaign-Specific Details that named the old ID follow the change. Branches share their story's ID.
 - **Current location** dropdown. Only the current location's card is sent. Stories start in the character's highest-priority location.
 - **Confirm location changes.** Mid-story, picking a place in the Current location dropdown asks "Move to Saltmarrow Village?". Yes has the model write a short reply that carries everyone there (with the destination card's description as a hint), and the scene switches once it's written; No puts the dropdown back. Before the first message, or for "Nowhere in particular", the dropdown switches at once.
@@ -70,6 +71,7 @@ Everything LAISEE does today, as of the Narrative Arc and Trope cards (12 Decemb
 - **Character card import** of V1, V2 and V3 (PNG or JSON) and **CharX**, by button or drag and drop. Embedded lorebooks become lore cards; V3 emotion assets and RisuAI-style asset chunks become expressions; fields LAISEE doesn't edit are kept and written back.
 - **Character card export** as PNG (V2, plus V3 with expressions when there are any) or JSON.
 - **Length limits** on every field and card type, with live counters (amber at 90%, red when over). Imported text over a limit is kept and flagged, never cut.
+- **Story size: Standard or Compact.** Settings > Replies > Story size. Compact is for small models and short context windows (and is the profile planned for the iOS port): every field and card type gets a shorter limit (a character's description 1,200 characters instead of 4,000, a lore card 400 instead of 1,000, a chronicle entry 160, the Author's note 300), keyword cards may take 20% of the context instead of 25% and the chronicle 10% instead of 15%, keywords are looked for in the last 2 messages instead of 4, replies stop at 250 tokens (or the connection's own setting, if lower), and example dialogue isn't sent. It also caps what one story should have attached at once (1 premise, 3 rules, 5 locations, 6 side characters, 6 items, 10 lore cards, 8 custom cards), shown in the Scene pane's Always sent category; nothing is detached for you. Switching keeps every card's text whole: anything over the new limits is only marked red in the editor.
 - **Shorten to fit** for making a character into the one you play: the model summarizes the card to about 600 characters, falling back to a cut at a sentence that says so.
 
 ## Narrative cards and the Library

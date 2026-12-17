@@ -62,6 +62,8 @@ export interface PromptInput {
   recap?: Pick<Recap, "text" | "uptoTurn"> | null;
   /** Most of the context that recalled chronicle entries may take. */
   chronicleShare?: number;
+  /** Send characters' example dialogue (when it fits); false leaves it out. Default true. */
+  exampleDialogue?: boolean;
   /** The player's tone override; empty is Auto and adds nothing. */
   tone?: string;
   /** Moods the player set, by character or NPC card id; missing is Auto. */
@@ -115,6 +117,8 @@ export interface PromptInput {
 export interface PromptSection {
   name: string;
   tokens: number;
+  /** The card this section is, for always-sent Lore, NPC, Item and Custom cards. */
+  cardId?: string;
 }
 
 export interface BuiltPrompt {
@@ -210,11 +214,11 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   };
   const sections: PromptSection[] = [];
   const blocks: string[] = [];
-  const add = (name: string, text: string) => {
+  const add = (name: string, text: string, cardId?: string) => {
     const t = fill(text);
     if (!t) return;
     blocks.push(t);
-    sections.push({ name, tokens: count(t) });
+    sections.push({ name, tokens: count(t), ...(cardId ? { cardId } : {}) });
   };
 
   // Impersonate: the model writes the player's turn, so it gets the player's role in place of the
@@ -298,7 +302,7 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // A sequel's own cards go first, in story order: what happened, where everyone stands, what's still open.
   const partOrder = (c: NarrativeCard) => (c.sequelPart ? ["recap", "relationships", "threads"].indexOf(c.sequelPart) : 3);
   for (const c of cards.filter((c) => c.activation === "always" && ALWAYS_SENT_TYPES.has(c.type)).sort((a, b) => partOrder(a) - partOrder(b))) {
-    add(`${c.title}`, cardText(c));
+    add(`${c.title}`, cardText(c), c.id);
     sentNpcIds.push(c.id);
     if (npcMood(c)) overrides.push(fill(npcMood(c)));
   }
@@ -397,8 +401,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // <START> lines only separate example chats in the card format; the model doesn't need them.
   const cleanExamples = (m: Character | null) => (m?.exampleDialogue ?? "").replace(/^\s*<START>\s*$/gim, "").replace(/\n{3,}/g, "\n\n").trim();
   // Example dialogue shows how the character speaks; impersonating, it would only pull the model into their voice.
-  const exampleText = several || imp ? "" : cleanExamples(ch);
-  const examples = imp ? "" : several
+  const noExamples = imp || input.exampleDialogue === false;
+  const exampleText = several || noExamples ? "" : cleanExamples(ch);
+  const examples = noExamples ? "" : several
     ? mains
         .filter((m) => cleanExamples(m))
         .map((m) => fill(`## Example dialogue: ${m.name}\n${own(m, cleanExamples(m))}`))

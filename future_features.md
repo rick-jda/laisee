@@ -11,7 +11,6 @@ Features still to build, to revisit in later builds. Everything already built is
 - **Group chat follow-ups.** A story can already hold several Main characters with no lead, plus side characters. Still to come:
   - **Turn order.** Let the player choose who answers next, or have the Mains take turns in separate replies instead of one shared reply.
   - **Narrator alongside characters.** Let the built-in Narrator join a story that has Main characters, to describe the world and voice passing people, while the character cards speak for themselves. Today adding a Main to a Narrator story replaces the Narrator.
-- **Always-sent check.** Keyword-first sending is built for new cards. Still to come: a line in the Scene pane or Inspect prompt saying how many tokens the always-sent cards of the open story take, with a one-click "Send by keyword" for Lore, NPC, Item and Custom cards still set to Always (older cards and imported lorebooks keep their setting today).
 - **Recursive lore triggers.** Let a fired card's text trigger further cards.
 - **Chronicle follow-ups.** A full rewrite of the recap from every entry (today it's extended from the previous one), a catch-up pass when swiping to an older reply version the chronicle never read, and re-reading the reply after an edited player message.
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
@@ -138,7 +137,7 @@ An iPhone and iPad build, still fully on-device.
 
 - **Shell.** Tauri 2's iOS target, so the TypeScript core, prompt builder, chronicle and cards are shared with desktop.
 - **Models.** A small Swift bridge to Apple's Foundation Models framework (the on-device Apple Intelligence model). Its context is about 4,000 tokens, prompt and reply included, and its safety guardrails can't be turned off, so some roleplay will be refused. As a second backend, offer a bundled open model run through llama.cpp or MLX for players who want fewer limits and have the storage and memory for it.
-- **Mobile profile.** A compact limits profile, picked automatically on iOS (and selectable on desktop for small local models). The core already sizes stories through a `LimitsProfile` in `src/core/limits.ts`, so this is a second profile plus the caps below. Starting figures, to tune against real play:
+- **Mobile profile.** Built on desktop as the Compact story size (Settings > Replies, `COMPACT_PROFILE` in `src/core/limits.ts`, with the limits, shares, scan depth, reply cap, no example dialogue and the caps below; see current_features.md). Still to come on iOS: pick it automatically there. The figures, to tune against real play:
 
 | Setting | Desktop | Mobile |
 |---|---|---|
@@ -161,8 +160,8 @@ An iPhone and iPad build, still fully on-device.
 
   Limits are in characters unless noted.
 
-- **Caps per story** (mobile only): 1 premise, 3 rules, 5 locations, 6 side characters, 6 items, 10 lore cards and 8 custom cards attached at once. Cards beyond a cap stay in the library; the scene panel says which to detach. `<<term>>` cards count toward the custom cap.
-- **Background passes.** Chronicle updates every 3 replies by default, keyword scanning looks at the last 2 messages instead of 4, and scene tracking rides on the same pass.
+- **Caps per story** (Compact only): 1 premise, 3 rules, 5 locations, 6 side characters, 6 items, 10 lore cards and 8 custom cards attached at once. Built as a warning in the Scene pane; nothing is detached. `<<term>>` cards count toward the custom cap.
+- **Background passes.** Keyword scanning on the last 2 messages is built into Compact. Still to come: chronicle updates every 3 replies by default on iOS (the Scene pane offers every 1, 2 or 5 today), and scene tracking riding on the same pass.
 - **Importing desktop cards.** A card over the mobile limit is kept whole but flagged, with a "Shorten to fit" button that asks the model for a summary within the limit. Nothing is cut silently.
 - **Vertical mode.** A portrait layout for the VN and RPG views on iPhone (and narrow windows on desktop): the location picture on top and the text box below, with room for one figure on stage. In RPG mode, other speakers show as the speaker head icon beside the text (built; see current_features.md).
 - **Sync.** Moving stories between Mac and iPhone via the JSON story export first; iCloud sync later.

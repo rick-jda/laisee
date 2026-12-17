@@ -35,13 +35,45 @@ const DESKTOP_LIMITS = {
 export type LimitKey = keyof typeof DESKTOP_LIMITS;
 
 /**
+ * Compact limits for small models and small context windows: small local
+ * models on desktop now, and the planned iOS port later. Starting figures from
+ * future_features.md, to tune against real play.
+ */
+const COMPACT_LIMITS: Record<LimitKey, number> = {
+  "character.description": 1200,
+  "character.personality": 400,
+  "character.scenario": 600,
+  "character.systemPrompt": 600,
+  "character.firstMessage": 1200,
+  "character.exampleDialogue": 800,
+  "character.postHistoryInstructions": 300,
+  "character.side": 500,
+  "character.campaignDetails": 500,
+  persona: 500,
+  premise: 800,
+  genre: 400,
+  arc: 300,
+  trope: 400,
+  npc: 500,
+  location: 500,
+  lore: 400,
+  custom: 400,
+  item: 250,
+  rule: 250,
+  chronicle: 160,
+  authorNote: 300,
+};
+
+/** What a story may have attached at once under a profile; none is no cap. */
+export type StoryCaps = Partial<Record<"premise" | "rule" | "location" | "side" | "item" | "lore" | "custom", number>>;
+
+/**
  * Everything that sizes a story for a platform: per-field limits and how the
- * context window is shared out. Desktop is the only profile today; a compact
- * profile for small context windows (the planned iOS port) would be another
- * value of this type. See future_features.md.
+ * context window is shared out. Standard is the desktop default; Compact is
+ * for small models (picked in Settings, and the default for the iOS port).
  */
 export interface LimitsProfile {
-  name: string;
+  name: LimitsProfileName;
   limits: Record<LimitKey, number>;
   /** Most of the context that keyword-triggered cards may take. */
   triggeredShare: number;
@@ -49,18 +81,67 @@ export interface LimitsProfile {
   chronicleShare: number;
   /** Share of the context that always-sent material may use before the app warns. */
   alwaysOnWarningShare: number;
+  /** How many recent messages are searched for keywords. */
+  scanDepth: number;
+  /** Most tokens a reply may take, below the connection's own setting; none keeps the connection's. */
+  replyCap?: number;
+  /** Whether characters' example dialogue is sent. */
+  exampleDialogue: boolean;
+  /** Most cards of each kind attached to one story; the Scene pane says which to detach. */
+  caps: StoryCaps;
 }
 
+export const LIMITS_PROFILE_NAMES = ["standard", "compact"] as const;
+export type LimitsProfileName = (typeof LIMITS_PROFILE_NAMES)[number];
+
 export const DESKTOP_PROFILE: LimitsProfile = {
-  name: "desktop",
+  name: "standard",
   limits: DESKTOP_LIMITS,
   triggeredShare: 0.25,
   chronicleShare: 0.15,
   alwaysOnWarningShare: 0.4,
+  scanDepth: 4,
+  exampleDialogue: true,
+  caps: {},
 };
 
-/** The active profile's limits. */
-export const LIMITS = DESKTOP_PROFILE.limits;
+export const COMPACT_PROFILE: LimitsProfile = {
+  name: "compact",
+  limits: COMPACT_LIMITS,
+  triggeredShare: 0.2,
+  chronicleShare: 0.1,
+  alwaysOnWarningShare: 0.35,
+  scanDepth: 2,
+  replyCap: 250,
+  exampleDialogue: false,
+  caps: { premise: 1, rule: 3, location: 5, side: 6, item: 6, lore: 10, custom: 8 },
+};
+
+export const LIMITS_PROFILES: Record<LimitsProfileName, LimitsProfile> = { standard: DESKTOP_PROFILE, compact: COMPACT_PROFILE };
+
+let active: LimitsProfile = DESKTOP_PROFILE;
+
+/**
+ * The active profile's limits. One object whose values follow the active
+ * profile, so code that reads `LIMITS.x` when it runs gets the current figure.
+ */
+export const LIMITS: Record<LimitKey, number> = { ...DESKTOP_LIMITS };
+
+/** The profile in use now. */
+export function limitsProfile(): LimitsProfile {
+  return active;
+}
+
+/** Switch profiles: limits read from now on are the new profile's. */
+export function setLimitsProfile(name: LimitsProfileName): void {
+  active = LIMITS_PROFILES[name] ?? DESKTOP_PROFILE;
+  Object.assign(LIMITS, active.limits);
+}
+
+/** The reply length to ask for: the connection's, cut to the profile's cap. */
+export function replyTokens(maxTokens: number, profile: LimitsProfile = active): number {
+  return profile.replyCap ? Math.min(maxTokens, profile.replyCap) : maxTokens;
+}
 
 export type LimitState = "ok" | "near" | "over";
 
@@ -72,5 +153,33 @@ export function limitState(text: string, key: LimitKey): LimitState {
   return "ok";
 }
 
-/** Share of the context window that always-sent material may use before the app warns. */
-export const ALWAYS_ON_WARNING_SHARE = DESKTOP_PROFILE.alwaysOnWarningShare;
+const CAP_LABELS: Record<keyof StoryCaps, [string, string]> = {
+  premise: ["premise", "premises"],
+  rule: ["rule", "rules"],
+  location: ["location", "locations"],
+  side: ["side character", "side characters"],
+  item: ["item", "items"],
+  lore: ["lore card", "lore cards"],
+  custom: ["custom card", "custom cards"],
+};
+
+export interface CapOver {
+  kind: keyof StoryCaps;
+  count: number;
+  cap: number;
+  /** "8 lore cards attached; Compact allows 6." */
+  text: string;
+}
+
+/** The kinds of card a story has more of than the profile allows. */
+export function overCaps(counts: Partial<Record<keyof StoryCaps, number>>, profile: LimitsProfile = active): CapOver[] {
+  const out: CapOver[] = [];
+  for (const kind of Object.keys(CAP_LABELS) as (keyof StoryCaps)[]) {
+    const cap = profile.caps[kind];
+    const count = counts[kind] ?? 0;
+    if (cap === undefined || count <= cap) continue;
+    const [one, many] = CAP_LABELS[kind];
+    out.push({ kind, count, cap, text: `${count} ${count === 1 ? one : many} attached; ${cap} allowed.` });
+  }
+  return out;
+}

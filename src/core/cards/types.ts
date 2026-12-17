@@ -110,6 +110,17 @@ export const ACTIVATION_INFO: Record<Activation, string> = {
   off: "Off",
 };
 
+/**
+ * Card types sent every reply when set to Always that read just as well by
+ * keyword: the always-sent check offers to switch them (see the Scene pane).
+ */
+export const KEYWORD_SWITCHABLE: ReadonlySet<CardType> = new Set<CardType>(["lore", "npc", "item", "custom"]);
+
+/** A stored card set to Always that could be sent by keyword instead; a sequel's own cards stay always-sent. */
+export function canSendByKeyword(c: NarrativeCard): boolean {
+  return !c.cast && !c.castMain && !c.sequelPart && c.activation === "always" && KEYWORD_SWITCHABLE.has(c.type);
+}
+
 /** How a card can be switched on: a genre is only ever the story's current genre or off; "current" is for locations and genres. */
 export function activationsFor(type: CardType): Activation[] {
   if (type === "genre") return ["current", "off"];

@@ -1,6 +1,7 @@
 import type { Character, NarrativeCard, Persona } from "./cards/types";
 import type { ChronicleEntry } from "./chronicle";
 import { fillMacros } from "./macros";
+import { isEmptySheet, sheetLines, type SheetLines } from "./sceneSheet";
 import { visibleText } from "./thoughts";
 
 /** What a story export needs; shaped like the app's own records. */
@@ -19,6 +20,8 @@ export interface StoryExportInput {
   chronicle: ChronicleEntry[];
   /** The branch's running recap of older events, if one was written. */
   recap?: string | null;
+  /** The branch's "Right now" sheet, pinned lines included. */
+  sheet?: SheetLines | null;
   cards: NarrativeCard[];
   character: Character | null;
   persona: Persona | null;
@@ -43,6 +46,7 @@ export function storyToMarkdown(input: StoryExportInput): string {
     lines.push(`**${m.role === "user" ? user : char}:**`, "", ...(pictures ? [pictures, ""] : []), ...(text ? [fill(text), ""] : []));
   }
   if (input.recap?.trim()) lines.push("---", "", "## Story so far", "", fill(input.recap.trim()), "");
+  if (!isEmptySheet(input.sheet)) lines.push("---", "", "## Right now", "", ...sheetLines(input.sheet!).map((l) => `- ${fill(l)}`), "");
   if (input.chronicle.length) {
     lines.push("---", "", "## Chronicle", "");
     for (const e of [...input.chronicle].sort((a, b) => a.turn - b.turn)) lines.push(`- Turn ${e.turn}: ${fill(e.summary)}`);
@@ -94,6 +98,7 @@ export function storyToJson(input: StoryExportInput): string {
         involves: cardIds.map((id) => input.cards.find((c) => c.id === id)?.title).filter(Boolean),
       })),
       ...(input.recap?.trim() ? { recap: input.recap.trim() } : {}),
+      ...(!isEmptySheet(input.sheet) ? { rightNow: input.sheet } : {}),
       cards: input.cards.map(({ type, title, content, activation, keywords, priority, beats, targets, track }) => ({
         type,
         title,

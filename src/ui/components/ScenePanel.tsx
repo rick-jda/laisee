@@ -20,6 +20,7 @@ import { PlotPanel } from "./PlotPanel";
 import { arcPosition } from "../../core/plot";
 import { LIMITS, limitsProfile, overCaps } from "../../core/limits";
 import { useStore } from "../store";
+import { effectiveSheet, SHEET_FIELDS, SHEET_HINTS, SHEET_LABELS, sheetFieldLimit, type SheetField } from "../../core/sceneSheet";
 
 /** The story's scene: who's playing, where, which cards shape replies, and how much room they take. */
 export function ScenePanel({ onHide }: { onHide: () => void }) {
@@ -34,6 +35,8 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const characters = useStore((s) => s.characters);
   const chronicle = useStore((s) => s.chronicle);
   const chronicleEvery = useStore((s) => s.chronicleEvery);
+  const sheet = useStore((s) => s.sheet);
+  const sheetPins = useStore((s) => s.sheetPins);
   const busy = useStore((s) => s.busy);
   const chronicleNote = useStore((s) => s.chronicleNote);
   const outdated = useMemo(() => outdatedIds(chronicle), [chronicle]);
@@ -162,6 +165,9 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   const cardsSummary = attachedCards.length === 1 ? "1 attached" : `${attachedCards.length} attached`;
   const live = chronicle.filter((e) => !outdated.has(e.id)).length;
   const chronicleSummary = !chronicleEvery ? "Off" : live === 1 ? "1 entry" : `${live} entries`;
+  const sheetShown = effectiveSheet(sheet?.lines, sheetPins);
+  const sheetCount = SHEET_FIELDS.filter((f) => sheetShown[f]).length;
+  const sheetSummary = sheetCount ? [sheetShown.time, sheetShown.here].filter(Boolean).join(" · ") || `${sheetCount} line${sheetCount === 1 ? "" : "s"}` : "Empty";
 
   return (
     <aside className="scene" aria-label="Scene">
@@ -438,6 +444,10 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         </div>
       </Category>
 
+      <Category id="rightNow" title="Right now" summary={sheetSummary}>
+        <SheetBox />
+      </Category>
+
       <Category id="plot" title="Plot" summary={plotSummary}>
         <PlotPanel />
       </Category>
@@ -696,6 +706,98 @@ function RecapBox() {
         <p className="muted small">Once older events scroll out of the model&apos;s view, they&apos;re condensed into a short recap here. It&apos;s sent only while older messages are out of the model&apos;s view, so it costs nothing until then.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * The "Right now" sheet (core/sceneSheet): short notes on the scene as it
+ * stands, rewritten by the chronicle pass and sent with every reply. Each line
+ * can be edited, and pinned so the pass keeps it; lines the last pass changed
+ * are marked so a wrong one is easy to spot.
+ */
+function SheetBox() {
+  const sheet = useStore((s) => s.sheet);
+  const pins = useStore((s) => s.sheetPins);
+  const chronicleEvery = useStore((s) => s.chronicleEvery);
+  const lastPrompt = useStore((s) => s.lastPrompt);
+  const shown = effectiveSheet(sheet?.lines, pins);
+  const sent = lastPrompt?.sections.find((x) => x.name === "Right now");
+  const empty = SHEET_FIELDS.every((f) => !shown[f]);
+  return (
+    <div className="sheet">
+      <p className="muted small">
+        {empty
+          ? chronicleEvery
+            ? "Notes on the scene as it stands (the time, who's here, who holds what) appear here once the chronicle has read a reply. They go with every reply so the model keeps track. You can write them yourself too."
+            : "The chronicle is off, so these notes aren't kept up to date. You can still write them, and they go with every reply."
+          : sent
+            ? `Sent with the last reply (about ${sent.tokens} tokens). Pin a line to keep it as it is.`
+            : "Sent with every reply. Pin a line to keep it as it is."}
+      </p>
+      <ul className="sheet-lines">
+        {SHEET_FIELDS.map((f) => (
+          <SheetRow key={f} field={f} value={shown[f] ?? ""} pinned={Boolean(pins[f])} changed={!pins[f] && Boolean(sheet?.changed.includes(f))} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SheetRow({ field, value, pinned, changed }: { field: SheetField; value: string; pinned: boolean; changed: boolean }) {
+  const { saveSheetLine, toggleSheetPin } = useStore.getState();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value);
+  useEffect(() => {
+    if (!editing) setText(value);
+  }, [value, editing]);
+  const label = SHEET_LABELS[field];
+  return (
+    <li className={[pinned ? "pinned" : "", changed ? "changed" : ""].filter(Boolean).join(" ")}>
+      <span className="sheet-label small" title={SHEET_HINTS[field]}>
+        {label}
+        {changed && (
+          <span className="sheet-changed" title="The last chronicle pass changed this line">
+            {" "}•
+          </span>
+        )}
+      </span>
+      {editing ? (
+        <input
+          autoFocus
+          className="sheet-input"
+          aria-label={label}
+          value={text}
+          maxLength={sheetFieldLimit()}
+          placeholder={SHEET_HINTS[field]}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              setText(value);
+              setEditing(false);
+            }
+          }}
+          onBlur={() => {
+            setEditing(false);
+            if (text.trim() !== value) void saveSheetLine(field, text);
+          }}
+        />
+      ) : (
+        <button className="ghost sheet-value small" title={`Edit ${label.toLowerCase()}`} onClick={() => setEditing(true)}>
+          {value || <span className="muted">{SHEET_HINTS[field]}</span>}
+        </button>
+      )}
+      <button
+        className="ghost sheet-pin"
+        title={pinned ? "Unpin: let the chronicle update this line again" : value ? "Pin: keep this line as it is" : "Write something to pin it"}
+        aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
+        aria-pressed={pinned}
+        disabled={!pinned && !value}
+        onClick={() => void toggleSheetPin(field)}
+      >
+        {pinned ? "★" : "☆"}
+      </button>
+    </li>
   );
 }
 

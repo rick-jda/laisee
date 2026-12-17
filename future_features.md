@@ -26,6 +26,7 @@ Features still to build, to revisit in later builds. Everything already built is
   - Open question: what the probability is measured per (each reply, each scene, or each arrival at a location), and whether a cooldown keeps two events from landing back to back.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
+- **"Right now" sheet follow-ups.** The sheet is built. Still to come: an on/off switch per story; the sheet in the chat and VN views as a glanceable strip; RPG choices and Create sequel reading from it; and, once the Real model check shows how well small models keep it, pairing it with the recent-message cap above so a 4K-context story can send only the last two or three messages.
 - **Create sequel follow-ups.** Create sequel is built: a new story with its own campaign ID, sequel-only Campaign-Specific Details written from the original and reviewed by the player, its own "Previously on…", Relationships and Open threads cards, and Sequel to / Continued in links, and the sequel can be planned in Lacy's chat. Still to come:
   - **Time skip.** A choice of "right after", "weeks later" or "years later" that the details and opening follow.
   - **Linked saga.** Chains of three or more stories kept in order, with the whole chain reachable from any part.

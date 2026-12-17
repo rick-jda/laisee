@@ -25,6 +25,7 @@ import { impersonateOverride, impersonateSystem } from "./impersonate";
 import { effectiveMainPov, mainPovLocked, povSection, userPov, type MainPov } from "./pov";
 import { relationshipInstruction, type RelationshipHeat } from "./relationship";
 import { arcPosition, arcSection, filledBeats, lightTropes, tropeMode, tropeSection, type PlotState, type TropeMode } from "./plot";
+import { sheetNote, type SheetLines } from "./sceneSheet";
 import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
@@ -62,6 +63,12 @@ export interface PromptInput {
   recap?: Pick<Recap, "text" | "uptoTurn"> | null;
   /** Most of the context that recalled chronicle entries may take. */
   chronicleShare?: number;
+  /**
+   * The "Right now" sheet on this branch, pinned lines included (see
+   * core/sceneSheet). It goes last, with the newest message, so the model reads
+   * what's true now right before it writes.
+   */
+  sheet?: SheetLines | null;
   /** Send characters' example dialogue (when it fits); false leaves it out. Default true. */
   exampleDialogue?: boolean;
   /** The player's tone override; empty is Auto and adds nothing. */
@@ -393,7 +400,10 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     .map(fill)
     .filter(Boolean);
   // Impersonating, the cue is the only note: the Author's note waits for the reply it was written for.
-  const noteText = imp ? `\n\n${fill(input.impersonate!)}` : notes.length ? `\n\n[${notes.join(" ")}]` : "";
+  // The "Right now" sheet comes first among the notes, in brackets of its own; impersonating, the cue stays alone.
+  const sheetText = !imp && input.sheet ? fill(sheetNote(input.sheet)) : "";
+  const noteParts = [sheetText && `[${sheetText}]`, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean);
+  const noteText = imp ? `\n\n${fill(input.impersonate!)}` : noteParts.length ? `\n\n${noteParts.join("\n")}` : "";
   const overrideText = imp ? fill(impersonateOverride(playerPov)) : "";
   const noteTokens = (noteText ? count(noteText) : 0) + (overrideText ? count(overrideText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens + relationshipTokens;
 
@@ -487,7 +497,13 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   }
   if (overrideText) blocks.push(overrideText);
   if (imp) sections.push({ name: "Impersonate", tokens: noteTokens });
-  else if (noteText) sections.push({ name: "Author's note and instructions", tokens: noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens });
+  else if (noteText) {
+    // The sheet has a row of its own, so Inspect prompt shows what it costs.
+    const sheetTokens = sheetText ? count(`[${sheetText}]`) : 0;
+    if (sheetTokens) sections.push({ name: "Right now", tokens: sheetTokens });
+    const rest = noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens - sheetTokens;
+    if (notes.length) sections.push({ name: "Author's note and instructions", tokens: rest });
+  }
 
   const turns = shapeTurns(blocks.join("\n\n"), kept, noteText, imp);
   return {

@@ -37,6 +37,9 @@ import type { ConnectionProfile } from "../core/types";
 import { DEFAULT_MOODS } from "../core/mood";
 import { actionText, faceTag, withFace } from "../core/expressions";
 import { parseSceneLook, sceneLookKey, type SceneLook } from "../core/locationImages";
+import { effectiveSheet, latestSheet, nextSheet, parseSheet, parseSheetPins, cleanLine, fitSheet, sheetPinsKey, type SceneSheet, type SheetField, type SheetLines } from "../core/sceneSheet";
+import { presentNames } from "../core/stage";
+import { stripFace } from "../core/expressions";
 import { DEFAULT_IMAGE_STYLE, DEFAULT_IMAGE_URL, imageUrlNotLocal, readImageUrl, cleanLook, fallbackLook, generateImage, lookKey, lookTurns, parseLook, testImageServer, type ImageLook, type ImageRequest, type ImageServerInfo } from "../core/imageGen";
 import { effectiveFocus, isPlayersThought, namesMatch, parseThoughtsAnswer, splitReply, stripReasoning, THOUGHTS_EXTRA_TOKENS, thoughtsTurns, withThought, continuedReply } from "../core/thoughts";
 import { messageForms, messageMood, messageText, newId, rawMessageText, type Message, type Story } from "../db/repo";
@@ -259,6 +262,12 @@ interface State {
   allRecaps: Recap[];
   /** The open branch's newest recap: older events condensed, sent only once older messages fall out of the window. */
   recap: Recap | null;
+  /** Every "Right now" sheet of the open story, on every branch (see core/sceneSheet). */
+  allSheets: SceneSheet[];
+  /** The sheet for the reply version on show: the newest on the open branch. */
+  sheet: SceneSheet | null;
+  /** Lines the player pinned for the open story; they win over the sheet and the pass keeps them. */
+  sheetPins: SheetLines;
   /** Reply versions the chronicle has read (core/chronicle readKey). */
   chronicleReads: string[];
   /** Background work in progress, shown quietly in the scene panel. */
@@ -518,6 +527,10 @@ interface State {
   saveRecapText(text: string): Promise<void>;
   /** Folds what has scrolled out of view into the recap now, without waiting for enough to pile up. */
   refreshRecap(): Promise<void>;
+  /** The player's own wording of one "Right now" line; on a pinned line, the pin changes. Empty clears it. */
+  saveSheetLine(field: SheetField, text: string): Promise<void>;
+  /** Pins a line as it reads now (the pass then keeps it), or unpins it. */
+  toggleSheetPin(field: SheetField): Promise<void>;
   stop(): void;
   /** Theater: start or pause the auto-play (the stage's own toggle). */
   toggleTheater(): void;
@@ -717,6 +730,9 @@ export const useStore = create<State>((rawSet, get) => {
     }
     if ((patch.messages || patch.allRecaps) && !("recap" in patch)) {
       patch = { ...patch, recap: recapAlong(patch.allRecaps ?? get().allRecaps, patch.messages ?? get().messages) };
+    }
+    if ((patch.messages || patch.allSheets) && !("sheet" in patch)) {
+      patch = { ...patch, sheet: latestSheet(chronicleAlong(patch.allSheets ?? get().allSheets, patch.messages ?? get().messages)) };
     }
     rawSet(patch);
   };
@@ -1538,20 +1554,29 @@ export const useStore = create<State>((rawSet, get) => {
         return p.current && p.next && !p.hold ? [{ title: a.title.trim(), now: p.current.text.trim(), next: p.next.text.trim() }] : [];
       }),
       tropes: trackedTropes.map((t) => ({ title: t.title.trim(), about: tropeGist(t.content, 160), progress: story.plot.tropes?.[t.id]?.progress ?? "" })),
+      // The "Right now" sheet as it stands, so the pass writes the next one (see core/sceneSheet).
+      sheet: { lines: get().sheet?.lines ?? {}, pins: get().sheetPins },
+      present: presentNames(stripFace(rawMessageText(batch.at(-1)!.m)).face) ?? undefined,
     };
     // A failed pass is skipped and noted, never retried in a loop: its replies stay
     // unread, and the next pass picks them up.
     let parsed: ReturnType<typeof parseExtraction> = null;
+    let sheetAnswer: SheetLines | null = null;
     let problem = "";
     try {
       const plotRoom = (ctx.arcs.length ? 40 : 0) + 60 * ctx.tropes.length;
-      parsed = parseExtraction(await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1) + plotRoom, 0.2, true), ctx);
+      const sheetRoom = 120;
+      const answer = await backgroundCall(extractionTurns(ctx), 500 + 150 * (batch.length - 1) + plotRoom + sheetRoom, 0.2, true);
+      parsed = parseExtraction(answer, ctx);
+      // The sheet is read on its own, so it's kept even when the rest of the answer is broken.
+      sheetAnswer = parseSheet(answer);
       if (!parsed) problem = "the model's answer wasn't in the expected format";
     } catch (err) {
       problem = describe(err);
     }
     if (get().activeStoryId !== story.id) return;
     set({ chronicleNote: parsed ? null : `Skipped ${batch.length > 1 ? `${batch.length} replies` : "the last reply"}: ${problem}.` });
+    if (sheetAnswer) await saveSheetFromPass(story.id, batch.at(-1)!, sheetAnswer, ctx.sheet.lines);
     if (!parsed) return;
 
     const repo = await getRepo();
@@ -1578,6 +1603,28 @@ export const useStore = create<State>((rawSet, get) => {
     // Where the scene is now only follows from the newest reply.
     if (parsed.scene && batch.at(-1)!.m.id === get().messages.at(-1)?.id) await moveScene(parsed.scene);
     await updateRecap();
+  }
+
+  /**
+   * Saves the sheet the pass wrote, tied to the newest reply version it read.
+   * Lines it left blank keep what they said; pinned lines aren't stored here
+   * (they're the story's own and always win).
+   */
+  async function saveSheetFromPass(storyId: string, newest: { m: Message; i: number }, answer: SheetLines, previous: SheetLines) {
+    const { lines, changed } = nextSheet(previous, answer);
+    // Pinned lines don't count as changed: the player's version is what shows.
+    const pins = get().sheetPins;
+    const next: SceneSheet = {
+      id: newId(),
+      storyId,
+      turn: newest.i + 1,
+      messageId: newest.m.id,
+      swipe: newest.m.activeSwipe,
+      lines,
+      changed: changed.filter((f) => !pins[f]),
+    };
+    await (await getRepo()).saveSheet(next);
+    if (get().activeStoryId === storyId) set({ allSheets: [...get().allSheets, next] });
   }
 
   /**
@@ -2050,6 +2097,9 @@ export const useStore = create<State>((rawSet, get) => {
     allChronicle: [],
     allRecaps: [],
     recap: null,
+    allSheets: [],
+    sheet: null,
+    sheetPins: {},
     chronicleReads: [],
     sceneLook: null,
     chronicleEvery: 1,
@@ -2471,6 +2521,7 @@ export const useStore = create<State>((rawSet, get) => {
           messages,
           chronicle,
           recap: recap?.text ?? null,
+          sheet: effectiveSheet(get().sheet?.lines, get().sheetPins),
           cards: cards.filter((c) => storyCardIds.includes(c.id)),
           character: storyCharacter(story.characterId, characters),
           persona: personas.find((p) => p.id === story.personaId) ?? null,
@@ -2662,7 +2713,13 @@ export const useStore = create<State>((rawSet, get) => {
       if (empty.length) allMessages = await repo.listMessages(id);
       // The branch the player was last on (see core/branches).
       const messages = activePath(allMessages, (await repo.getSetting(branchKey(id))) || null);
-      const [allChronicle, allRecaps, chronicleReads] = await Promise.all([repo.listChronicle(id), repo.listRecaps(id), repo.listChronicleReads(id)]);
+      const [allChronicle, allRecaps, chronicleReads, allSheets, pinsRaw] = await Promise.all([
+        repo.listChronicle(id),
+        repo.listRecaps(id),
+        repo.listChronicleReads(id),
+        repo.listSheets(id),
+        repo.getSetting(sheetPinsKey(id)),
+      ]);
       const sceneLook = parseSceneLook(await repo.getSetting(sceneLookKey(id)));
       // The old story's side characters go before the new story's ids are in.
       syncCast({ activeStoryId: null, cast: [] });
@@ -2677,6 +2734,9 @@ export const useStore = create<State>((rawSet, get) => {
         chronicle: chronicleAlong(allChronicle, messages),
         allRecaps,
         recap: recapAlong(allRecaps, messages),
+        allSheets,
+        sheet: latestSheet(chronicleAlong(allSheets, messages)),
+        sheetPins: parseSheetPins(pinsRaw),
         chronicleReads,
         sceneLook,
         lastPrompt: null,
@@ -2847,7 +2907,7 @@ export const useStore = create<State>((rawSet, get) => {
       if (get().activeStoryId === id) {
         const next = get().stories[0];
         if (next) await get().openStory(next.id);
-        else syncCast({ activeStoryId: null, messages: [], allMessages: [], allChronicle: [], allRecaps: [], chronicleReads: [], forkReturnId: null, storyCardIds: [], cast: [] });
+        else syncCast({ activeStoryId: null, messages: [], allMessages: [], allChronicle: [], allRecaps: [], allSheets: [], sheetPins: {}, chronicleReads: [], forkReturnId: null, storyCardIds: [], cast: [] });
       }
     },
 
@@ -2916,6 +2976,7 @@ export const useStore = create<State>((rawSet, get) => {
             : undefined,
         chronicle,
         recap,
+        sheet: effectiveSheet(get().sheet?.lines, get().sheetPins),
         impersonate,
       });
     },
@@ -3278,6 +3339,49 @@ export const useStore = create<State>((rawSet, get) => {
       } finally {
         set({ busy: null });
       }
+    },
+
+    async saveSheetLine(field, text) {
+      const story = activeStory();
+      if (!story) return;
+      const value = cleanLine(text, field);
+      const repo = await getRepo();
+      const pins = get().sheetPins;
+      if (pins[field]) {
+        // A pinned line: the pin is what changes. Emptied, it's unpinned.
+        const next = { ...pins };
+        if (value) next[field] = value;
+        else delete next[field];
+        set({ sheetPins: next });
+        await repo.setSetting(sheetPinsKey(story.id), JSON.stringify(next));
+        return;
+      }
+      const sheet = get().sheet;
+      if ((sheet?.lines[field] ?? "") === value) return;
+      const lines = fitSheet({ ...(sheet?.lines ?? {}), [field]: value });
+      if (!value) delete lines[field];
+      const changed = (sheet?.changed ?? []).filter((f) => f !== field);
+      // With no sheet yet on this branch, the player's starts one, tied to the message on show.
+      const last = get().messages.at(-1);
+      const next: SceneSheet = sheet
+        ? { ...sheet, lines, changed }
+        : { id: newId(), storyId: story.id, turn: get().messages.length, ...(last ? { messageId: last.id, swipe: last.activeSwipe } : {}), lines, changed };
+      await repo.saveSheet(next);
+      set({ allSheets: [...get().allSheets.filter((x) => x.id !== next.id), next] });
+    },
+
+    async toggleSheetPin(field) {
+      const story = activeStory();
+      if (!story) return;
+      const pins = { ...get().sheetPins };
+      if (pins[field]) delete pins[field];
+      else {
+        const now = get().sheet?.lines[field]?.trim();
+        if (!now) return;
+        pins[field] = now;
+      }
+      set({ sheetPins: pins });
+      await (await getRepo()).setSetting(sheetPinsKey(story.id), JSON.stringify(pins));
     },
 
     async deleteChronicleEntry(id) {

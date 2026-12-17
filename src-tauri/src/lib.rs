@@ -184,6 +184,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0029_lookup_indexes.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 30,
+            description: "right now scene sheets",
+            sql: include_str!("../migrations/0030_scene_sheets.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

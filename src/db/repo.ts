@@ -1,6 +1,7 @@
 import type { ImportedCharacter } from "../core/cards/characterCard";
 import type { Activation, CardType, Character, DynamicShot, Expression, NarrativeCard } from "../core/cards/types";
 import { readKey, type ChronicleEntry, type ChronicleKind, type Recap } from "../core/chronicle";
+import { SHEET_FIELDS, type SceneSheet, type SheetField, type SheetLines } from "../core/sceneSheet";
 import { parseExpressions } from "../core/expressions";
 import { parseShots } from "../core/dynamicShots";
 import { parseLighting } from "../core/lighting";
@@ -415,6 +416,7 @@ export class Repo {
       `DELETE FROM chronicle_entries WHERE story_id = ${lit(id)}`,
       `DELETE FROM chronicle_reads WHERE story_id = ${lit(id)}`,
       `DELETE FROM chronicle_recaps WHERE story_id = ${lit(id)}`,
+      `DELETE FROM scene_sheets WHERE story_id = ${lit(id)}`,
       `DELETE FROM messages WHERE story_id = ${lit(id)}`,
       `DELETE FROM story_cards WHERE story_id = ${lit(id)}`,
       `DELETE FROM story_cast WHERE story_id = ${lit(id)}`,
@@ -513,6 +515,8 @@ export class Repo {
       `UPDATE chronicle_reads SET swipe = swipe - 1 WHERE message_id = ${lit(message.id)} AND swipe > ${lit(index)}`,
       `DELETE FROM chronicle_recaps WHERE message_id = ${lit(message.id)} AND swipe = ${lit(index)}`,
       `UPDATE chronicle_recaps SET swipe = swipe - 1 WHERE message_id = ${lit(message.id)} AND swipe > ${lit(index)}`,
+      `DELETE FROM scene_sheets WHERE message_id = ${lit(message.id)} AND swipe = ${lit(index)}`,
+      `UPDATE scene_sheets SET swipe = swipe - 1 WHERE message_id = ${lit(message.id)} AND swipe > ${lit(index)}`,
       `UPDATE messages SET swipes = ${lit(JSON.stringify(swipes))}, active_swipe = ${lit(activeSwipe)}, meta = ${lit(metaJson(moods, forms, message.note, message.images))} WHERE id = ${lit(message.id)}`,
     ]);
     return { ...message, swipes, activeSwipe, ...(moods ? { moods } : {}), ...(forms ? { forms } : {}) };
@@ -938,6 +942,28 @@ export class Repo {
     await this.db.execute("DELETE FROM chronicle_recaps WHERE id = $1", [id]);
   }
 
+  /** A story's "Right now" sheets, oldest first (see core/sceneSheet). */
+  async listSheets(storyId: string): Promise<SceneSheet[]> {
+    const rows = await this.db.select<SheetRow[]>("SELECT * FROM scene_sheets WHERE story_id = $1 ORDER BY turn, created_at, rowid", [storyId]);
+    return rows.map((r) => ({
+      id: r.id,
+      storyId: r.story_id,
+      turn: Number(r.turn),
+      lines: parseSheetLines(r.lines),
+      changed: parseSheetChanged(r.changed),
+      ...(r.message_id ? { messageId: r.message_id } : {}),
+      ...(r.swipe === null || r.swipe === undefined ? {} : { swipe: Number(r.swipe) }),
+    }));
+  }
+
+  async saveSheet(s: SceneSheet): Promise<void> {
+    await this.db.execute(
+      `INSERT INTO scene_sheets (id, story_id, message_id, swipe, turn, lines, changed, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (id) DO UPDATE SET lines = excluded.lines, changed = excluded.changed`,
+      [s.id, s.storyId, s.messageId ?? null, s.swipe ?? null, s.turn, JSON.stringify(s.lines), JSON.stringify(s.changed), this.now()],
+    );
+  }
+
   async deleteChronicleEntry(id: string): Promise<void> {
     await this.db.execute("DELETE FROM chronicle_entries WHERE id = $1", [id]);
   }
@@ -1049,6 +1075,36 @@ interface ChronicleRow {
   message_id?: string | null;
   swipe?: number | null;
   replaces?: string | null;
+}
+
+interface SheetRow {
+  id: string;
+  story_id: string;
+  message_id: string | null;
+  swipe: number | null;
+  turn: number;
+  lines: string;
+  changed: string;
+}
+
+function parseSheetLines(raw: string): SheetLines {
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>;
+    const out: SheetLines = {};
+    for (const f of SHEET_FIELDS) if (typeof o[f] === "string" && (o[f] as string).trim()) out[f] = (o[f] as string).trim();
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function parseSheetChanged(raw: string): SheetField[] {
+  try {
+    const a = JSON.parse(raw) as unknown;
+    return Array.isArray(a) ? SHEET_FIELDS.filter((f) => a.includes(f)) : [];
+  } catch {
+    return [];
+  }
 }
 
 interface RecapRow {

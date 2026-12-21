@@ -14,7 +14,8 @@ import { TitleCard } from "./TravelStage";
 import { TITLE_STYLE_INFO, TITLE_STYLES, type LocationTitleCard, type TitleStyle } from "../../core/titleCards";
 import { missingStarterGenres, STARTER_GENRES } from "../../core/genres";
 import { DEFAULT_BEATS, newBeat } from "../../core/plot";
-import { BeatsField, TargetsField } from "./PlotFields";
+import { BeatsField, EventFields, TargetsField } from "./PlotFields";
+import { DEFAULT_EVENT } from "../../core/randomEvents";
 
 const blank = (type: CardType): NarrativeCard => ({
   id: newId(),
@@ -25,13 +26,14 @@ const blank = (type: CardType): NarrativeCard => ({
   keywords: [],
   priority: 0,
   ...(type === "arc" ? { beats: freshBeats() } : {}),
+  ...(type === "event" ? { event: { ...DEFAULT_EVENT } } : {}),
 });
 
 /** A new arc's beats: two empty ones. */
 const freshBeats = () => Array.from({ length: DEFAULT_BEATS }, () => newBeat(newId()));
 
-/** Arcs and tropes: no Dynamic Shots, priority or keywords. */
-const PLOT_TYPES = new Set<CardType>(["arc", "trope"]);
+/** Arcs, tropes and Random Events: no Dynamic Shots, priority or keywords. */
+const PLOT_TYPES = new Set<CardType>(["arc", "trope", "event"]);
 
 /** Types that are best sent by keyword; Always is still allowed, with a note about the cost. */
 const KEYWORD_FIRST = new Set<CardType>(["lore", "npc", "item", "custom"]);
@@ -527,7 +529,12 @@ function CardEditor({
             value={c.type}
             onChange={(e) => {
               const type = e.target.value as CardType;
-              update({ type, activation: CARD_TYPE_INFO[type].defaultActivation, ...(type === "arc" && !c.beats?.length ? { beats: freshBeats() } : {}) });
+              update({
+                type,
+                activation: CARD_TYPE_INFO[type].defaultActivation,
+                ...(type === "arc" && !c.beats?.length ? { beats: freshBeats() } : {}),
+                ...(type === "event" && !c.event ? { event: { ...DEFAULT_EVENT } } : {}),
+              });
             }}
           >
             {(NEW_CARD_TYPES.includes(c.type) ? NEW_CARD_TYPES : [c.type, ...NEW_CARD_TYPES]).map((t) => (
@@ -552,15 +559,17 @@ function CardEditor({
         <BeatsField beats={c.beats ?? []} onChange={(beats) => update({ beats })} />
       ) : (
         <LimitedField
-          label={c.type === "trope" ? "What the trope is" : "Content"}
+          label={c.type === "trope" ? "What the trope is" : c.type === "event" ? "What happens" : "Content"}
           limit={c.type}
-          rows={c.type === "trope" ? 5 : 8}
+          rows={c.type === "trope" || c.type === "event" ? 5 : 8}
           value={c.content}
           onChange={(v) => update({ content: v })}
           {...(c.type === "trope" ? { placeholder: "Alice starts cold and cutting toward the hero, and thaws slowly: a joke, a favour, a confession. Never all at once." } : {})}
+          {...(c.type === "event" ? { placeholder: "Bandits ambush the party on the road. Their number, how well armed they are and what they're after are up to the scene." } : {})}
         />
       )}
       {c.type === "trope" && <TargetsField card={c} onChange={update} />}
+      {c.type === "event" && <EventFields card={c} onChange={update} />}
       {c.type === "location" && (
         <div className="location-pictures">
           {c.avatar || c.expressions?.[0] ? (
@@ -586,7 +595,7 @@ function CardEditor({
       )}
       {c.type === "location" && <TitleCardField card={c} onChange={(titleCard) => update({ titleCard })} />}
       {!PLOT_TYPES.has(c.type) && c.type !== "genre" && <ShotsField shots={stored?.shots ?? c.shots} onOpen={() => void openShots()} />}
-      {c.type !== "arc" && <CampaignDetailsField card={c} onChange={(campaignDetails) => update({ campaignDetails })} />}
+      {c.type !== "arc" && c.type !== "event" && <CampaignDetailsField card={c} onChange={(campaignDetails) => update({ campaignDetails })} />}
       <div className="form two">
         <label>
           When it's sent

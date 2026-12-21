@@ -1,5 +1,6 @@
 import type { NarrativeCard } from "./cards/types";
 import { matchesKeywords } from "./keywords";
+import { parseEventsState, type EventsState } from "./randomEvents";
 
 /**
  * Narrative Arc and Tropes cards: where each arc stands in a story, which
@@ -56,6 +57,8 @@ export interface PlotState {
   arcs?: Record<string, ArcProgress>;
   tropes?: Record<string, TropeProgress>;
   suggest?: BeatSuggestion;
+  /** Random Event cards: which reply each happened with, the one asked for next, the quiet gap (see core/randomEvents). */
+  events?: EventsState;
 }
 
 /** How long a tracked trope's progress note may be. */
@@ -89,6 +92,8 @@ export function parsePlot(raw: string | null | undefined): PlotState {
     if (Object.keys(tropes).length) out.tropes = tropes;
     const s = p.suggest as Record<string, unknown> | undefined;
     if (s && typeof s.arc === "string" && typeof s.beat === "string") out.suggest = { arc: s.arc, beat: s.beat };
+    const events = parseEventsState(p.events);
+    if (Object.keys(events).length) out.events = events;
     return out;
   } catch {
     return {};

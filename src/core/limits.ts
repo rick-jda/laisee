@@ -22,6 +22,8 @@ const DESKTOP_LIMITS = {
   // An arc's own text isn't sent (its beats are, each up to core/plot BEAT_LIMIT); a trope is sent in full only when aimed or pinned.
   arc: 500,
   trope: 800,
+  // A Random Event is sent only with the reply it happens in.
+  event: 600,
   npc: 1500,
   location: 1200,
   lore: 1000,
@@ -56,6 +58,7 @@ const COMPACT_LIMITS: Record<LimitKey, number> = {
   genre: 400,
   arc: 300,
   trope: 400,
+  event: 300,
   npc: 500,
   location: 500,
   lore: 400,

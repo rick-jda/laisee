@@ -50,6 +50,7 @@ import { npcLooks } from "../core/npcLink";
 import { apiKeys, getRepo, httpFetch, saveFile } from "../platform";
 import { readShotShape, type ShotOwnerKind, type ShotShape } from "../core/dynamicShots";
 import { arcPosition, cleanProgress, tropeGist, withBeat, withHold, withoutSuggestion, withTrope, type PlotState } from "../core/plot";
+import { clampGap, eventSettings, pruneFired, rollEvent, withFired, withoutFired, withQueued, type EventForPrompt } from "../core/randomEvents";
 import { readTitleCardsWhen, readTitleStyle, type TitleCardsWhen, type TitleStyle } from "../core/titleCards";
 
 const ACTIVE_PROFILE = "activeProfileId";
@@ -459,6 +460,12 @@ interface State {
   clearTropeProgress(tropeId: string): Promise<void>;
   /** Drops the chronicle's "next beat happened?" suggestion. */
   dismissBeatSuggestion(): Promise<void>;
+  /** "Next reply": a Random Event the next reply (or reroll) brings in whatever its chance; null cancels. */
+  queueEvent(eventId: string | null): Promise<void>;
+  /** How many quiet replies must pass after a Random Event before another can happen. */
+  setEventGap(gap: number): Promise<void>;
+  /** Rerolls the newest reply without the Random Event it was written with. */
+  rerollWithoutEvent(): Promise<void>;
   /** When the open story's scene arrived at its location, and the picture the player picked there (see core/locationImages). */
   sceneLook: SceneLook | null;
   /** Shows a variant of the current location ("main" for the main image) until something else is mentioned. */
@@ -691,6 +698,8 @@ function withNote(text: string, note: string | undefined): string {
 let spentNote: { messageId: string; note: string } | null = null;
 // While a prompt is rebuilt for that reply, the spent note stands in for the empty one.
 let noteOverride: string | null = null;
+// The Random Event a reply is being written with, while its prompt is built; undefined is "the queued one, if any" (for Inspect prompt).
+let eventOverride: EventForPrompt | null | undefined = undefined;
 let campaignAbort: AbortController | null = null;
 /** Bumped to stop a sequel chat's opening (cancel, a new one, or the sequel being made). */
 let sequelChatRun = 0;
@@ -828,6 +837,59 @@ export const useStore = create<State>((rawSet, get) => {
   }
 
   /**
+   * The Random Event a reply is written with: the one the player queued, or
+   * for a new reply a roll, and for a reroll the event its reply already had.
+   * Travel and other replies with a cue of their own get none, and neither
+   * does tête-à-tête mode.
+   * Whatever is picked is saved against the reply before it's written.
+   */
+  async function eventFor(target: Message, mode: "new" | "swipe", ownCue?: string): Promise<EventForPrompt | null> {
+    const story = activeStory();
+    if (!story || get().chatMode === "relationship" || (mode === "new" && ownCue)) return null;
+    const events = story.plot.events ?? {};
+    const attached = new Set(get().storyCardIds);
+    const cards = get().cards.filter((c) => c.type === "event" && attached.has(c.id) && c.activation === "always" && c.content.trim());
+    let id: string | null = null;
+    if (events.queued && cards.some((c) => c.id === events.queued)) id = events.queued;
+    else if (mode === "swipe") id = events.fired?.[target.id] ?? null;
+    else {
+      const branch = get().messages.filter((m) => m.id !== target.id).map((m) => ({ id: m.id, role: m.role }));
+      id = rollEvent(cards, { events, branch, locationId: story.currentLocationId });
+    }
+    // An event taken off the story (or switched off) since its reply doesn't come back on a reroll.
+    const event = id && cards.some((c) => c.id === id) ? eventForPrompt(story, id) : null;
+    if (event && events.fired?.[target.id] !== id) {
+      const all = new Set(get().allMessages.map((m) => m.id));
+      all.add(target.id);
+      await (await getRepo()).updateStory(story.id, { plot: { ...story.plot, events: withFired(pruneFired(events, all), target.id, id!) } });
+      await refresh.stories();
+    }
+    return event;
+  }
+
+  /** A Random Event as the prompt names it, with whoever it involves; someone the story hasn't met yet comes with a few words about them. */
+  function eventForPrompt(story: Story, eventId: string): EventForPrompt | null {
+    const { cards, characters, storyCardIds, cast } = get();
+    const card = cards.find((c) => c.id === eventId && c.type === "event");
+    if (!card?.content.trim()) return null;
+    const attached = new Set(storyCardIds);
+    const known = new Set<string>([story.characterId ?? "", story.personaId ?? "", ...cast.map((x) => x.characterId)]);
+    for (const c of cards) {
+      if (!attached.has(c.id) || c.type !== "npc") continue;
+      known.add(c.id);
+      if (c.link) known.add(c.link.id);
+    }
+    const involved = eventSettings(card).involved.flatMap((id) => {
+      const ch = characters.find((x) => x.id === id);
+      const name = ch?.name.trim();
+      if (!ch || !name) return [];
+      const about = known.has(id) ? "" : tropeGist(ch.side?.trim() || ch.description, 140);
+      return [{ id, name, ...(about ? { about } : {}) }];
+    });
+    return { title: card.title.trim() || "Untitled", text: card.content, involved };
+  }
+
+  /**
    * Streams a reply into a message: a brand-new reply, a new alternative
    * (swipe), or more text on the end (continue). Returns the finished text,
    * or null if nothing came back.
@@ -858,6 +920,8 @@ export const useStore = create<State>((rawSet, get) => {
     const prev = all[all.findIndex((m) => m.id === target.id) - 1];
     const cue = ownCue ?? (prev?.role === "assistant" ? CONTINUE_ADVANCE_CUE : undefined);
     noteOverride = mode !== "new" && spentNote?.messageId === target.id ? spentNote.note : null;
+    // A new reply rolls for a Random Event; a reroll keeps the one its reply had (see core/randomEvents).
+    eventOverride = mode === "continue" ? null : await eventFor(target, mode, ownCue);
     let prompt: BuiltPrompt;
     try {
       prompt =
@@ -866,6 +930,7 @@ export const useStore = create<State>((rawSet, get) => {
           : withoutMessage(target.id, () => get().previewPrompt(cue)!);
     } finally {
       noteOverride = null;
+      eventOverride = undefined;
     }
 
     set({ streamingId: target.id, lastPrompt: prompt });
@@ -2909,6 +2974,25 @@ export const useStore = create<State>((rawSet, get) => {
       if (story?.plot.suggest) await get().updateStory({ plot: withoutSuggestion(story.plot) });
     },
 
+    async queueEvent(eventId) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: { ...story.plot, events: withQueued(story.plot.events ?? {}, eventId) } });
+    },
+
+    async setEventGap(gap) {
+      const story = activeStory();
+      if (story) await get().updateStory({ plot: { ...story.plot, events: { ...story.plot.events, gap: clampGap(gap) } } });
+    },
+
+    async rerollWithoutEvent() {
+      const story = activeStory();
+      const last = get().messages.at(-1);
+      if (!story || !last || last.role !== "assistant" || get().streamingId) return;
+      const events = story.plot.events ?? {};
+      if (events.fired?.[last.id]) await get().updateStory({ plot: { ...story.plot, events: withQueued(withoutFired(events, last.id), null) } });
+      await get().regenerate();
+    },
+
     async addStarterGenres() {
       const repo = await getRepo();
       const missing = missingStarterGenres(get().cards);
@@ -3002,6 +3086,8 @@ export const useStore = create<State>((rawSet, get) => {
         chronicle,
         recap,
         sheet: effectiveSheet(get().sheet?.lines, get().sheetPins),
+        // While a reply is written, the event it rolled; otherwise (Inspect prompt) the one queued for the next reply.
+        event: eventOverride !== undefined ? eventOverride : story.plot.events?.queued && attached.has(story.plot.events.queued) ? eventForPrompt(story, story.plot.events.queued) : null,
         impersonate,
       });
     },

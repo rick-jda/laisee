@@ -99,7 +99,7 @@ export function storyToJson(input: StoryExportInput): string {
       })),
       ...(input.recap?.trim() ? { recap: input.recap.trim() } : {}),
       ...(!isEmptySheet(input.sheet) ? { rightNow: input.sheet } : {}),
-      cards: input.cards.map(({ type, title, content, activation, keywords, priority, beats, targets, track }) => ({
+      cards: input.cards.map(({ type, title, content, activation, keywords, priority, beats, targets, track, event }) => ({
         type,
         title,
         content,
@@ -110,6 +110,17 @@ export function storyToJson(input: StoryExportInput): string {
         // Targets by name, since ids mean nothing outside this app.
         ...(type === "trope" && targets?.length ? { targets: targets.map((t) => input.cards.find((c) => c.id === t.id)?.title ?? (t.id === input.character?.id ? input.character.name : "another card")) } : {}),
         ...(track ? { track } : {}),
+        // A Random Event's settings, its locations and characters by name.
+        ...(type === "event" && event
+          ? {
+              event: {
+                chance: event.chance,
+                repeatable: event.repeatable,
+                locations: event.locations.map((id) => input.cards.find((c) => c.id === id)?.title ?? "another card"),
+                involved: event.involved.map((id) => input.cards.find((c) => c.id === id)?.title ?? (id === input.character?.id ? input.character.name : "another character")),
+              },
+            }
+          : {}),
       })),
     },
     null,

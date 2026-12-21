@@ -152,6 +152,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
   // The Plot category folded: each arc's place, and how many tropes.
   const plotArcs = attachedCards.filter((c) => c.type === "arc" && c.activation !== "off");
   const plotTropes = attachedCards.filter((c) => c.type === "trope" && c.activation !== "off").length;
+  const plotEvents = attachedCards.filter((c) => c.type === "event" && c.activation !== "off").length;
   const plotSummary =
     [
       ...plotArcs.map((a) => {
@@ -159,6 +160,7 @@ export function ScenePanel({ onHide }: { onHide: () => void }) {
         return p.current ? `${a.title} ${p.index + 1}/${p.beats.length}${p.hold ? " (held)" : ""}` : a.title;
       }),
       plotTropes ? `${plotTropes} trope${plotTropes === 1 ? "" : "s"}` : "",
+      plotEvents ? `${plotEvents} event${plotEvents === 1 ? "" : "s"}` : "",
     ]
       .filter(Boolean)
       .join(" · ") || "None";

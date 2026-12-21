@@ -2,6 +2,7 @@ import type { NarrativeCard } from "../../core/cards/types";
 import { isNarrator } from "../../core/narrator";
 import { BEAT_LIMIT, newBeat, type ArcBeat, type TropeTarget } from "../../core/plot";
 import { newId } from "../../db/repo";
+import { clampChance, eventSettings, type EventSettings } from "../../core/randomEvents";
 import { useStore } from "../store";
 
 const PLACEHOLDERS = [
@@ -150,6 +151,102 @@ export function TargetsField({ card, onChange }: { card: NarrativeCard; onChange
       <p className="muted small">
         For a trope that unfolds over time, such as a cold character warming up. The chronicle keeps one short note on where it stands, sent with the trope, with no extra model call.
       </p>
+    </div>
+  );
+}
+
+/**
+ * A Random Event's settings: its chance with each reply, where it can happen
+ * (anywhere by default), who it involves, and whether it can happen again.
+ */
+export function EventFields({ card, onChange }: { card: NarrativeCard; onChange: (patch: Partial<NarrativeCard>) => void }) {
+  const characters = useStore((s) => s.characters);
+  const cards = useStore((s) => s.cards);
+  const e = eventSettings(card);
+  const set = (patch: Partial<EventSettings>) => onChange({ event: { ...e, ...patch } });
+  const locations = cards.filter((c) => c.type === "location" && !c.cast).map((c) => ({ id: c.id, name: c.title || "Untitled" }));
+  const people = characters.filter((c) => !isNarrator(c.id)).map((c) => ({ id: c.id, name: c.name || "Unnamed" }));
+  return (
+    <div className="event-fields">
+      <div className="event-chance">
+        <label>
+          Chance of happening
+          <span className="row-tight">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              aria-label="Chance of happening, in percent"
+              value={e.chance}
+              onChange={(ev) => set({ chance: clampChance(Number(ev.target.value)) })}
+            />
+            <span className="muted">% each reply</span>
+          </span>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={e.repeatable} onChange={(ev) => set({ repeatable: ev.target.checked })} />
+          Repeatable
+        </label>
+      </div>
+      <p className="muted small">
+        Rolled once for each new reply, not for rerolls. After any event, a few quiet replies pass before the next can happen (set under Plot in the Scene pane).{" "}
+        {e.repeatable
+          ? "It can happen again later; describe it loosely so a repeat plays out differently."
+          : "It happens at most once in a story (per branch)."}
+      </p>
+      <PickList label="Where it can happen" empty="Anywhere" addLabel="Add a location" options={locations} picked={e.locations} onChange={(locations) => set({ locations })} />
+      <PickList label="Characters involved" empty="No one in particular" addLabel="Add a character" options={people} picked={e.involved} onChange={(involved) => set({ involved })} />
+      <p className="muted small">
+        Side characters it involves are sent with the reply it happens in. Someone the story hasn't met yet is introduced with a few words from their card.
+      </p>
+    </div>
+  );
+}
+
+/** Picked cards or characters, each removable, and a menu to add another. */
+function PickList({
+  label,
+  empty,
+  addLabel,
+  options,
+  picked,
+  onChange,
+}: {
+  label: string;
+  empty: string;
+  addLabel: string;
+  options: { id: string; name: string }[];
+  picked: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const left = options.filter((o) => !picked.includes(o.id));
+  return (
+    <div className="pick-list">
+      <div className="section-label">{label}</div>
+      {picked.length ? (
+        <ul className="pick-chips">
+          {picked.map((id) => (
+            <li key={id} className="pick-chip">
+              <span>{options.find((o) => o.id === id)?.name ?? "(deleted)"}</span>
+              <button className="ghost icon" aria-label={`Remove ${options.find((o) => o.id === id)?.name ?? "this"}`} title="Remove" onClick={() => onChange(picked.filter((x) => x !== id))}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="muted small">{empty}</div>
+      )}
+      {left.length > 0 && (
+        <select aria-label={addLabel} value="" onChange={(ev) => ev.target.value && onChange([...picked, ev.target.value])}>
+          <option value="">+ {addLabel}…</option>
+          {left.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   );
 }

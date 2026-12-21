@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { NarrativeCard } from "../../core/cards/types";
 import { arcPosition, type TropeMode } from "../../core/plot";
+import { DEFAULT_GAP, eventSettings, eventStatus, MAX_GAP, quietReplies, type EventScene, type EventStatus } from "../../core/randomEvents";
 import { useStore } from "../store";
 
 /** The Scene pane's Plot section: where each Narrative Arc stands, and how each trope is in play. */
@@ -15,6 +16,7 @@ export function PlotPanel() {
   const attached = new Set(storyCardIds);
   const arcs = cards.filter((c) => c.type === "arc" && attached.has(c.id) && c.activation !== "off");
   const tropes = cards.filter((c) => c.type === "trope" && attached.has(c.id) && c.activation !== "off");
+  const events = cards.filter((c) => c.type === "event" && attached.has(c.id) && c.activation !== "off");
 
   // How each trope would go with the next reply, from the prompt as it stands.
   const modes = useMemo<Record<string, TropeMode>>(
@@ -23,10 +25,10 @@ export function PlotPanel() {
     [story, cards, storyCardIds, characters, messages.length, streamingId],
   );
 
-  if (!arcs.length && !tropes.length) {
+  if (!arcs.length && !tropes.length && !events.length) {
     return (
       <p className="muted small">
-        Attach a Narrative Arc card to steer the story toward key beats, or Trope cards for conventions it should use.{" "}
+        Attach a Narrative Arc card to steer the story toward key beats, Trope cards for conventions it should use, or Random Event cards for things that may happen along the way.{" "}
         <button className="link small" onClick={() => setView({ name: "cards", attachTo: story.id })}>
           Create one
         </button>
@@ -48,7 +50,83 @@ export function PlotPanel() {
           </ul>
         </div>
       )}
+      {events.length > 0 && <EventsBlock events={events} />}
     </>
+  );
+}
+
+const STATUS_LABELS: Record<EventStatus, { text: string; title: string }> = {
+  ready: { text: "Ready", title: "Rolled for with each new reply, at its chance" },
+  queued: { text: "Next reply", title: "Happens with the next reply (or reroll), whatever its chance" },
+  elsewhere: { text: "Not here", title: "Only happens at its locations" },
+  done: { text: "Happened", title: "It has happened on this branch and isn't repeatable" },
+  resting: { text: "Resting", title: "Another event happened too recently" },
+};
+
+/** The Plot section's Random Events: how each stands, "Next reply", the quiet gap, and the newest reply's event. */
+function EventsBlock({ events }: { events: NarrativeCard[] }) {
+  const story = useStore((s) => s.stories.find((x) => x.id === s.activeStoryId))!;
+  const messages = useStore((s) => s.messages);
+  const streamingId = useStore((s) => s.streamingId);
+  const { queueEvent, setEventGap, rerollWithoutEvent, setView } = useStore.getState();
+  const state = story.plot.events ?? {};
+  const scene: EventScene = { events: state, branch: messages.map((m) => ({ id: m.id, role: m.role })), locationId: story.currentLocationId };
+  const gap = state.gap ?? DEFAULT_GAP;
+  const quiet = quietReplies(scene);
+  const last = messages.at(-1);
+  const lastEvent = last?.role === "assistant" && state.fired?.[last.id] ? events.find((e) => e.id === state.fired![last.id]) : undefined;
+  return (
+    <div className="sub events-block">
+      <h3>Random events</h3>
+      {lastEvent && (
+        <div className="event-last small" role="group" aria-label="The newest reply's event">
+          <span>
+            The newest reply was written with <strong>{lastEvent.title}</strong>.
+          </span>
+          <button className="small-btn" disabled={!!streamingId} title="Write the newest reply again, without this event" onClick={() => void rerollWithoutEvent()}>
+            Reroll without it
+          </button>
+        </div>
+      )}
+      <ul className="trope-list">
+        {events.map((e) => {
+          const status = eventStatus(e, scene);
+          const label = STATUS_LABELS[status];
+          const chance = eventSettings(e).chance;
+          return (
+            <li key={e.id}>
+              <div className="trope-head">
+                <button className="link" title={e.title} onClick={() => setView({ name: "cards", id: e.id })}>
+                  {e.title}
+                </button>
+                <span className={`pill event-status ${status}`} title={status === "resting" ? `${label.title}: ${Math.max(0, gap - quiet)} more quiet repl${gap - quiet === 1 ? "y" : "ies"}` : label.title}>
+                  {status === "ready" ? `${label.text} · ${chance}%` : label.text}
+                </span>
+                <button
+                  className={`small-btn pin${status === "queued" ? " on" : ""}`}
+                  aria-pressed={status === "queued"}
+                  title={status === "queued" ? "Cancel: back to chance" : "Make it happen with the next reply (or a reroll of the newest one)"}
+                  onClick={() => void queueEvent(status === "queued" ? null : e.id)}
+                >
+                  {status === "queued" ? "Cancel" : "Next reply"}
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <label className="event-gap small">
+        Quiet replies between events
+        <input
+          type="number"
+          min={0}
+          max={MAX_GAP}
+          value={gap}
+          title="After an event, this many replies pass before another can happen"
+          onChange={(ev) => void setEventGap(Number(ev.target.value))}
+        />
+      </label>
+    </div>
   );
 }
 

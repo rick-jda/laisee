@@ -190,6 +190,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0030_scene_sheets.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 31,
+            description: "random event cards",
+            sql: include_str!("../migrations/0031_random_events.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

@@ -16,14 +16,6 @@ Features still to build, to revisit in later builds. Everything already built is
 - **Semantic chronicle search.** Embeddings alongside keyword search, so the chronicle can recall events described in different words.
 - **Story import and restore.** Stories export as Markdown or a full JSON backup, but nothing reads the backup back in. Add "Import story" to restore a backup, with its reply versions, chronicle and attached cards.
 - **Lorebook depth.** Per-card settings SillyTavern players expect: insertion depth (how far back in the chat the card's text goes), a chance to fire, scan depth (how many recent messages are searched for its keywords), and groups where only one card of the group is used when several match.
-- **Random Event cards.** A new card type holding a short description of a setpiece, scene or other event that can happen during the campaign. Attaching one lets the player seed a campaign with special interactions or events they want to happen at a random chance, instead of steering the model toward them deterministically. Settings on the card:
-  - **Probability of occurrence.** Default 30%.
-  - **Location limits.** Only fire in the chosen locations (for example only in Moongrim Forest and Goblin Cave). Default: anywhere.
-  - **Characters involved.** Chosen from the card list.
-  - **Repeatable.** Yes or no. Default: no.
-  - Because the card is only a short prompt fed to the model, the player can describe a repeatable event loosely so repeats are unlikely to play out exactly the same (a bandit attack could vary in the number of enemies, how prepared they are, or what they're after).
-  - Internally, a short instruction could be sent with the event telling the model to adapt it to whatever context it triggers in, so the interruption still makes sense in the scene.
-  - Open question: what the probability is measured per (each reply, each scene, or each arrival at a location), and whether a cooldown keeps two events from landing back to back.
 - **Edit the system prompt from "Inspect prompt".** Let the player edit the system prompt directly in the "Inspect prompt" view, not only read it.
 - **Optional cap on recent messages.** A "keep at most N recent messages" setting for players who want a shorter history than the context would allow.
 - **"Right now" sheet follow-ups.** The sheet is built. Still to come: an on/off switch per story; the sheet in the chat and VN views as a glanceable strip; RPG choices and Create sequel reading from it; and, once the Real model check shows how well small models keep it, pairing it with the recent-message cap above so a 4K-context story can send only the last two or three messages.
@@ -44,6 +36,15 @@ Built: arcs with beats, Beat reached / Hold on current beat and the beat strip, 
 - **Arc place per branch.** Where an arc stands is kept per story; a branch could keep its own beat, as it keeps its own location.
 - **Arcs and tropes from Lacy.** Quick start and the sequel planner could write Narrative Arc and Trope cards along with the rest.
 - **Beat labels.** An optional short name per beat ("Midpoint") for the strip and the prompt.
+
+## Random Event cards
+
+Built: chance per reply, location limits, characters involved, Repeatable, a story-wide quiet gap, Next reply and Reroll without it (see `current_features.md`). Still to come:
+
+- **A mark in the chat.** A small tag on the reply an event happened in, in the chat, VN and RPG views, for players who'd rather see it there than in the Scene pane (off by default, to keep the surprise).
+- **Other things to roll per.** A chance per scene or per arrival at a location, beside the per-reply roll.
+- **Events aimed at arc beats.** Limit an event to a Narrative Arc beat, as tropes can be aimed.
+- **Events from Lacy.** Quick start and the sequel planner could write Random Event cards along with the rest.
 
 ## Character cards
 

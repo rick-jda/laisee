@@ -26,6 +26,7 @@ import { effectiveMainPov, mainPovLocked, povSection, userPov, type MainPov } fr
 import { relationshipInstruction, type RelationshipHeat } from "./relationship";
 import { arcPosition, arcSection, filledBeats, lightTropes, tropeMode, tropeSection, type PlotState, type TropeMode } from "./plot";
 import { sheetNote, type SheetLines } from "./sceneSheet";
+import { eventNote, type EventForPrompt } from "./randomEvents";
 import type { ChatTurn, Role } from "./types";
 
 export interface PromptInput {
@@ -118,6 +119,12 @@ export interface PromptInput {
   plot?: PlotState;
   /** Characters' names by id, so a trope aimed at a character comes in when they're mentioned. */
   characterNames?: Record<string, string>;
+  /**
+   * A Random Event that happens in this reply (see core/randomEvents). It goes
+   * with the newest message, after the "Right now" sheet, and the side
+   * characters it involves are sent this turn whatever their keywords.
+   */
+  event?: EventForPrompt | null;
   countTokens?: (text: string) => number;
 }
 
@@ -181,12 +188,13 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   const own = (m: Character, s: string) => fillMacros(s, { char: m.name, user }).trim();
   const budget = Math.max(0, input.contextSize - input.maxTokens);
   const moods = input.moods ?? {};
-  // An NPC the player gave a mood to is in the scene, so it's sent every turn.
+  // An NPC the player gave a mood to is in the scene, so it's sent every turn; so is one a Random Event involves, for its reply.
+  const involved = new Set((!input.impersonate && input.event?.involved.map((p) => p.id)) || []);
   const cards = input.cards
     // A card with no text of its own may still have details for this campaign.
     // An arc's beats are its text.
     .filter((c) => (c.content.trim() || input.campaignDetails?.[c.id]?.length || (c.type === "arc" && filledBeats(c).length)) && c.activation !== "off" && !mainIds.has(c.id))
-    .map((c) => (c.type === "npc" && moods[c.id]?.trim() && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
+    .map((c) => (c.type === "npc" && (moods[c.id]?.trim() || involved.has(c.id) || (c.link && involved.has(c.link.id))) && c.activation === "keyword" ? { ...c, activation: "always" as const } : c));
   const overrides: string[] = [];
   const npcMood = (c: NarrativeCard) => (c.type === "npc" ? moodLine(c.title.trim(), moods[c.id] ?? "") : "");
   const formTargets = input.formTargets ?? [];
@@ -402,7 +410,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
   // Impersonating, the cue is the only note: the Author's note waits for the reply it was written for.
   // The "Right now" sheet comes first among the notes, in brackets of its own; impersonating, the cue stays alone.
   const sheetText = !imp && input.sheet ? fill(sheetNote(input.sheet)) : "";
-  const noteParts = [sheetText && `[${sheetText}]`, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean);
+  // A Random Event follows the sheet, so the model reads where things stand and then what happens now.
+  const eventText = !imp && input.event?.text.trim() ? fill(eventNote(input.event)) : "";
+  const noteParts = [sheetText && `[${sheetText}]`, eventText && `[${eventText}]`, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean);
   const noteText = imp ? `\n\n${fill(input.impersonate!)}` : noteParts.length ? `\n\n${noteParts.join("\n")}` : "";
   const overrideText = imp ? fill(impersonateOverride(playerPov)) : "";
   const noteTokens = (noteText ? count(noteText) : 0) + (overrideText ? count(overrideText) : 0) + expressionTokens + thoughtsTokens + formsTokens + choicesTokens + relationshipTokens;
@@ -501,7 +511,9 @@ export function buildPrompt(input: PromptInput): BuiltPrompt {
     // The sheet has a row of its own, so Inspect prompt shows what it costs.
     const sheetTokens = sheetText ? count(`[${sheetText}]`) : 0;
     if (sheetTokens) sections.push({ name: "Right now", tokens: sheetTokens });
-    const rest = noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens - sheetTokens;
+    const eventTokens = eventText ? count(`[${eventText}]`) : 0;
+    if (eventTokens) sections.push({ name: `Random event: ${input.event!.title}`, tokens: eventTokens });
+    const rest = noteTokens - expressionTokens - thoughtsTokens - formsTokens - choicesTokens - sheetTokens - eventTokens;
     if (notes.length) sections.push({ name: "Author's note and instructions", tokens: rest });
   }
 

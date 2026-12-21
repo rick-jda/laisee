@@ -1517,6 +1517,8 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .type-badge.trope { background: color-mix(in srgb, #c026d3 20%, var(--panel)); }
 .tile-pic.t-arc { --tint: #7c3aed; }
 .tile-pic.t-trope { --tint: #c026d3; }
+.type-badge.event { background: color-mix(in srgb, #ea580c 22%, var(--panel)); }
+.tile-pic.t-event { --tint: #ea580c; }
 .beats-field, .targets-field { display: flex; flex-direction: column; gap: 6px; }
 .beats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .beat { display: flex; flex-direction: column; gap: 4px; padding-left: 10px; border-left: 2px solid color-mix(in srgb, #7c3aed 45%, var(--border)); }
@@ -1551,6 +1553,25 @@ button.with-icon { display: inline-flex; align-items: center; gap: 6px; }
 .trope-mode.waiting { opacity: 0.75; }
 .pin.on { border-color: var(--ok); }
 .targets-field { overflow: hidden; padding: 3px; margin: -3px; }
+/* Random Event cards: the editor's settings and the Scene pane's list. */
+.event-fields { display: flex; flex-direction: column; gap: 8px; }
+.event-chance { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.event-chance > label:first-child { display: flex; flex-direction: column; gap: 4px; }
+.event-chance input[type="number"] { width: 4.5em; }
+.event-chance .row-tight { display: flex; align-items: center; gap: 6px; }
+.event-chance .check { margin-bottom: 8px; }
+.pick-list { display: flex; flex-direction: column; gap: 4px; }
+.pick-list > select { align-self: flex-start; width: auto; max-width: 100%; }
+.pick-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pick-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; }
+.pick-chip .icon { padding: 0 6px; }
+.event-status.ready { background: color-mix(in srgb, #ea580c 22%, var(--panel)); }
+.event-status.queued { background: color-mix(in srgb, var(--ok) 25%, var(--panel)); }
+.event-status.elsewhere, .event-status.done, .event-status.resting { opacity: 0.75; }
+.event-last { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, #ea580c 12%, var(--panel)); }
+.event-last .small-btn { align-self: flex-start; }
+.event-gap { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.event-gap input { width: 4em; }
 
 /* Tête-à-tête mode: the three-box stage — their lines, the narration, your prompt. */
 .relationship { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }

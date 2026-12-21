@@ -1,7 +1,8 @@
 import type { CampaignDetail } from "../campaignDetails";
 import type { LocationTitleCard } from "../titleCards";
 import type { ArcBeat, TropeTarget } from "../plot";
-export const CARD_TYPES = ["genre", "premise", "arc", "trope", "location", "lore", "npc", "item", "rule", "custom"] as const;
+import type { EventSettings } from "../randomEvents";
+export const CARD_TYPES = ["genre", "premise", "arc", "trope", "event", "location", "lore", "npc", "item", "rule", "custom"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
 
 export const ACTIVATIONS = ["always", "keyword", "current", "off"] as const;
@@ -68,6 +69,8 @@ export interface NarrativeCard {
   targets?: TropeTarget[];
   /** A trope whose progress the chronicle keeps a short note on, such as a relationship thawing. */
   track?: boolean;
+  /** A Random Event's chance, where it can happen, who it involves and whether it can happen again (see core/randomEvents). */
+  event?: EventSettings;
 }
 
 /** The character card or persona a linked NPC follows. */
@@ -93,6 +96,11 @@ export const CARD_TYPE_INFO: Record<CardType, { label: string; hint: string; def
   trope: {
     label: "Trope",
     hint: "A convention the story should use when it fits, such as \"Defrosting Ice Queen\". Aim it at a character, place, arc beat or genre to bring it in only there.",
+    defaultActivation: "always",
+  },
+  event: {
+    label: "Random Event",
+    hint: "A setpiece, scene or other event that may happen during the story at random, such as a bandit attack. When it comes up, the model adapts it to the scene it lands in.",
     defaultActivation: "always",
   },
   location: { label: "Location", hint: "A place: what it looks like, who is there, the mood.", defaultActivation: "current" },
@@ -124,7 +132,7 @@ export function canSendByKeyword(c: NarrativeCard): boolean {
 /** How a card can be switched on: a genre is only ever the story's current genre or off; "current" is for locations and genres. */
 export function activationsFor(type: CardType): Activation[] {
   if (type === "genre") return ["current", "off"];
-  if (type === "arc" || type === "trope") return ["always", "off"];
+  if (type === "arc" || type === "trope" || type === "event") return ["always", "off"];
   return ACTIVATIONS.filter((a) => a !== "current" || type === "location");
 }
 
@@ -133,6 +141,7 @@ export function activationLabel(type: CardType, a: Activation): string {
   if (type === "genre" && a === "current") return "Sent while it's the story's genre";
   if (type === "arc" && a === "always") return "Steers every story it's in";
   if (type === "trope" && a === "always") return "In play in every story it's in";
+  if (type === "event" && a === "always") return "Can happen in every story it's in";
   return ACTIVATION_INFO[a];
 }
 

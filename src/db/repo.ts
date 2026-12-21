@@ -18,6 +18,7 @@ import { NARRATOR_ID, NARRATOR_SYSTEM_PROMPT, narratorCharacter, PREVIOUS_NARRAT
 import type { BackendKind, ConnectionProfile, Role } from "../core/types";
 import { DEFAULT_SAMPLERS, parseSamplers, serializeSamplers } from "../core/samplers";
 import { visibleText } from "../core/thoughts";
+import { eventSettingsJson, parseEventSettings } from "../core/randomEvents";
 import { parseBeats, parsePlot, parseTargets, plotJson, type PlotState } from "../core/plot";
 import type { Db } from "./types";
 
@@ -810,15 +811,15 @@ export class Repo {
   async saveCard(c: NarrativeCard): Promise<void> {
     const t = this.now();
     await this.db.execute(
-      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card, sequel_part, beats, targets, track)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+      `INSERT INTO narrative_cards (id, type, title, content, activation, keywords, priority, is_draft, link, avatar, expressions, created_at, updated_at, sprite, sprites, light, sprite_frame, shots, campaign_details, title_card, sequel_part, beats, targets, track, event)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, $12, $9, $9, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
        ON CONFLICT (id) DO UPDATE SET type = excluded.type, title = excluded.title, content = excluded.content,
          activation = excluded.activation, keywords = excluded.keywords, priority = excluded.priority,
          is_draft = excluded.is_draft, link = excluded.link, avatar = excluded.avatar,
          expressions = excluded.expressions, updated_at = excluded.updated_at, sprite = excluded.sprite, sprites = excluded.sprites,
          light = excluded.light, sprite_frame = excluded.sprite_frame, shots = excluded.shots, campaign_details = excluded.campaign_details,
          title_card = excluded.title_card, sequel_part = excluded.sequel_part,
-         beats = excluded.beats, targets = excluded.targets, track = excluded.track`,
+         beats = excluded.beats, targets = excluded.targets, track = excluded.track, event = excluded.event`,
       [
         c.id,
         c.type,
@@ -843,6 +844,7 @@ export class Repo {
         JSON.stringify(c.type === "arc" ? (c.beats ?? []) : []),
         JSON.stringify(c.type === "trope" ? (c.targets ?? []) : []),
         c.type === "trope" && c.track ? 1 : 0,
+        c.type === "event" ? eventSettingsJson(c.event) : "",
       ],
     );
   }
@@ -1060,6 +1062,7 @@ interface CardRow {
   beats?: string;
   targets?: string;
   track?: number;
+  event?: string;
 }
 
 interface ChronicleRow {
@@ -1310,6 +1313,7 @@ const toCard = (r: CardRow): NarrativeCard => {
     })(),
     ...(r.type === "arc" ? { beats: parseBeats(r.beats) } : {}),
     ...(r.type === "trope" ? { targets: parseTargets(r.targets), ...(Number(r.track) ? { track: true } : {}) } : {}),
+    ...(r.type === "event" ? { event: parseEventSettings(r.event) } : {}),
   };
 };
 

@@ -26,6 +26,7 @@ import { ScenePanel } from "./ScenePanel";
 import { SceneBackdrop } from "./SceneBackdrop";
 import { useCurrentLocation, useLocationPicture } from "../locationPicture";
 import { ThoughtsStrip } from "./ThoughtsStrip";
+import { ImportStoryButton } from "./StoryImport";
 import { ToneMoodBar } from "./ToneMoodBar";
 
 /** Size of the large portraits beside messages, in pixels. */
@@ -102,6 +103,7 @@ export function ChatView() {
             </button>
             <button onClick={() => setView({ name: "campaign" })}>Build a campaign</button>
             <button onClick={() => setView({ name: "cards", filter: "character" })}>Go to characters</button>
+            <ImportStoryButton>Import a story</ImportStoryButton>
           </div>
         </div>
       </section>
@@ -509,7 +511,7 @@ function MoreMenu({ onInspect }: { onInspect: () => void }) {
           </button>
           <button role="menuitem" onClick={() => run(() => void exportStory("json"))}>
             Export full backup (JSON)
-            <span className="muted">Every version, the chronicle and cards</span>
+            <span className="muted">Everything in the story, to import again here or on another computer</span>
           </button>
         </div>
       )}

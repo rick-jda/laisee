@@ -1,6 +1,6 @@
 # Current features
 
-Everything LAISEE does today, as of the "Right now" scene sheet (17 December 2026). What's planned next is in `future_features.md`.
+Everything LAISEE does today, as of story import and restore (26 December 2026). What's planned next is in `future_features.md`.
 
 ## Models and connections
 
@@ -27,7 +27,8 @@ Everything LAISEE does today, as of the "Right now" scene sheet (17 December 202
 - **Impersonate.** An **Impersonate** button (a small pen icon in the prompt box's bottom-right corner, beside the picture button and the Send arrow, in Chat and Visual Novel), and beside "Add author's note" under the write-in in RPG mode, has the model write your next turn as your own character, in first person ("I", never "you" or your name), when the story refers to you as "you": in the Form you're in now, with the mood you set (or, on Auto, a mood shown in an `*action*`), actions in `*asterisks*` and speech in quotes, matching the length and voice of your earlier messages. For this, the model is given your character's role in place of the storyteller's prompt, with the chat's roles swapped, so it doesn't slip into narrating. The turn streams into the input box to edit, and is never sent on its own. Anything already typed is used as a direction and written out in full; if nothing comes back it's put back as it was. Stop cancels it. The Author's note stays in its field, isn't sent with the impersonation, and still goes out with the message you send. Playing as no one (the story refers to you in third person), it writes your turn in third person instead: a short direction for what happens next or what someone does, never "I" or "you".
 - **Hidden reroll** (Settings > Replies, on by default). Each new turn's first reply is written unseen and thrown away, and the second one is shown.
 - **Chat formatting.** `*actions*` in italics and `**emphasis**` in bold; no HTML is interpreted.
-- **Story export** from the ⋮ menu: a Markdown transcript, or a full JSON backup with every reply version, the chronicle and the attached cards.
+- **Story export** from the ⋮ menu: a Markdown transcript of the branch on show, or a full JSON backup of everything saved with the story: every branch and reply version, pictures, the chronicle, recaps and "Right now" sheets, the Plot state, and the characters and cards it uses with their portraits, sprites, Forms and Campaign-Specific Details.
+- **Story import and restore.** **Import** beside + New story (or dropping the file on the Characters page) reads a full backup, on this computer or another. A preview first shows what it holds and what it adds to the library. Nothing already in LAISEE is overwritten: unchanged cards are reused, cards edited since the backup stay as they are (or the backup's versions can come in as separate cards), and a story that's still here gets a second copy marked "(restored)". When a story needs a new campaign ID, its details on characters and cards are made to name it too. An import either goes in whole or not at all. Backups made before this version import with what they hold: one branch, with characters matched by name. Settings, connections and API keys are never part of a backup.
 - **Story header.** Context meter, ⋮ menu (Inspect prompt, Create sequel, exports), Thoughts toggle, a sliders button that shows or hides the Tone/Mood switchers (a green dot while one is still set), and an arrow that hides or shows the Scene pane.
 - **Location picture behind the chat**, fixed while the chat scrolls, with see-through blurred bubbles, a crossfade on changes, and Picture strength and bubble opacity sliders in Settings > Appearance.
 
@@ -104,7 +105,7 @@ Everything LAISEE does today, as of the "Right now" scene sheet (17 December 202
 - Aimed at a character, location, Narrative Arc (any beat, or one beat) or genre, a trope is sent in full only while its target is in play: the character is a Main, the one you play, a side character sent this turn, or named in the recent chat; the story is at the location; the arc is at that beat; the genre is the story's. **+ Add another target** aims it at several, and then all of them must be in play at once.
 - **Track its progress** suits tropes that unfold over time. The chronicle pass keeps one short note on where it stands (no extra model call), sent with the trope; the Plot category shows it, with **Reset**.
 - In the Plot category each trope shows **In play**, **Light touch** or **Waiting** (hover for its targets), and **Pin** sends it in full with every reply, whatever its targets, until unpinned.
-- Where each arc stands, holds, pins and progress notes are kept per story (`stories.plot`, migration 0028), not per branch. Arcs export to other apps as their numbered beats; the JSON story backup keeps beats, targets by name and tracking.
+- Where each arc stands, holds, pins and progress notes are kept per story (`stories.plot`, migration 0028), not per branch. Arcs export to other apps as their numbered beats; the JSON story backup keeps everything.
 
 ## Random Event cards
 
@@ -114,7 +115,7 @@ Everything LAISEE does today, as of the "Right now" scene sheet (17 December 202
 - **Quiet replies between events** (default 3, set per story under Plot in the Scene pane): after any event, that many replies pass before another can happen.
 - **In the prompt:** the event goes with your newest message, after the "Right now" sheet and before the Author's note: its text, who it involves, and a line telling the model to fit it to the scene as it stands (where everyone is, what just happened), to shape its details (how many, how prepared, what they want) to the moment rather than copy them, and to start it in this reply without resolving it in one. Side characters it involves are sent with that reply whatever their keywords; someone the story hasn't met yet is introduced with a few words from their card. The card is never sent otherwise. Inspect prompt shows it as "Random event: (title)".
 - The Scene pane's **Plot** category lists each event as **Ready · 30%**, **Next reply**, **Not here**, **Happened** or **Resting** (hover for how many quiet replies are left). **Next reply** makes it happen with the next reply or reroll, whatever its chance, place or rest. When the newest reply was written with an event, a note names it with **Reroll without it**.
-- Which reply each event happened with is kept by message id in `stories.plot` (with the queued event and the gap), so branches and deleted replies sort themselves out: only replies on the branch on show count. The card's settings are `narrative_cards.event` (migration 0031). The JSON story backup keeps them, with locations and characters by name.
+- Which reply each event happened with is kept by message id in `stories.plot` (with the queued event and the gap), so branches and deleted replies sort themselves out: only replies on the branch on show count. The card's settings are `narrative_cards.event` (migration 0031). The JSON story backup keeps them.
 
 ## Steering the model
 

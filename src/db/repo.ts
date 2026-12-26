@@ -20,6 +20,7 @@ import { DEFAULT_SAMPLERS, parseSamplers, serializeSamplers } from "../core/samp
 import { visibleText } from "../core/thoughts";
 import { eventSettingsJson, parseEventSettings } from "../core/randomEvents";
 import { parseBeats, parsePlot, parseTargets, plotJson, type PlotState } from "../core/plot";
+import { BACKUP_TABLES, type BackupLibrary, type BackupPlan, type BackupRows, type BackupTable, type Column, type Row } from "../core/storyBackup";
 import type { Db } from "./types";
 
 /**
@@ -424,6 +425,73 @@ export class Repo {
       `UPDATE stories SET prequel_id = NULL WHERE prequel_id = ${lit(id)}`,
       `DELETE FROM stories WHERE id = ${lit(id)}`,
     ]);
+  }
+
+  // Story backups (see core/storyBackup)
+
+  /** Everything saved with a story: its own rows, and the characters and cards it uses. Null when it's gone. */
+  async storyBackupRows(storyId: string): Promise<BackupRows | null> {
+    const story = lit(storyId);
+    const ofStory = (table: BackupTable, order = "rowid") => this.db.select<Row[]>(`SELECT * FROM ${table} WHERE story_id = ${story} ORDER BY ${order}`);
+    const [row] = await this.db.select<Row[]>(`SELECT * FROM stories WHERE id = ${story}`);
+    if (!row) return null;
+    // The old personas table, which nothing uses any more.
+    delete row.persona_id;
+    const characterIds = `SELECT character_id FROM story_cast WHERE story_id = ${story}
+      UNION SELECT character_id FROM stories WHERE id = ${story} UNION SELECT player_id FROM stories WHERE id = ${story}`;
+    const cardIds = `SELECT card_id FROM story_cards WHERE story_id = ${story}
+      UNION SELECT current_location_id FROM stories WHERE id = ${story} UNION SELECT current_genre_id FROM stories WHERE id = ${story}
+      UNION SELECT card_id FROM character_cards WHERE character_id IN (${characterIds})`;
+    const characters = await this.db.select<Row[]>(`SELECT * FROM characters WHERE id IN (${characterIds})`);
+    const cards = await this.db.select<Row[]>(`SELECT * FROM narrative_cards WHERE id IN (${cardIds})`);
+    // Settings kept per story, character or card are named "what:id".
+    const owners = new Set([storyId, ...characters.map((c) => c.id), ...cards.map((c) => c.id)]);
+    const settings = await this.db.select<Row[]>("SELECT * FROM settings WHERE instr(key, ':') > 0");
+    return {
+      stories: [row],
+      characters,
+      narrative_cards: cards,
+      character_cards: await this.db.select<Row[]>(`SELECT * FROM character_cards WHERE character_id IN (${characterIds})`),
+      story_cards: await ofStory("story_cards"),
+      story_cast: await ofStory("story_cast"),
+      messages: await ofStory("messages", "created_at, rowid"),
+      chronicle_entries: await ofStory("chronicle_entries"),
+      chronicle_reads: await ofStory("chronicle_reads"),
+      chronicle_recaps: await ofStory("chronicle_recaps"),
+      scene_sheets: await ofStory("scene_sheets"),
+      settings: settings.filter((s) => owners.has(String(s.key).slice(String(s.key).indexOf(":") + 1))),
+    };
+  }
+
+  /** What an import is compared with: the stories, the library, and the columns this version has. */
+  async backupLibrary(): Promise<BackupLibrary> {
+    const columns = {} as Record<BackupTable, Column[]>;
+    for (const t of BACKUP_TABLES) columns[t] = await this.db.select<Column[]>(`SELECT name, type FROM pragma_table_info(${lit(t)})`);
+    return {
+      stories: await this.db.select("SELECT id, campaign_id FROM stories"),
+      characters: await this.db.select("SELECT * FROM characters"),
+      cards: await this.db.select("SELECT * FROM narrative_cards"),
+      columns,
+    };
+  }
+
+  /** Adds an imported story, all of it or none of it. The plan's columns were checked against the database's own. */
+  async importBackup(plan: BackupPlan): Promise<void> {
+    // SQLite ends a statement at a NUL character, so none may be in the text.
+    const value = (v: string | number | null) => lit(typeof v === "string" ? v.replaceAll("\0", "") : v);
+    const statements = plan.inserts.map(({ table, row }) => {
+      const names = Object.keys(row);
+      const how = table === "settings" ? "INSERT OR REPLACE" : "INSERT";
+      return `${how} INTO ${table} (${names.map((n) => `"${n}"`).join(", ")}) VALUES (${names.map((n) => value(row[n]!)).join(", ")})`;
+    });
+    for (const d of plan.details) statements.push(`UPDATE ${d.table} SET campaign_details = ${value(d.json)} WHERE id = ${value(d.id)}`);
+    try {
+      await this.db.transaction(statements);
+    } catch (err) {
+      // The database's message repeats the whole statement, pictures and all.
+      const why = (err instanceof Error ? err.message : String(err)).split(" — in: ")[0]!.slice(0, 200);
+      throw new Error(`The backup is damaged, so nothing was imported (${why}).`);
+    }
   }
 
   // Messages

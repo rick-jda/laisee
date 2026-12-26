@@ -15,7 +15,8 @@ import { asPlayer, castCards, moreMains, playerInForm, type CastEntry } from "..
 import { CONTINUE_ADVANCE_CUE, CONTINUE_FINISH_CUE, looksCutOff, travelCue } from "../core/pacing";
 import { NARRATOR_ID, isNarrator, storyCharacter } from "../core/narrator";
 import { STARTER_NAME, starterCharacter } from "../core/starter";
-import { storyToJson, storyToMarkdown } from "../core/storyExport";
+import { storyToMarkdown } from "../core/storyExport";
+import { backupToJson, isStoryBackup, parseStoryBackup, planImport, type BackupSummary, type Differing, type StoryBackup } from "../core/storyBackup";
 import { missingStarterGenres } from "../core/genres";
 import { emptyGenreDraft, genreCardFrom, genreTurns, mergeGenreCards, readGenreDraft, splitGenreReply, withLibraryGenre, type GenreDraft, type GenreDraftCard } from "../core/genreChat";
 import { cleanDefinition, definitionTurns, extractTerms, mentionsOf, sameTerm, termTitle } from "../core/shortcut";
@@ -412,6 +413,13 @@ interface State {
   stopPicture(): void;
   /** Saves the open story as a readable Markdown transcript or a full JSON backup. */
   exportStory(format: "md" | "json"): Promise<void>;
+  /** A backup file that was picked, waiting for the player to confirm the import. */
+  storyImport: { backup: StoryBackup; summary: BackupSummary } | null;
+  /** Reads a story backup and shows what importing it would add. */
+  readStoryBackup(file: File): Promise<void>;
+  /** Imports the backup waiting in storyImport and opens the story. */
+  importStory(differing: Differing): Promise<void>;
+  cancelStoryImport(): void;
   saveCharacter(c: Character): Promise<void>;
   deleteCharacter(id: string): Promise<void>;
   saveCard(c: NarrativeCard): Promise<void>;
@@ -2418,6 +2426,10 @@ export const useStore = create<State>((rawSet, get) => {
 
     async importCharacter(file) {
       try {
+        if (/\.json$/i.test(file.name) && isStoryBackup(await file.text())) {
+          await get().readStoryBackup(file);
+          return null;
+        }
         const imported = await readCharacterFile(new Uint8Array(await file.arrayBuffer()));
         const character = await (await getRepo()).importCharacter(imported);
         await refresh.library();
@@ -2602,27 +2614,60 @@ export const useStore = create<State>((rawSet, get) => {
       const story = activeStory();
       if (!story) return;
       try {
-        const { messages, chronicle, recap, cards, storyCardIds, characters, personas } = get();
-        const input = {
-          story,
-          messages,
-          chronicle,
-          recap: recap?.text ?? null,
-          sheet: effectiveSheet(get().sheet?.lines, get().sheetPins),
-          cards: cards.filter((c) => storyCardIds.includes(c.id)),
-          character: storyCharacter(story.characterId, characters),
-          persona: personas.find((p) => p.id === story.personaId) ?? null,
-        };
         const base = story.title.replace(/[\\/:*?"<>|]+/g, "").trim().slice(0, 80) || "story";
-        const done =
-          format === "md"
-            ? await saveFile(`${base}.md`, new TextEncoder().encode(storyToMarkdown(input)), { name: "Markdown", extensions: ["md"] })
-            : await saveFile(`${base}.json`, new TextEncoder().encode(storyToJson(input)), { name: "LAISEE story", extensions: ["json"] });
+        let done: boolean;
+        if (format === "md") {
+          const { messages, chronicle, recap, characters, personas } = get();
+          const text = storyToMarkdown({
+            story,
+            messages,
+            chronicle,
+            recap: recap?.text ?? null,
+            sheet: effectiveSheet(get().sheet?.lines, get().sheetPins),
+            character: storyCharacter(story.characterId, characters),
+            persona: personas.find((p) => p.id === story.personaId) ?? null,
+          });
+          done = await saveFile(`${base}.md`, new TextEncoder().encode(text), { name: "Markdown", extensions: ["md"] });
+        } else {
+          const rows = await (await getRepo()).storyBackupRows(story.id);
+          if (!rows) throw new Error("The story isn't in the database.");
+          done = await saveFile(`${base}.json`, new TextEncoder().encode(backupToJson(rows, Date.now())), { name: "LAISEE story", extensions: ["json"] });
+        }
         if (done) set({ notice: { text: `Exported "${story.title}".` } });
       } catch (err) {
         set({ error: `Export failed: ${describe(err)}` });
       }
     },
+
+    storyImport: null,
+    async readStoryBackup(file) {
+      try {
+        const backup = parseStoryBackup(await file.text(), newId);
+        const { summary } = planImport(backup, await (await getRepo()).backupLibrary(), "library", newId, Date.now());
+        set({ storyImport: { backup, summary }, error: null });
+      } catch (err) {
+        set({ error: `Couldn't import ${file.name}: ${describe(err)}` });
+      }
+    },
+    async importStory(differing) {
+      const waiting = get().storyImport;
+      if (!waiting) return;
+      // Taken at once, so a second click can't import it twice.
+      set({ storyImport: null });
+      try {
+        const repo = await getRepo();
+        const plan = planImport(waiting.backup, await repo.backupLibrary(), differing, newId, Date.now());
+        await repo.importBackup(plan);
+        await Promise.all([refresh.stories(), refresh.library()]);
+        await get().openStory(plan.storyId);
+        // Backups from before the move to Characters still hold NPC cards.
+        await absorbNpcCards();
+        set({ notice: { text: `Imported "${get().stories.find((s) => s.id === plan.storyId)?.title ?? waiting.summary.title}".` }, error: null });
+      } catch (err) {
+        set({ error: `Couldn't import the story: ${describe(err)}` });
+      }
+    },
+    cancelStoryImport: () => set({ storyImport: null }),
 
     async saveCharacter(c) {
       await (await getRepo()).saveCharacter(c);

@@ -1192,3 +1192,41 @@ describe("story size and the always-sent check", () => {
     expect(useStore.getState().previewPrompt()!.sections.some((s) => s.cardId === "lore-a")).toBe(false);
   });
 });
+
+describe("story import", () => {
+  const jsonFile = (value: unknown) => new File([JSON.stringify(value)], "tale.json", { type: "application/json" });
+  const old = {
+    format: "laisee-story",
+    version: 1,
+    title: "Imported tale",
+    character: null,
+    persona: null,
+    messages: [{ role: "assistant", text: "Once." }],
+    chronicle: [],
+    cards: [{ type: "npc", title: "Old Tam", content: "A fisher.", activation: "keyword", keywords: ["Tam"], priority: 0 }],
+  };
+
+  it("shows what a backup holds first, then imports it once and opens it", async () => {
+    // Dropped where character cards go, a story backup is still recognized.
+    expect(await useStore.getState().importCharacter(jsonFile(old))).toBe(null);
+    expect(useStore.getState().storyImport?.summary).toMatchObject({ title: "Imported tale", messages: 1, partial: true });
+    expect((await repo.listStories()).some((s) => s.title === "Imported tale")).toBe(false);
+
+    await Promise.all([useStore.getState().importStory("library"), useStore.getState().importStory("library")]);
+    const s = useStore.getState();
+    expect(s.error).toBe(null);
+    expect(s.stories.filter((x) => x.title === "Imported tale")).toHaveLength(1);
+    expect(s.stories.find((x) => x.id === s.activeStoryId)!.title).toBe("Imported tale");
+    expect(s.messages.map((m) => m.swipes)).toEqual([["Once."]]);
+    // An NPC card from before the move to Characters becomes a side character at once.
+    expect(s.characters.some((c) => c.name === "Old Tam")).toBe(true);
+    expect(s.cast).toHaveLength(1);
+  });
+
+  it("says so when the file is something else", async () => {
+    useStore.setState({ error: null });
+    await useStore.getState().readStoryBackup(jsonFile({ hello: 1 }));
+    expect(useStore.getState().storyImport).toBe(null);
+    expect(useStore.getState().error).toMatch(/isn't a LAISEE story backup/);
+  });
+});

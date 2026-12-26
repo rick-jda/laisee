@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { LIBRARY_KINDS, libraryCounts, libraryLabel, type LibraryFilter } from "../../core/library";
 import { useStore, type View } from "../store";
+import { ImportStoryButton } from "./StoryImport";
 
 /** The Library entry a view belongs to: a character's editor and pictures sit under Characters. */
 function libraryEntry(view: View): LibraryFilter | null {
@@ -61,9 +62,12 @@ export function Sidebar() {
       </nav>
       <div className="section-label section-head">
         Stories
-        <button className="small-btn" onClick={() => void newStory()} title="A story told by the Narrator, with no main character">
-          + New story
-        </button>
+        <span className="section-actions">
+          <ImportStoryButton className="small-btn">Import</ImportStoryButton>
+          <button className="small-btn" onClick={() => void newStory()} title="A story told by the Narrator, with no main character">
+            + New story
+          </button>
+        </span>
       </div>
       <nav className="story-list" aria-label="Stories">
         {stories.length === 0 && <p className="muted small">Start a new story, or pick a character.</p>}

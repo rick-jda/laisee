@@ -9,6 +9,7 @@ import { ChatView } from "./components/ChatView";
 import { SettingsView } from "./components/SettingsView";
 import { ShotsView } from "./components/ShotsView";
 import { Sidebar } from "./components/Sidebar";
+import { StoryImportDialog } from "./components/StoryImport";
 import { useStore } from "./store";
 
 export function App() {
@@ -101,6 +102,7 @@ export function App() {
         {view.name === "genreChat" && <GenreChatView />}
         {view.name === "sequel" && <SequelView />}
       </main>
+      <StoryImportDialog />
     </div>
   );
 }
